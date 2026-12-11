@@ -36,8 +36,7 @@ Commands
   logs       Read a workflow job's log through the broker
   pr         Use the broker's pull-request lifecycle; these run as gh actions:
              ${cataloguedSubcommands('pr')}
-  run        Run a workflow run action: ${cataloguedSubcommands('run')}|job-log
-             (job-log reads one job before its run finishes)
+  run        Run a workflow run action: ${cataloguedSubcommands('run')}
   issue      Run an issue action: ${cataloguedSubcommands('issue')}
   push       Push the current branch from the host, without a token here
   discussion Run a discussion action: ${cataloguedSubcommands('discussion')}
@@ -113,9 +112,6 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await import('./commands/pr.ts')).runPr(rest)
     }
     case 'run':
-      if (rest[0] === 'job-log') {
-        return (await import('./commands/logs.ts')).runLogs(rest.slice(1))
-      }
       if (await actionAsksHelp('run', rest[0], rest)) {
         return (await import('./commands/gh.ts')).runGh(['run', ...rest])
       }
