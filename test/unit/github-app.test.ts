@@ -1108,6 +1108,26 @@ describe('createGithubAppProvider', () => {
     )
   })
 
+  it('does not split a surrogate pair when truncating a log', async () => {
+    const logger = 'a'.repeat(199_999) + '😀'
+    const stub = createStubFetch({
+      installations: [{ id: 42, account: { login: 'acme' } }],
+      nowMs,
+      appPermissions: { actions: 'read' },
+      installationPermissions: { actions: 'read' },
+      logText: logger,
+    })
+    const log = await providerFor(stub).getJobLog!({
+      host: 'github.com',
+      owner: 'acme',
+      repo: 'widget',
+      jobId: 7,
+    })
+    assert.equal(log.truncated, true)
+    assert.ok(!log.text.includes('\ud83d'), 'the high surrogate must not survive alone')
+    assert.match(log.text, /truncated at 199999 characters/u)
+  })
+
   it('refuses a job the allowlisted repository does not have', async () => {
     const stub = createStubFetch({
       installations: [{ id: 42, account: { login: 'acme' } }],

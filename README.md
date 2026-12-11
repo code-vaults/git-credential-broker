@@ -396,7 +396,8 @@ cd "$DEPLOY" && docker compose exec gcb gcb \
 nothing else: the broker mints a short-lived token narrowed to that permission, reads the log, and
 returns only the text, so no credential reaches this side. The
 job id is the check run id. The job endpoint returns flat text, not per-step segments; the broker
-keeps the first 200,000 characters, appends a truncation marker, and still exits `0`. `gcb gh run
+keeps the first 200,000 characters (without splitting a surrogate pair), appends a truncation
+marker, and still exits `0`. `gcb gh run
 view <run> --log` remains the gh-faithful route: it downloads the run zip, requires the whole run to
 finish, and its help points at `gcb logs` for a single job.
 
