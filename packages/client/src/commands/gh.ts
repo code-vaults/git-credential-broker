@@ -263,7 +263,10 @@ Person route
   --as-user <login>        Host gh account; runs the catalogued action through gcb host
 
 Commands, from the action catalog
-${ACTION_LINES}`
+${ACTION_LINES}
+
+For a single job log, use gcb run job-log --repo <owner/name> --job <id>; it works before the
+whole run finishes. gcb logs is the same command.`
 
 /**
  * Run the `gh` command.

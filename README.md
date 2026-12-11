@@ -125,6 +125,8 @@ Debian package is not used are recorded in
 gcb gh pr view 12 --repo owner/name
 gcb gh pr create -R owner/name --head feat/x --title "A title" --body "A body"
 gcb gh run view 123456 --log --repo owner/name
+# A single job log, available even while the run is still in progress:
+gcb run job-log --repo owner/name --job 1234567890
 gcb gh discussion create -R owner/name --category "Q&A" --title "A question" --body "Details"
 gcb gh discussion list -R owner/name --state all --limit 10
 gcb gh discussion view 12 -R owner/name --comments
@@ -390,12 +392,13 @@ cd "$DEPLOY" && docker compose exec gcb gcb \
 
 ### Reading a CI log
 
-`logs` fetches one workflow job's log through the broker. It needs `actions: read` on the app and
-nothing else: the broker mints a short-lived token narrowed to that permission, reads the log, and
-returns only the text, so no credential reaches this side. The job id is the check run id:
+`run job-log` fetches one workflow job's log through the broker (`gcb logs` is the same command). It
+needs `actions: read` on the app and nothing else: the broker mints a short-lived token narrowed to
+that permission, reads the log, and returns only the text, so no credential reaches this side. The
+job id is the check run id:
 
 ```sh
-gcb logs --host github.com --repo owner/repo --job 1234567890
+gcb run job-log --host github.com --repo owner/repo --job 1234567890
 ```
 
 It talks to the socket, so it runs wherever `probe` runs. Off the container there is neither

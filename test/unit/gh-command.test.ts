@@ -97,6 +97,13 @@ describe('gcb gh', () => {
     assert.match(missing.stderr, /needs number/u)
   })
 
+  it('routes run job-log to the broker-native logs command', async () => {
+    const result = await runClient(['run', 'job-log', '--help'])
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /Usage: gcb logs/u)
+    assert.match(result.stdout, /also: gcb run job-log/u)
+  })
+
   it('routes issue through the same catalog checks', async () => {
     const unknown = await runClient(['issue', '--bogus'])
     assert.equal(unknown.status, 1)

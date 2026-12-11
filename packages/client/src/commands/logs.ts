@@ -20,7 +20,7 @@ import { requestOverSocket, resolveSocketPath } from '../helper.ts'
 const LOGS_TIMEOUT_MS = 60_000
 
 /** Usage text for `logs`. */
-export const LOGS_USAGE = `Usage: gcb logs [options]
+export const LOGS_USAGE = `Usage: gcb logs [options]  (also: gcb run job-log)
 
 Read a workflow job log through the broker, without the credential ever reaching this side.
 
