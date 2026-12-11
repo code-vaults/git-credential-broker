@@ -1054,9 +1054,11 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         // A 404 here has two ordinary causes, and neither is a broker fault: the job is not in that
         // repository, or the job has not finished — the endpoint serves no log at all while it is
         // running.
-        throw new ProviderConfigError(
-          `${(error as Error).message}; the job has to exist in that repository, and a job that is still running has no log yet`,
-        )
+        const message = (error as Error).message
+        const hint = /answered 404\b/u.test(message)
+          ? '; the job has to exist in that repository, and a job that is still running has no log yet'
+          : ''
+        throw new ProviderConfigError(`${message}${hint}`)
       }
       if (text.length <= LOG_LIMIT_CHARS) {
         return { text, truncated: false }
