@@ -125,6 +125,8 @@ Debian package is not used are recorded in
 gcb gh pr view 12 --repo owner/name
 gcb gh pr create -R owner/name --head feat/x --title "A title" --body "A body"
 gcb gh run view 123456 --log --repo owner/name
+# A single job log, available even while the run is still in progress:
+gcb logs --repo owner/name --job 1234567890
 gcb gh discussion create -R owner/name --category "Q&A" --title "A question" --body "Details"
 gcb gh discussion list -R owner/name --state all --limit 10
 gcb gh discussion view 12 -R owner/name --comments
@@ -390,9 +392,14 @@ cd "$DEPLOY" && docker compose exec gcb gcb \
 
 ### Reading a CI log
 
-`logs` fetches one workflow job's log through the broker. It needs `actions: read` on the app and
+`gcb logs` fetches one workflow job's log through the broker. It needs `actions: read` on the app and
 nothing else: the broker mints a short-lived token narrowed to that permission, reads the log, and
-returns only the text, so no credential reaches this side. The job id is the check run id:
+returns only the text, so no credential reaches this side. The
+job id is the check run id. The job endpoint returns flat text, not per-step segments; the broker
+keeps the first 200,000 characters (without splitting a surrogate pair), appends a truncation
+marker, and still exits `0`. `gcb gh run
+view <run> --log` remains the gh-faithful route: it downloads the run zip, requires the whole run to
+finish, and its help points at `gcb logs` for a single job.
 
 ```sh
 gcb logs --host github.com --repo owner/repo --job 1234567890

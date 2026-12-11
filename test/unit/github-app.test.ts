@@ -180,6 +180,7 @@ function createStubFetch(options: {
   installationPermissions?: Record<string, string>
   logText?: string
   jobMissing?: boolean
+  jobStatus?: number
   fork?: { full_name: string; html_url: string }
   repoInstalled?: boolean
   threadsResponse?: unknown
@@ -195,6 +196,7 @@ function createStubFetch(options: {
     installationPermissions = appPermissions,
     logText = 'stub log\n',
     jobMissing = false,
+    jobStatus = 200,
     commentPr = 7,
   } = options
   const calls: RecordedCall[] = []
@@ -308,9 +310,12 @@ function createStubFetch(options: {
       )
     }
     if (url.includes('/actions/jobs/') && url.endsWith('/logs')) {
-      return jobMissing
-        ? Promise.resolve(jsonResponse({ message: 'Not Found' }, 404))
-        : Promise.resolve(textResponse(logText))
+      if (jobMissing) {
+        return Promise.resolve(jsonResponse({ message: 'Not Found' }, 404))
+      }
+      return jobStatus === 200
+        ? Promise.resolve(textResponse(logText))
+        : Promise.resolve(jsonResponse({ message: 'nope' }, jobStatus))
     }
     if (url.includes('/actions/jobs/')) {
       return jobMissing
@@ -1103,6 +1108,26 @@ describe('createGithubAppProvider', () => {
     )
   })
 
+  it('does not split a surrogate pair when truncating a log', async () => {
+    const logger = 'a'.repeat(199_999) + '😀'
+    const stub = createStubFetch({
+      installations: [{ id: 42, account: { login: 'acme' } }],
+      nowMs,
+      appPermissions: { actions: 'read' },
+      installationPermissions: { actions: 'read' },
+      logText: logger,
+    })
+    const log = await providerFor(stub).getJobLog!({
+      host: 'github.com',
+      owner: 'acme',
+      repo: 'widget',
+      jobId: 7,
+    })
+    assert.equal(log.truncated, true)
+    assert.ok(!log.text.includes('\ud83d'), 'the high surrogate must not survive alone')
+    assert.match(log.text, /truncated at 199999 characters/u)
+  })
+
   it('refuses a job the allowlisted repository does not have', async () => {
     const stub = createStubFetch({
       installations: [{ id: 42, account: { login: 'acme' } }],
@@ -1130,6 +1155,27 @@ describe('createGithubAppProvider', () => {
       false,
       'a log must never be requested without the repository in the path',
     )
+  })
+
+  it('does not suggest a running job for a non-404 log failure', async () => {
+    const stub = createStubFetch({
+      installations: [{ id: 42, account: { login: 'acme' } }],
+      nowMs,
+      appPermissions: { actions: 'read' },
+      installationPermissions: { actions: 'read' },
+      jobStatus: 500,
+    })
+    const error = await providerFor(stub).getJobLog!({
+      host: 'github.com',
+      owner: 'acme',
+      repo: 'widget',
+      jobId: 7,
+    })
+      .then(() => null)
+      .catch((error_: unknown) => error_ as Error)
+    assert.ok(error, 'it must fail')
+    assert.match(error.message, /answered 500/u)
+    assert.doesNotMatch(error.message, /has no log yet/u)
   })
 
   it('opens a pull request with a token narrowed to pull_requests: write', async () => {
