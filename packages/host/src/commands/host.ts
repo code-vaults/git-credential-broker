@@ -527,7 +527,9 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   }
 
   for (;;) {
+    const current = new Set<string>()
     for (const { repo, dir } of targets()) {
+      current.add(dir)
       // One checkout the container has made hostile — its channel directory replaced by a file, say —
       // must not stop the host broker serving every other root, under Restart=always least of all.
       try {
@@ -535,6 +537,19 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         await sweep(dir, repo, command, extra, allowed, blockFor, actionDenied, actionRateLimited)
       } catch (error) {
         warn(`could not serve ${repo}: ${(error as Error).message}`)
+      }
+    }
+    // A checkout can move deeper than --depth or out of the roots between sweeps. Its marker must
+    // not outlive that sweep: the client treats the marker as "a broker watches this channel".
+    for (const dir of advertised) {
+      if (current.has(dir)) {
+        continue
+      }
+      try {
+        dropOwnMarker(dir)
+        advertised.delete(dir)
+      } catch (error) {
+        warn(`could not clear the marker at ${dir}: ${(error as Error).message}`)
       }
     }
     if (once) {

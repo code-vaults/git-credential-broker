@@ -39,6 +39,7 @@ describe('an host broker request without an answer', () => {
       const inFlight = noAnswerMessage(host.dir, 'abc', 'pull request', 1_500)
       assert.match(inFlight, /within 2s/u)
       assert.match(inFlight, /may still be working/u)
+      assert.match(inFlight, /deeper than --depth/u)
       fs.rmSync(path.join(host.dir, 'abc.json'))
       fs.writeFileSync(path.join(host.dir, 'abc.json.working'), '{}')
       const claimedMessage = noAnswerMessage(host.dir, 'abc', 'pull request', 1_500)

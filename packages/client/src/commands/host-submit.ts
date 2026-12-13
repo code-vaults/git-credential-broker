@@ -43,10 +43,18 @@ export function noAnswerMessage(dir: string, id: string, noun: string, timeoutMs
     )
   }
   const elapsed = timeoutMs >= 1_000 ? `${Math.round(timeoutMs / 1_000)}s` : `${timeoutMs}ms`
+  if (claimed) {
+    return (
+      `the host broker did not answer ${id} within ${elapsed}\n` +
+      '  it may still be working: the request is not cancelled, and the host broker removes it only once\n' +
+      `  it has completed the ${noun} or failed. Check the result before asking again.`
+    )
+  }
   return (
     `the host broker did not answer ${id} within ${elapsed}\n` +
-    '  it may still be working: the request is not cancelled, and the host broker removes it only once\n' +
-    `  it has completed the ${noun} or failed. Check the result before asking again.`
+    '  the request is still waiting, but the broker advertised this channel when it was written and may\n' +
+    '  no longer sweep it: the checkout may have moved outside --root or deeper than --depth.\n' +
+    '  It may still be working. The request is not cancelled; check the result before asking again.'
   )
 }
 
