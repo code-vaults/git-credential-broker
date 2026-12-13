@@ -33,6 +33,7 @@ import {
   discoverCheckouts,
   findGitDir,
   globalChannelDir,
+  HOST_BROKER_FILE,
   listRequests,
   reclaimAbandoned,
   readHostBroker,
@@ -545,11 +546,11 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       if (current.has(dir)) {
         continue
       }
-      try {
-        dropOwnMarker(dir)
+      const dropped = dropOwnMarker(dir)
+      if (dropped === 'retry') {
+        warn(`could not read the marker at ${dir}; keeping it advertised for the next sweep`)
+      } else {
         advertised.delete(dir)
-      } catch (error) {
-        warn(`could not clear the marker at ${dir}: ${(error as Error).message}`)
       }
     }
     if (once) {
@@ -1082,10 +1083,30 @@ async function resolvePushTarget(
   }
 }
 
-/** Remove this broker's marker from a channel it can no longer serve. */
-function dropOwnMarker(channel: string): void {
-  if (readHostBroker(channel)?.pid === process.pid) {
+/**
+ * Remove this broker's marker from a channel it can no longer serve.
+ *
+ * @returns `gone` when no marker remains, `other` when another broker owns one, and `retry` when a
+ *   marker exists but could not be read; the caller keeps that channel for the next sweep.
+ */
+export function dropOwnMarker(channel: string): 'gone' | 'other' | 'retry' {
+  let marker
+  try {
+    marker = readHostBroker(channel)
+  } catch {
+    return 'retry'
+  }
+  if (marker?.pid === process.pid) {
     clearHostBroker(channel)
+    return 'gone'
+  }
+  if (marker !== undefined) {
+    return 'other'
+  }
+  try {
+    return existsSync(join(channel, HOST_BROKER_FILE)) ? 'retry' : 'gone'
+  } catch {
+    return 'retry'
   }
 }
 
