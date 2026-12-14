@@ -1,5 +1,15 @@
 # gcb-host
 
+## 0.11.5
+
+### Patch Changes
+
+- [#171](https://github.com/code-vaults/git-credential-broker/pull/171) [`37c007d`](https://github.com/code-vaults/git-credential-broker/commit/37c007d1958e3785f6e1b7aa792f80586260eefb) Thanks [@JounQin](https://github.com/JounQin)! - Retire a host-broker marker whose path the sweep no longer serves, and tell the client when a
+  waiting request's checkout may have moved outside the roots or deeper than `--depth` instead of
+  leaving the timeout unexplained.
+- Updated dependencies []:
+  - gcb-core@0.11.5
+
 ## 0.11.4
 
 ### Patch Changes
