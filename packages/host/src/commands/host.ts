@@ -603,8 +603,7 @@ async function sweep(
       warn(`skipped ${id}: unreadable, or another host broker has it`)
       continue
     }
-    const expired = requestAge > ANSWER_TIMEOUT_MS
-    if (expired) {
+    if (requestAge > ANSWER_TIMEOUT_MS) {
       writeResult(dir, id, { error: `request ${id} expired before the host claimed it` })
       removeRequest(dir, id)
       warn(`refused ${id}: it expired before the host claimed it`)
