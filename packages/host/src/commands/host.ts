@@ -603,7 +603,8 @@ async function sweep(
       warn(`skipped ${id}: unreadable, or another host broker has it`)
       continue
     }
-    if (requestAge > ANSWER_TIMEOUT_MS) {
+    const expired = requestAge > ANSWER_TIMEOUT_MS
+    if (expired) {
       writeResult(dir, id, { error: `request ${id} expired before the host claimed it` })
       removeRequest(dir, id)
       warn(`refused ${id}: it expired before the host claimed it`)
@@ -1097,16 +1098,21 @@ export function dropOwnMarker(channel: string): 'gone' | 'other' | 'retry' {
     return 'retry'
   }
   if (marker?.pid === process.pid) {
-    clearHostBroker(channel)
-    return 'gone'
+    try {
+      clearHostBroker(channel)
+      return 'gone'
+    } catch {
+      return 'retry'
+    }
   }
   if (marker !== undefined) {
     return 'other'
   }
   try {
-    return existsSync(join(channel, HOST_BROKER_FILE)) ? 'retry' : 'gone'
-  } catch {
+    lstatSync(join(channel, HOST_BROKER_FILE))
     return 'retry'
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' : 'retry'
   }
 }
 

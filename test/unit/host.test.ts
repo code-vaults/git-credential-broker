@@ -425,6 +425,14 @@ describe('host-broker marker cleanup', () => {
       writeFileSync(join(dir, 'host-broker.json'), '{not json', 'utf8')
       assert.equal(dropOwnMarker(dir), 'retry')
       assert.equal(existsSync(join(dir, 'host-broker.json')), true)
+      rmSync(join(dir, 'host-broker.json'))
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
+      chmodSync(dir, 0o000)
+      assert.equal(dropOwnMarker(dir), 'retry', 'an unreadable channel is retried')
+      chmodSync(dir, 0o500)
+      assert.equal(dropOwnMarker(dir), 'retry', 'a marker that cannot be removed is retried')
+      assert.equal(readHostBroker(dir)?.pid, process.pid)
+      chmodSync(dir, 0o700)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -1841,6 +1849,7 @@ describe('the host action route', () => {
         0,
       )
       assert.equal(existsSync(marker), false)
+      assert.equal(existsSync(join(dir, `${id}.json`)), false, 'the expired request is removed')
       assert.match(readResult(dir, id)?.error ?? '', /expired/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
