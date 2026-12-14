@@ -36,7 +36,12 @@ import {
   writeHostBroker,
   writeRequest,
 } from '../../packages/core/src/host-request.ts'
-import { hostStatusPath, runBounded, runHostBroker } from '../../packages/host/src/commands/host.ts'
+import {
+  dropOwnMarker,
+  hostStatusPath,
+  runBounded,
+  runHostBroker,
+} from '../../packages/host/src/commands/host.ts'
 
 let statusDirectory = ''
 let previousHome: string | undefined
@@ -400,6 +405,42 @@ describe('host status', () => {
       assert.equal(status?.config, null)
     } finally {
       clearStatus()
+    }
+  })
+})
+
+describe('host-broker marker cleanup', () => {
+  it("leaves another broker's marker alone and clears only its own", () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-marker-drop-'))
+    try {
+      const dir = join(root, 'channel')
+      mkdirSync(dir, { recursive: true })
+      assert.equal(dropOwnMarker(dir), 'gone')
+      writeHostBroker(dir, { pid: process.pid + 1, kinds: ['action'] })
+      assert.equal(dropOwnMarker(dir), 'other')
+      assert.equal(readHostBroker(dir)?.pid, process.pid + 1)
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
+      assert.equal(dropOwnMarker(dir), 'gone')
+      assert.equal(readHostBroker(dir), undefined)
+      writeFileSync(join(dir, 'host-broker.json'), '{not json', 'utf8')
+      assert.equal(dropOwnMarker(dir), 'retry')
+      assert.equal(existsSync(join(dir, 'host-broker.json')), true)
+      rmSync(join(dir, 'host-broker.json'))
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
+      // WSL runs as root, where chmod cannot make a directory unreadable or undeletable.
+      if (process.platform === 'linux' && process.getuid?.() !== 0) {
+        try {
+          chmodSync(dir, 0o000)
+          assert.equal(dropOwnMarker(dir), 'retry', 'an unreadable channel is retried')
+          chmodSync(dir, 0o500)
+          assert.equal(dropOwnMarker(dir), 'retry', 'a marker that cannot be removed is retried')
+          assert.equal(readHostBroker(dir)?.pid, process.pid)
+        } finally {
+          chmodSync(dir, 0o700)
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })
@@ -1814,6 +1855,7 @@ describe('the host action route', () => {
         0,
       )
       assert.equal(existsSync(marker), false)
+      assert.equal(existsSync(join(dir, `${id}.json`)), false, 'the expired request is removed')
       assert.match(readResult(dir, id)?.error ?? '', /expired/u)
     } finally {
       rmSync(root, { recursive: true, force: true })

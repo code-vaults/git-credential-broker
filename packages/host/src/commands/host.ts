@@ -33,6 +33,7 @@ import {
   discoverCheckouts,
   findGitDir,
   globalChannelDir,
+  HOST_BROKER_FILE,
   listRequests,
   reclaimAbandoned,
   readHostBroker,
@@ -527,7 +528,9 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   }
 
   for (;;) {
+    const current = new Set<string>()
     for (const { repo, dir } of targets()) {
+      current.add(dir)
       // One checkout the container has made hostile — its channel directory replaced by a file, say —
       // must not stop the host broker serving every other root, under Restart=always least of all.
       try {
@@ -535,6 +538,19 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         await sweep(dir, repo, command, extra, allowed, blockFor, actionDenied, actionRateLimited)
       } catch (error) {
         warn(`could not serve ${repo}: ${(error as Error).message}`)
+      }
+    }
+    // A checkout can move deeper than --depth or out of the roots between sweeps. Its marker must
+    // not outlive that sweep: the client treats the marker as "a broker watches this channel".
+    for (const dir of advertised) {
+      if (current.has(dir)) {
+        continue
+      }
+      const dropped = dropOwnMarker(dir)
+      if (dropped === 'retry') {
+        warn(`could not read the marker at ${dir}; keeping it advertised for the next sweep`)
+      } else {
+        advertised.delete(dir)
       }
     }
     if (once) {
@@ -1067,10 +1083,35 @@ async function resolvePushTarget(
   }
 }
 
-/** Remove this broker's marker from a channel it can no longer serve. */
-function dropOwnMarker(channel: string): void {
-  if (readHostBroker(channel)?.pid === process.pid) {
-    clearHostBroker(channel)
+/**
+ * Remove this broker's marker from a channel it can no longer serve.
+ *
+ * @returns `gone` when no marker remains, `other` when another broker owns one, and `retry` when a
+ *   marker exists but could not be read; the caller keeps that channel for the next sweep.
+ */
+export function dropOwnMarker(channel: string): 'gone' | 'other' | 'retry' {
+  let marker
+  try {
+    marker = readHostBroker(channel)
+  } catch {
+    return 'retry'
+  }
+  if (marker?.pid === process.pid) {
+    try {
+      clearHostBroker(channel)
+      return 'gone'
+    } catch {
+      return 'retry'
+    }
+  }
+  if (marker !== undefined) {
+    return 'other'
+  }
+  try {
+    lstatSync(join(channel, HOST_BROKER_FILE))
+    return 'retry'
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' : 'retry'
   }
 }
 
