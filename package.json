@@ -17,7 +17,7 @@
   "workspaces": [
     "packages/*"
   ],
-  "packageManager": "yarn@4.18.1",
+  "packageManager": "yarn@4.19.0",
   "engines": {
     "node": ">=24"
   },
@@ -46,17 +46,17 @@
   "devDependencies": {
     "@1stg/common-config": "^17.0.0",
     "@1stg/simple-git-hooks": "^3.0.0",
-    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.0.3",
     "@commitlint/cli": "^21.0.0",
-    "@types/node": "^24.19.0",
+    "@types/node": "^26.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "clean-pkg-json": "^2.0.0",
     "concurrently": "^10.0.0",
     "eslint": "^10.0.0",
     "eslint-plugin-yml": "^3.9.0",
     "nano-staged": "^1.0.0",
-    "oxfmt": "^0.75.0",
+    "oxfmt": "^0.82.0",
     "oxlint": "^1.90.0",
     "prettier": "^3.9.10",
     "prettier-plugin-sh": "^0.20.2",

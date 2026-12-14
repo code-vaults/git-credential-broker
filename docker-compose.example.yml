@@ -16,7 +16,7 @@ services:
     # The usual NAS case. The released image contains gcb-host, so there is no checkout to copy
     # and nothing to build. Only this container mounts the private key; the socket directory is
     # the only thing shared with the DSH container.
-    image: ghcr.io/code-vaults/gcb-host:0.8.0
+    image: ghcr.io/code-vaults/gcb-host:0.11.5@sha256:4c70742b18f62b1fa353e61fb1b0c4f9d91c76295604c017f203a21e79a87d68
     container_name: git-cred-broker
     restart: unless-stopped
     # Must match the uid/gid of the container that will use the socket, or it is unusable.

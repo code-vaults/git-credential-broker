@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Two images, two roles:
 #   client  the container-side helper and CLI, for an embedding image to COPY from
@@ -8,7 +8,7 @@
 #   docker build --target client -t code-vaults/gcb-client:dev .
 #   docker build --target host   -t code-vaults/gcb-host:dev .
 
-FROM node:24-slim AS build
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
 WORKDIR /src
 RUN corepack enable
 COPY package.json yarn.lock .yarnrc.yml tsconfig.json tsconfig.build.base.json tsconfig.build.json ./
@@ -19,7 +19,7 @@ RUN corepack yarn install --immutable \
   && mkdir -p /packs \
   && npm pack ./packages/core ./packages/client ./packages/host --pack-destination /packs
 
-FROM node:24-slim AS client
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS client
 COPY --from=build /packs /packs
 RUN npm install -g --omit=dev /packs/gcb-core-*.tgz /packs/gcb-client-*.tgz \
   && rm -rf /packs /root/.npm /tmp/* \
@@ -28,7 +28,7 @@ RUN npm install -g --omit=dev /packs/gcb-core-*.tgz /packs/gcb-client-*.tgz \
 ENTRYPOINT ["gcb"]
 
 # The broker runs gh itself, against the App's token; this must not rely on a host gh install.
-FROM node:24-slim AS host-base
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS host-base
 ARG APT_MIRROR=mirrors.aliyun.com
 RUN --mount=type=cache,id=apt_cache,target=/var/cache/apt,sharing=locked \
   --mount=type=cache,id=apt_lists,target=/var/lib/apt/lists,sharing=locked \
