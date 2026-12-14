@@ -427,12 +427,18 @@ describe('host-broker marker cleanup', () => {
       assert.equal(existsSync(join(dir, 'host-broker.json')), true)
       rmSync(join(dir, 'host-broker.json'))
       writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
-      chmodSync(dir, 0o000)
-      assert.equal(dropOwnMarker(dir), 'retry', 'an unreadable channel is retried')
-      chmodSync(dir, 0o500)
-      assert.equal(dropOwnMarker(dir), 'retry', 'a marker that cannot be removed is retried')
-      assert.equal(readHostBroker(dir)?.pid, process.pid)
-      chmodSync(dir, 0o700)
+      // WSL runs as root, where chmod cannot make a directory unreadable or undeletable.
+      if (process.platform === 'linux' && process.getuid?.() !== 0) {
+        try {
+          chmodSync(dir, 0o000)
+          assert.equal(dropOwnMarker(dir), 'retry', 'an unreadable channel is retried')
+          chmodSync(dir, 0o500)
+          assert.equal(dropOwnMarker(dir), 'retry', 'a marker that cannot be removed is retried')
+          assert.equal(readHostBroker(dir)?.pid, process.pid)
+        } finally {
+          chmodSync(dir, 0o700)
+        }
+      }
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
