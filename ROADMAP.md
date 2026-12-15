@@ -27,10 +27,13 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
 - **Forge panel reads are catalogued `gcb gh` actions, not a forge protocol.** `pr inspect` runs a
   fixed GraphQL read and prints GitHub-native JSON (`--brief` selects a lighter query and subset);
   `repo file` reads the contents API in raw form; `auth status` runs the read-only
-  `gh auth status --hostname <host>` and prints no token. They sit in the one action catalog
-  alongside the existing `pr list` and `pr diff` reads and use the same allowlist, audit, caps,
-  timeouts and identity routes. No caller-supplied query, endpoint or gh argument is accepted, no
-  DSH types live in gcb, and `auth` remains hard-denied except for that read-only status.
+  non-refreshing `gh auth status --no-refresh --hostname <host>` and prints no token. They sit in
+  the one action catalog alongside the existing `pr list` and `pr diff` reads and use the same
+  allowlist, audit, caps, timeouts and identity routes. No caller-supplied query, endpoint or gh
+  argument is accepted, no DSH types live in gcb, and `auth` remains hard-denied except for that
+  read-only status. `auth status` requires gh 2.103.0 or newer (the `--no-refresh` release) and its
+  `--hostname` is bound to the broker host policy case-insensitively and lowercased before gh sees
+  it.
 - **Merge is not an agent action.** `pr:merge` is denied by default; a human merges. Action tokens
   therefore never carry `contents: write`.
 - **The host broker stays.** App-authored PRs are skipped by some automated reviewers (CodeRabbit),
@@ -239,8 +242,10 @@ host_broker:
       `run download`, `workflow run`, `pr checkout`, `pr merge`; flags `--web`, `--input`,
       `--template-file`, `--body-file` (the client converts a body file to `--body`).
       **Exception:** the fixed `auth:status` action is the only allowed `auth` command and its fixed
-      `--hostname` flag is its host selector; no other action accepts `--hostname` (the common
-      `--host` flag remains the broker host selector).
+      `--hostname` flag is its host selector; its fixed `--no-refresh` makes the read non-refreshing
+      and requires gh 2.103.0 or newer, and the host selector must match the broker host policy
+      case-insensitively. No other action accepts `--hostname` (the common `--host` flag remains the
+      broker host selector).
 - [ ] Resolve the repository:
   - from the container checkout's remotes, or an explicit `-R`;
   - the broker validates it against the effective allowlist and injects `--repo`;
@@ -472,10 +477,14 @@ concepts.
       lighter brief documents in `packages/core/src/pr-inspect.ts`), JSON output with GitHub's enum
       spellings, derived `mergeReady`/`mergeMethods`/`branchUpdates`/`checksSummary`/review-thread
       counts, check and reviewer truncation flags, and the `--brief` subset carrying `headRefOid`.
+      Checks keep every job from the current workflow attempt (same-named jobs all count, a rerun
+      replaces only the earlier attempt).
 - [x] `gcb gh repo file [--repo owner/name] --ref <commit> --path <path>`: fixed raw contents read
       with full-commit and repository-relative path validation.
-- [x] `gcb gh auth status --hostname <host>`: fixed read-only readiness probe, no repository and no
-      token output; `--as-user` (person or host account) required; the sole `auth` exception.
+- [x] `gcb gh auth status --hostname <host>`: fixed read-only, non-refreshing readiness probe
+      (`--no-refresh`, gh 2.103.0+), no repository and no token output; `--as-user` (person or host
+      account) required; `--hostname` bound to the policy host and lowercased; the sole `auth`
+      exception.
 - [x] Reuse `gcb gh pr list --head <branch> --state open --limit 100 --json …` and
       `gcb gh pr diff <number> --patch` for head lookup and diffs.
 - [x] Tests with a fake gh and recorded fixtures; README/AGENTS updates and a changeset.

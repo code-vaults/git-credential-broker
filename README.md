@@ -230,7 +230,9 @@ object on stdout, with GitHub's own values and enum spellings:
 - checks: the first 100 head checks (`checksTruncated` when there are more), as
   `{kind:"check_run",...}` or `{kind:"status",...}` entries, plus `checksSummary`
   (`none`/`pending`/`success`/`failure`); a truncated or incomplete check list uses GitHub's
-  rollup state, as GitHub's own logic does;
+  rollup state, as GitHub's own logic does. Checks from a workflow run are kept per job in its
+  newest attempt, so same-named matrix jobs all count and a rerun replaces only the earlier
+  attempt;
 - `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
   marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
 
@@ -245,16 +247,24 @@ full 40- or 64-character commit id and `--path` a clean repository-relative path
 cannot change what is read. Stdout is the `gh` output for the file, and a `gh` error/exit code is
 propagated.
 
-`auth status` runs the fixed read-only `gh auth status --hostname <host>` and prints no token. It is
-the only allowed `auth` command; every other `auth` command stays on the hard-deny list. It has no
-repository, so it requires `--as-user` (bare for the broker's authorized person, or `--as-user
-<login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host when `--host`
-is absent (if both are given they must name the same host). `--hostname` is required.
+`auth status` runs the fixed read-only, non-refreshing
+`gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` is fixed in the
+catalog so an expiring credential is reported, never refreshed and written by this read-only route.
+It needs GitHub CLI 2.103.0 or newer; an older `gh` is refused before the command runs. This is the
+only allowed `auth` command; every other `auth` command stays on the hard-deny list.
+
+It has no repository, so it requires `--as-user` (bare for the broker's authorized person, or
+`--as-user <login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host
+when `--host` is absent (if both are given they must name the same host). `--hostname` is required,
+must match the broker host policy case-insensitively — a mismatch is rejected before any policy
+check or `gh` call — and is lowercased before it reaches `gh`, so `GitHub.com` and `github.com` pass
+the same canonical spelling through both broker routes.
 
 The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
-the broker's output cap, the command fails with exit code 1 and empty stdout instead of printing
-broken JSON. Allowlist refusals happen before `gh` runs, and each action is audited as an `action`
-record, including the host-broker route when a host account is selected.
+the broker's output cap or would exceed the result envelope's escaped budget, the command fails with
+exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`
+runs, and each action is audited as an `action` record, including the host-broker route when a host
+account is selected.
 
 ## Set up the GitHub App first
 

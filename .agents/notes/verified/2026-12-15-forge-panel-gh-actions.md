@@ -22,16 +22,24 @@ Add three fixed, read-only actions to the existing catalog and reuse two existin
   `{number,url,title,state,isDraft,headRefOid,mergeable,reviewDecision,checksSummary}` so idsh has
   the head SHA for its stale-diff check. Review threads are counted up to 100 and checks are the
   first 100; truncation flags say when either is a lower bound. The mapping follows the GitHub
-  logic of DSH's stock GitHub provider (reviewer merging, latest check per key, rollup fallback,
-  merge readiness by viewer permission and merge state) without importing DSH types.
+  logic of DSH's stock GitHub provider (reviewer merging, rollup fallback, merge readiness by
+  viewer permission and merge state) without importing DSH types. Check runs are keyed by job
+  within the newest workflow-run attempt: same-named matrix jobs all stay in the list and count
+  toward `checksSummary`, while a rerun's higher `runAttempt` replaces the earlier attempt. Status
+  contexts keep only the newest per context name.
 - `gcb gh repo file [--repo owner/name] --ref <full commit> --path <path>` runs the fixed raw
   contents request. The commit must be full 40/64 hex and the path a clean repository-relative
   path; stdout is gh's raw file output and a gh failure/exit code propagates.
-- `gcb gh auth status --hostname <host>` runs `gh auth status --hostname <host>` with no token in
-  its output. It is the narrow read-only exception to the `auth` hard deny. It has no repository
-  (`noRepo`) and requires a person identity (`personOnly`): bare `--as-user` uses the broker's
-  authorized person, `--as-user <login>` uses the host `gh` account, and the app identity is
-  refused. `--hostname` is the host when `--host` is absent; when both are given they must agree.
+- `gcb gh auth status --hostname <host>` runs the fixed, non-refreshing
+  `gh auth status --no-refresh --hostname <host>` with no token in its output. It is the narrow
+  read-only exception to the `auth` hard deny. `--no-refresh` arrived in gh 2.103.0, so the action
+  carries `minimumGhVersion: '2.103.0'`; both executors check `gh --version` before running and
+  refuse an older gh rather than falling back to a refreshing read. It has no repository (`noRepo`)
+  and requires a person identity (`personOnly`): bare `--as-user` uses the broker's authorized
+  person, `--as-user <login>` uses the host `gh` account, and the app identity is refused.
+  `--hostname` is the host when `--host` is absent; when both are given they must agree. It is
+  bound to the broker host policy case-insensitively before policy checks on both broker routes
+  and lowercased before it reaches gh, so `GitHub.com` and `github.com` are one canonical spelling.
 - Existing `gcb gh pr list --head … --state open --limit 100 --json
   number,headRefName,headRefOid,isCrossRepository` and `gcb gh pr diff <number> --patch` remain the
   head lookup and the diff.
@@ -50,7 +58,13 @@ installation repository to mint a token for.
 - `pr inspect` is shaped once in `gcb-core` (`shapeGhActionOutput`) and both executors apply it, so
   the app route and the host route return the same JSON. A truncated or malformed transformed
   response is an error (empty stdout, exit 1), not broken JSON; a gh failure is not transformed and
-  propagates its own exit code and diagnostics.
+  propagates its own exit code and diagnostics. The host route also checks the shaped JSON against
+  the result envelope's 60,000-byte escaped per-stream budget before `writeResult` can clamp it,
+  returning exit 1 with empty stdout when it cannot fit.
+- The catalog owns fixed arguments (`fixedArgs`, such as `--no-refresh`) and the minimum gh release
+  (`minimumGhVersion`); no caller value reaches either. A host selector (`hostFlag`) is rejected
+  when it disagrees with the selected policy host in `actionHostProblem`, before policy checks and
+  gh, and `buildGhArgv` lowercases it.
 - A repository-less action is flagged `noRepo`: the app broker skips the repository allowlist and
   path requirement, the host broker skips repository allowlist/fork checks, and the client omits
   `--repo` and the channel `path`. The host broker now audits host-executed actions (without their
@@ -60,11 +74,13 @@ installation repository to mint a token for.
 
 - `test/unit/gh-read-actions.test.ts`: catalog metadata and canonical argv for the three actions,
   request validation, full and brief `pr inspect` mapping (including stale-ready flags, reviewer
-  merging, check deduplication and truncation).
+  merging, check identity, rerun attempts and truncation), hostname normalization/binding and gh
+  version comparison.
 - `test/unit/gh-read-host.test.ts`: the host-broker route with a fake gh serving recorded fixtures,
-  allowlist refusal before gh, host-account selection and the host audit record.
+  allowlist refusal before gh, host-account selection, hostname binding, the gh minimum-version
+  refusal, the escaped result-envelope budget and the host audit record.
 - `test/unit/gh-read-client.test.ts`: both `--as-user` routes, no-repository requests, `--hostname`
-  host selection and refusals.
+  host selection and refusals, and a direct-socket hostname mismatch.
 - `test/unit/gh.test.ts`: app-route shaping, truncation as an error and repository-less
-  `auth:status`.
+  `auth:status`, including its `--no-refresh` argv and older-gh refusal.
 - No test reaches network or GitHub.
