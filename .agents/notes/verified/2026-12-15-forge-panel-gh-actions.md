@@ -70,7 +70,8 @@ identity because there is no installation repository to mint a token for.
   per-stream budget before `writeResult` can clamp it, returning exit 1 with empty stdout when it
   cannot fit. The host route caps each action stream at 48,000 bytes; `repo:file` and
   `repo:compare` are marked `failOnTruncation` and fail with exit 1 and empty stdout when a cut
-  result would otherwise be returned as success.
+  result would otherwise be returned as success on either route; the host route also refuses such
+  a text read when either stream would exceed the 60,000-byte escaped result-stream budget.
 - The catalog owns fixed arguments (`fixedArgs`, such as `--no-refresh`) and the minimum gh release
   (`minimumGhVersion`); no caller value reaches either. A host selector (`hostFlag`) is rejected
   when it disagrees with the selected policy host in `actionHostProblem`, before policy checks and

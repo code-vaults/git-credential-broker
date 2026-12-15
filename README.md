@@ -259,12 +259,14 @@ is the unified diff; a `gh` failure is printed on stderr and the command exits 1
 Both client routes map any nonzero action result to exit code 1; the original numeric `gh` exit
 code is not preserved, though stdout, stderr and any timeout or truncation warnings are printed.
 
-On the host route (`--as-user <login>`), stdout and stderr are each capped at 48,000 bytes. For most
-actions, a cut stream ends with `[output truncated]` but the exit status can still be 0, so
+On the host route (`--as-user <login>`), stdout and stderr are each capped at 48,000 bytes, and
+`writeResult` also clamps a stream that would exceed the 60,000-byte escaped result envelope. For
+most actions, a cut stream ends with `[output truncated]` but the exit status can still be 0, so
 consumers must check that marker (and any truncation warning) before treating stdout as complete.
-`repo file` and `repo compare` treat a truncated host-route result as an error: the command exits 1
-with empty stdout and an explanation on stderr, so a partial file or diff is never returned as
-success.
+`repo file` and `repo compare` treat a truncated result as an error on both routes: the command
+exits 1 with empty stdout and an explanation on stderr, and the host route applies the same refusal
+when either stream would exceed the escaped result-stream budget, so a partial file or diff is
+never returned as success.
 
 `auth status` runs the fixed read-only, non-refreshing
 `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` is fixed in the
