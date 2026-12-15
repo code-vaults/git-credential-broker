@@ -465,3 +465,88 @@ describe('runGhAction proxy override', { skip: onWindows }, () => {
     )
   })
 })
+
+describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
+  it('shapes a successful pr:inspect brief response', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-inspect-'))
+    const fixture = path.join(dir, 'response.json')
+    const head = 'a'.repeat(40)
+    fs.writeFileSync(
+      fixture,
+      JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              number: 7,
+              url: 'https://github.com/acme/widget/pull/7',
+              title: 'A PR',
+              state: 'OPEN',
+              isDraft: false,
+              headRefOid: head,
+              mergeable: 'MERGEABLE',
+              reviewDecision: 'APPROVED',
+              commits: {
+                nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }],
+              },
+            },
+          },
+        },
+      }),
+    )
+    const gh = shim(`cat ${fixture}`)
+    try {
+      const result = await runGhAction({
+        action: 'pr:inspect',
+        values: { number: 7, brief: true },
+        repo: 'acme/widget',
+        token: 'app-token',
+        ghPath: gh,
+        env: { PATH: process.env.PATH },
+      })
+      assert.equal(result.code, 0)
+      assert.deepEqual(JSON.parse(result.stdout), {
+        number: 7,
+        url: 'https://github.com/acme/widget/pull/7',
+        title: 'A PR',
+        state: 'OPEN',
+        isDraft: false,
+        headRefOid: head,
+        mergeable: 'MERGEABLE',
+        reviewDecision: 'APPROVED',
+        checksSummary: 'success',
+      })
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails a truncated pr:inspect response instead of returning broken JSON', async () => {
+    const gh = shim('yes x | head -c 2000')
+    const result = await runGhAction({
+      action: 'pr:inspect',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      maxOutputBytes: 100,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.truncated, true)
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /truncated/u)
+  })
+
+  it('runs auth:status without a repository and without a --repo argument', async () => {
+    const gh = shim('printf "%s|%s\\n" "$*" "$GH_TOKEN"')
+    const result = await runGhAction({
+      action: 'auth:status',
+      values: { hostname: 'github.com' },
+      token: 'app-token',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.equal(result.stdout.trim(), 'auth status --hostname github.com|app-token')
+  })
+})

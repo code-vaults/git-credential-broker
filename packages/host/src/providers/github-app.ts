@@ -768,6 +768,9 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
     async runAction(request) {
       const spec = getGhAction(request.action)
       const identity = request.identity ?? 'app'
+      if (spec.personOnly === true && identity !== 'user') {
+        throw new ProviderConfigError(`${request.action} requires --as-user`)
+      }
       if (identity === 'app') {
         const installationId = await repositoryInstallation(request.owner, request.repo)
         if (installationId === undefined) {
@@ -854,7 +857,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         result = await runGhAction({
           action: request.action,
           values: request.values,
-          repo: request.full,
+          ...(spec.noRepo === true ? {} : { repo: request.full }),
           token,
           host: request.host,
           ghPath,

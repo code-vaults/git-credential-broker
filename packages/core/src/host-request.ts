@@ -151,7 +151,8 @@ export interface HostEditRequest {
 export interface HostActionRequest {
   readonly kind: 'action'
   readonly action: string
-  readonly repo: string
+  /** `owner/name` for a repository action; absent for a host-scoped action such as `auth:status`. */
+  readonly repo?: string
   readonly host?: string
   readonly values: Readonly<Record<string, string | number | boolean | readonly string[]>>
   readonly proxy?: string | null
@@ -579,7 +580,7 @@ export function requestProblems(request: HostRequest): string[] {
     return problems
   }
   if (request.kind === 'action') {
-    if (!REPOSITORY.test(request.repo)) {
+    if (request.repo !== undefined && !REPOSITORY.test(request.repo)) {
       problems.push('the repository is not owner/name')
     }
     if (request.host !== undefined && !HOST.test(request.host)) {
@@ -793,8 +794,8 @@ export function readRequest(dir: string, id: string): HostRequest | undefined {
   }
   if (parsed.kind === 'action') {
     if (
-      typeof parsed.repo !== 'string' ||
-      !REPOSITORY.test(parsed.repo) ||
+      (parsed.repo !== undefined &&
+        (typeof parsed.repo !== 'string' || !REPOSITORY.test(parsed.repo))) ||
       typeof parsed.action !== 'string' ||
       parsed.values === null ||
       typeof parsed.values !== 'object' ||
@@ -805,7 +806,7 @@ export function readRequest(dir: string, id: string): HostRequest | undefined {
     return {
       kind: 'action',
       action: parsed.action,
-      repo: parsed.repo,
+      ...(typeof parsed.repo === 'string' ? { repo: parsed.repo } : {}),
       values: parsed.values as HostActionRequest['values'],
       ...(typeof parsed.host === 'string' ? { host: parsed.host } : {}),
       ...(typeof parsed.proxy === 'string' || parsed.proxy === null ? { proxy: parsed.proxy } : {}),
@@ -984,8 +985,8 @@ export function claimRequest(dir: string, id: string): HostRequest | undefined {
     // Untyped JSON: the file can spell account as an array or a number even though the type cannot.
     (request.account === undefined || typeof request.account === 'string') &&
     (request.kind === 'action'
-      ? typeof request.repo === 'string' &&
-        REPOSITORY.test(request.repo) &&
+      ? (request.repo === undefined ||
+          (typeof request.repo === 'string' && REPOSITORY.test(request.repo))) &&
         typeof request.action === 'string' &&
         request.values !== null &&
         typeof request.values === 'object' &&

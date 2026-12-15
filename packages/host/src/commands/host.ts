@@ -47,6 +47,7 @@ import {
   PACKAGE_VERSION,
   canonicalPath,
   apiBodyJson,
+  shapeGhActionOutput,
   HOST,
   REPOSITORY,
   ANSWER_TIMEOUT_MS,
@@ -54,6 +55,8 @@ import {
   type HostRequest,
   type HostResult,
   type HostPushRequest,
+  type HostActionRequest,
+  type AuditSink,
   buildGhArgv,
   getGhAction,
   type BrokerConfig,
@@ -66,6 +69,7 @@ import {
 } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
+import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { applyProxyChoice, fetcherFor, parseProxy, type ProxyChoice } from '../http.ts'
@@ -422,6 +426,49 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     const block = blockFor(host)
     return block !== null && repoAllowed(block.allow, repo)
   }
+  let auditSink: AuditSink | undefined
+  /** Audit one host-broker action without its output: account, action, repo and outcome only. */
+  const auditAction = (
+    request: HostActionRequest,
+    result: HostResult,
+    durationMs: number,
+  ): void => {
+    try {
+      const loaded = configFor()
+      auditSink ??= createAudit({
+        path: loaded.auditPath,
+        maxBytes: loaded.auditMaxBytes,
+        keep: loaded.auditKeep,
+      })
+      let spec: ReturnType<typeof getGhAction> | undefined
+      try {
+        spec = getGhAction(request.action)
+      } catch {
+        // An unknown action is audited without its catalog metadata.
+      }
+      auditSink.record({
+        event: 'action',
+        decision: result.error === undefined ? 'allow' : 'deny',
+        host: request.host ?? 'github.com',
+        repo: request.repo ?? null,
+        session: typeof request.session === 'string' ? request.session.slice(0, 128) : null,
+        helper_pid:
+          typeof request.pid === 'number' && Number.isInteger(request.pid) ? request.pid : null,
+        action: request.action,
+        command: spec?.command.join(' ') ?? null,
+        permissions: spec?.permissions ?? null,
+        identity: 'user',
+        as_user: request.account ?? null,
+        duration_ms: durationMs,
+        exit_code: result.code ?? null,
+        ...(result.error === undefined
+          ? {}
+          : { code: 'provider-error', reason: result.error.slice(0, 300) }),
+      })
+    } catch (error) {
+      warn(`could not audit the action: ${(error as Error).message}`)
+    }
+  }
   const extra = listFlag(args, 'arg')
   const interval = Number(args.value('interval') ?? '5')
   if (!Number.isFinite(interval) || interval < 1) {
@@ -535,7 +582,17 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       // must not stop the host broker serving every other root, under Restart=always least of all.
       try {
         advertise(dir)
-        await sweep(dir, repo, command, extra, allowed, blockFor, actionDenied, actionRateLimited)
+        await sweep(
+          dir,
+          repo,
+          command,
+          extra,
+          allowed,
+          blockFor,
+          actionDenied,
+          actionRateLimited,
+          auditAction,
+        )
       } catch (error) {
         warn(`could not serve ${repo}: ${(error as Error).message}`)
       }
@@ -578,6 +635,7 @@ async function sweep(
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
+  auditAction: (request: HostActionRequest, result: HostResult, durationMs: number) => void,
 ): Promise<number> {
   let answered = 0
   const reclaimed = reclaimAbandoned(dir)
@@ -611,7 +669,15 @@ async function sweep(
     }
 
     const problems = requestProblems(request)
-    if (dir === globalChannelDir() && request.repo === undefined) {
+    let repoLessAction = false
+    if (request.kind === 'action') {
+      try {
+        repoLessAction = getGhAction(request.action).noRepo === true
+      } catch {
+        // The action route reports an unknown action; this is only the channel check.
+      }
+    }
+    if (dir === globalChannelDir() && request.repo === undefined && !repoLessAction) {
       problems.push('the global channel needs an explicit repo')
     }
     if (problems.length > 0) {
@@ -630,6 +696,7 @@ async function sweep(
       answered += 1
       continue
     }
+    const startedAt = Date.now()
     const result = await openOne(
       repo,
       command,
@@ -640,6 +707,9 @@ async function sweep(
       actionDenied,
       actionRateLimited,
     )
+    if (request.kind === 'action') {
+      auditAction(request, result, Date.now() - startedAt)
+    }
     writeResult(dir, id, result)
     removeRequest(dir, id)
     if (result.error === undefined) {
@@ -1283,11 +1353,15 @@ async function openOne(
 
   if (request.kind === 'action') {
     const host = request.host ?? 'github.com'
+    const actionRepo = request.repo
     let action: ReturnType<typeof getGhAction>
     try {
       action = getGhAction(request.action)
     } catch (error) {
       return { error: (error as Error).message }
+    }
+    if (action.noRepo !== true && actionRepo === undefined) {
+      return { error: `action ${request.action} needs a repository` }
     }
     try {
       if (actionDenied(host, request.action)) {
@@ -1315,9 +1389,10 @@ async function openOne(
 
     const runAction = async (env: NodeJS.ProcessEnv): Promise<HostResult> => {
       const deadline = Date.now() + action.timeoutSeconds * 1_000
+      const repoArg = actionRepo
       if (action.target === 'issue') {
         try {
-          buildGhArgv(request.action, request.values, request.repo)
+          buildGhArgv(request.action, request.values, repoArg)
         } catch (error) {
           return { error: (error as Error).message }
         }
@@ -1330,7 +1405,7 @@ async function openOne(
           [
             ...extra,
             'api',
-            `repos/${request.repo}/issues/${String(number)}`,
+            `repos/${repoArg ?? ''}/issues/${String(number)}`,
             '--jq',
             '.pull_request != null',
           ],
@@ -1349,13 +1424,23 @@ async function openOne(
       }
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
-        const argv = buildGhArgv(request.action, request.values, request.repo, bodyFile)
-        const result = await runBounded(command, [...extra, ...argv], {
+        const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
+        let result: HostResult = await runBounded(command, [...extra, ...argv], {
           cwd: repo,
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
         })
+        if (result.code === 0 && action.transform !== undefined) {
+          try {
+            result = {
+              ...result,
+              stdout: shapeGhActionOutput(action.name, request.values, result.stdout ?? ''),
+            }
+          } catch (error) {
+            return { stdout: '', stderr: `${(error as Error).message}\n`, code: 1 }
+          }
+        }
         return result
       }
       if (body === undefined) {
@@ -1376,12 +1461,23 @@ async function openOne(
     if (hostBlock === null) {
       return { error: `no configuration for ${host}` }
     }
+    if (action.noRepo === true) {
+      try {
+        return await runAction(forkEnv(request.proxy, request.account, host, command, extra))
+      } catch (error) {
+        return { error: (error as Error).message }
+      }
+    }
+    const targetRepo = actionRepo
+    if (targetRepo === undefined) {
+      return { error: `action ${request.action} needs a repository` }
+    }
     let allowedByFork = false
-    if (!repoAllowed(hostBlock.allow, request.repo) && hostBlock.allowFork === true) {
+    if (!repoAllowed(hostBlock.allow, targetRepo) && hostBlock.allowFork === true) {
       allowedByFork = await forkAllows(
         host,
         hostBlock.allow,
-        request.repo,
+        targetRepo,
         request.proxy,
         command,
         extra,
@@ -1389,16 +1485,16 @@ async function openOne(
         repo,
       )
     }
-    if (!repoAllowed(hostBlock.allow, request.repo) && !allowedByFork) {
+    if (!repoAllowed(hostBlock.allow, targetRepo) && !allowedByFork) {
       const allowedPublic = action.readOnly === true && hostBlock.allowPublicRead === true
       if (!allowedPublic) {
-        return { error: `repository ${request.repo} is not in the allowlist for ${host}` }
+        return { error: `repository ${targetRepo} is not in the allowlist for ${host}` }
       }
       try {
         const apiBaseUrl = 'apiBaseUrl' in hostBlock ? hostBlock.apiBaseUrl : undefined
         const apiVersion = 'apiVersion' in hostBlock ? hostBlock.apiVersion : undefined
-        if (!(await repoIsPublic(host, request.repo, request.proxy, apiBaseUrl, apiVersion))) {
-          return { error: `repository ${request.repo} is not public` }
+        if (!(await repoIsPublic(host, targetRepo, request.proxy, apiBaseUrl, apiVersion))) {
+          return { error: `repository ${targetRepo} is not public` }
         }
       } catch (error) {
         return { error: (error as Error).message }
@@ -1410,7 +1506,7 @@ async function openOne(
       }
     }
 
-    return personRun(host, request.repo, allowedByFork ? () => true : allowed, async host =>
+    return personRun(host, targetRepo, allowedByFork ? () => true : allowed, async host =>
       runAction(forkEnv(request.proxy, request.account, host, command, extra)),
     )
   }

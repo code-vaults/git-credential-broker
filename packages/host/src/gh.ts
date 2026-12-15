@@ -11,7 +11,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
-import { apiBodyJson, buildGhArgv, getGhAction, type ActionValues } from 'gcb-core'
+import {
+  apiBodyJson,
+  buildGhArgv,
+  getGhAction,
+  shapeGhActionOutput,
+  type ActionValues,
+} from 'gcb-core'
 
 import { setHostToken } from './gh-env.ts'
 import { applyProxyChoice, PROXY_ENV_KEYS } from './http.ts'
@@ -38,7 +44,7 @@ export interface GhRunResult {
 export interface GhRunOptions {
   readonly action: string
   readonly values: ActionValues
-  readonly repo: string
+  readonly repo?: string
   readonly token: string
   readonly host?: string
   readonly ghPath?: string
@@ -249,6 +255,9 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       if (typeof number !== 'string' && typeof number !== 'number') {
         throw new Error(`${options.action} needs an issue number`)
       }
+      if (options.repo === undefined) {
+        throw new Error(`${options.action} needs a repository`)
+      }
       await assertIssueTarget(
         options.ghPath ?? 'gh',
         env,
@@ -268,7 +277,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       writeFileSync(bodyFile, content, { mode: 0o600 })
     }
     const argv = buildGhArgv(action.name, options.values, options.repo, bodyFile)
-    return await new Promise<GhRunResult>(resolve => {
+    const result = await new Promise<GhRunResult>(resolve => {
       let stdout = ''
       let stderr = ''
       let stdoutBytes = 0
@@ -404,6 +413,32 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       )
       child.on('close', (code, signal) => finish({ code, signal }))
     })
+    if (action.transform !== undefined) {
+      if (result.truncated) {
+        return {
+          ...result,
+          code: 1,
+          stdout: '',
+          stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the action output was truncated; its JSON result cannot be returned\n`,
+        }
+      }
+      if (result.code === 0 && !result.timedOut) {
+        try {
+          return {
+            ...result,
+            stdout: shapeGhActionOutput(action.name, options.values, result.stdout),
+          }
+        } catch (error) {
+          return {
+            ...result,
+            code: 1,
+            stdout: '',
+            stderr: `${(error as Error).message}\n`,
+          }
+        }
+      }
+    }
+    return result
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
