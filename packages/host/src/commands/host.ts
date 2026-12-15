@@ -1467,6 +1467,17 @@ async function openOne(
           stderr: bounded.stderr,
           code: bounded.code,
         }
+        if (
+          action.failOnTruncation === true &&
+          (resultStreamJsonBytes(result.stdout ?? '') > MAX_STREAM_JSON_BYTES ||
+            resultStreamJsonBytes(result.stderr ?? '') > MAX_STREAM_JSON_BYTES)
+        ) {
+          return {
+            stdout: '',
+            stderr: `the ${action.name} result would exceed the ${MAX_STREAM_JSON_BYTES}-byte escaped result-stream budget; refusing to return a partial result\n`,
+            code: 1,
+          }
+        }
         if (result.code === 0 && action.transform !== undefined) {
           try {
             const shaped = shapeGhActionOutput(action.name, request.values, result.stdout ?? '')

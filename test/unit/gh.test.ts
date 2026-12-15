@@ -537,6 +537,36 @@ describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
     assert.match(result.stderr, /truncated/u)
   })
 
+  it('fails truncated repo file and compare results instead of forwarding a prefix', async () => {
+    const gh = shim('yes x | head -c 200')
+    const base = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const file = await runGhAction({
+      action: 'repo:file',
+      values: { ref: base, path: 'a.txt' },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      maxOutputBytes: 50,
+      env: { PATH: process.env.PATH },
+    })
+    const compare = await runGhAction({
+      action: 'repo:compare',
+      values: { base, head },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      maxOutputBytes: 50,
+      env: { PATH: process.env.PATH },
+    })
+    for (const result of [file, compare]) {
+      assert.equal(result.truncated, true)
+      assert.equal(result.code, 1)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, /output was truncated; refusing to return a partial result/u)
+    }
+  })
+
   it('runs auth:status without a repository and without a --repo argument', async () => {
     const gh = shim(
       'if [ "$1" = "--version" ]; then echo "gh version 2.103.0 (2026-10-21)"; exit 0; fi\n' +

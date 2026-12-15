@@ -435,6 +435,14 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       )
       child.on('close', (code, signal) => finish({ code, signal }))
     })
+    if (action.failOnTruncation === true && result.truncated) {
+      return {
+        ...result,
+        code: 1,
+        stdout: '',
+        stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the ${action.name} output was truncated; refusing to return a partial result\n`,
+      }
+    }
     if (action.transform !== undefined) {
       if (result.truncated) {
         return {
