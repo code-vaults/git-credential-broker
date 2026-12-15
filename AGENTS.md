@@ -110,6 +110,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   `gcb-core` so the app route and the host route return the same output; a truncated transformed
   result fails with empty stdout rather than broken JSON, and the host route checks the shaped
   result against the 60,000-byte escaped result-stream budget before `writeResult` can clamp it.
+  Text-output reads marked `failOnTruncation` (`repo:file` and `repo:compare`) refuse a host
+  result cut by the 48,000-byte stream cap with exit 1 and empty stdout instead of returning a
+  partial success.
   Adding an action means adding its fixed
   query/endpoint, validation, mapping, tests and docs together.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;

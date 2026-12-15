@@ -30,11 +30,12 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   per context name.
 - `gcb gh repo file [--repo owner/name] --ref <full commit> --path <path>` runs the fixed raw
   contents request. The commit must be full 40/64 hex and the path a clean repository-relative
-  path; stdout is gh's raw file output and a gh failure/exit code propagates.
+  path; stdout is gh's raw file output and a gh failure keeps its diagnostics (the client maps a
+  nonzero exit to 1).
 - `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>` runs the
   fixed compare request with the unified-diff media type. Both commits must be full 40/64 hex and
   are endpoint placeholders only (`inputOnly`), so both sides of the diff are pinned; stdout is
-  the unified diff and a gh failure/exit code propagates.
+  the unified diff and a gh failure keeps its diagnostics (the client maps a nonzero exit to 1).
 - `gcb gh auth status --hostname <host>` runs the fixed, non-refreshing
   `gh auth status --no-refresh --hostname <host>` with no token in its output. It is the narrow
   read-only exception to the `auth` hard deny. `--no-refresh` arrived in gh 2.103.0, so the action
@@ -64,17 +65,22 @@ identity because there is no installation repository to mint a token for.
 - `pr inspect` is shaped once in `gcb-core` (`shapeGhActionOutput`) and both executors apply it, so
   the app route and the host route return the same JSON. A truncated or malformed transformed
   response is an error (empty stdout, exit 1), not broken JSON; a gh failure is not transformed and
-  propagates its own exit code and diagnostics. The host route also checks the shaped JSON against
-  the result envelope's 60,000-byte escaped per-stream budget before `writeResult` can clamp it,
-  returning exit 1 with empty stdout when it cannot fit.
+  keeps its own exit code and diagnostics in the result (the client maps any nonzero exit to 1).
+  The host route also checks the shaped JSON against the result envelope's 60,000-byte escaped
+  per-stream budget before `writeResult` can clamp it, returning exit 1 with empty stdout when it
+  cannot fit. The host route caps each action stream at 48,000 bytes; `repo:file` and
+  `repo:compare` are marked `failOnTruncation` and fail with exit 1 and empty stdout when a cut
+  result would otherwise be returned as success.
 - The catalog owns fixed arguments (`fixedArgs`, such as `--no-refresh`) and the minimum gh release
   (`minimumGhVersion`); no caller value reaches either. A host selector (`hostFlag`) is rejected
   when it disagrees with the selected policy host in `actionHostProblem`, before policy checks and
   gh, and `buildGhArgv` lowercases it.
 - A repository-less action is flagged `noRepo`: the app broker skips the repository allowlist and
   path requirement, the host broker skips repository allowlist/fork checks, and the client omits
-  `--repo` and the channel `path`. The host broker now audits host-executed actions (without their
-  stdout/stderr) through the config's `auditPath`, alongside the app broker's existing action audit.
+  `--repo` and the channel `path`. When an `auditPath` is configured, the host broker audits
+  host-executed actions (without their stdout/stderr) through it, alongside the app broker's
+  existing action audit; the default `auditPath` is `null` (discard), and the host route refuses
+  some malformed or invalid requests before its audit call.
 
 ## Verification
 

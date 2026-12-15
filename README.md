@@ -247,14 +247,24 @@ endpoint is accepted.
 `repo file` runs the fixed contents request
 `GET repos/{owner}/{repo}/contents/{path}?ref=<commit>` with the raw media type. `--ref` must be a
 full 40- or 64-character commit id and `--path` a clean repository-relative path, so a moving branch
-cannot change what is read. Stdout is the `gh` output for the file, and a `gh` error/exit code is
-propagated.
+cannot change what is read. Stdout is the `gh` output for the file; a `gh` failure is printed on
+stderr and the command exits 1.
 
 `repo compare` runs the fixed compare request
 `GET repos/{owner}/{repo}/compare/{base}...{head}` with the unified-diff media type. `--base` and
 `--head` must each be a full 40- or 64-character commit id and are placeholders only, never
 forwarded as flags, so both sides of the diff are pinned rather than following a moving ref. Stdout
-is the unified diff, and a `gh` error/exit code is propagated.
+is the unified diff; a `gh` failure is printed on stderr and the command exits 1.
+
+Both client routes map any nonzero action result to exit code 1; the original numeric `gh` exit
+code is not preserved, though stdout, stderr and any timeout or truncation warnings are printed.
+
+On the host route (`--as-user <login>`), stdout and stderr are each capped at 48,000 bytes. For most
+actions, a cut stream ends with `[output truncated]` but the exit status can still be 0, so
+consumers must check that marker (and any truncation warning) before treating stdout as complete.
+`repo file` and `repo compare` treat a truncated host-route result as an error: the command exits 1
+with empty stdout and an explanation on stderr, so a partial file or diff is never returned as
+success.
 
 `auth status` runs the fixed read-only, non-refreshing
 `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` is fixed in the
@@ -271,9 +281,12 @@ the same canonical spelling through both broker routes.
 
 The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
 the broker's output cap or would exceed the result envelope's escaped budget, the command fails with
-exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`
-runs, and each action is audited as an `action` record, including the host-broker route when a host
-account is selected.
+exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`.
+
+Audit records require a configured `auditPath`; the default `null` discards them. When configured,
+an action is recorded as an `action` event once it reaches the broker's audit path, including
+host-broker actions when a host account is selected (without stdout/stderr). The host route refuses
+some malformed or invalid requests before its audit call, so those early refusals are not recorded.
 
 ## Set up the GitHub App first
 
