@@ -56,9 +56,9 @@ export function checkGhVersion(options: GhVersionCheckOptions): Promise<GhVersio
       })
       return
     }
-      let stdout = ''
-      let stderr = ''
-      let settled = false
+    let stdout = ''
+    let stderr = ''
+    let settled = false
     const finish = (problem: string | undefined, probeTimedOut = false): void => {
       if (settled) {
         return
@@ -80,13 +80,13 @@ export function checkGhVersion(options: GhVersionCheckOptions): Promise<GhVersio
         child.kill('SIGKILL')
       }
     }
-      const timer = setTimeout(
-        () => {
-          kill()
-          finish(`gh --version timed out after ${options.timeoutMs}ms`, true)
-        },
-        Math.max(1, options.timeoutMs),
-      )
+    const timer = setTimeout(
+      () => {
+        kill()
+        finish(`gh --version timed out after ${options.timeoutMs}ms`, true)
+      },
+      Math.max(1, options.timeoutMs),
+    )
     const collect = (stream: 'stdout' | 'stderr', chunk: Buffer): void => {
       const text = chunk.toString('utf8')
       if (stream === 'stdout') {
@@ -97,9 +97,9 @@ export function checkGhVersion(options: GhVersionCheckOptions): Promise<GhVersio
     }
     child.stdout?.on('data', (chunk: Buffer) => collect('stdout', chunk))
     child.stderr?.on('data', (chunk: Buffer) => collect('stderr', chunk))
-      child.on('error', error => finish(`could not run gh --version: ${error.message}`))
-      child.on('close', code => {
-        if (code !== 0) {
+    child.on('error', error => finish(`could not run gh --version: ${error.message}`))
+    child.on('close', code => {
+      if (code !== 0) {
         const detail = (stderr.trim() || stdout.trim()).slice(0, 300)
         finish(`gh --version exited ${String(code)}${detail === '' ? '' : `: ${detail}`}`)
         return

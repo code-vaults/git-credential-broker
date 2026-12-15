@@ -479,9 +479,10 @@ concepts.
       lighter brief documents in `packages/core/src/pr-inspect.ts`), JSON output with GitHub's enum
       spellings, derived `mergeReady`/`mergeMethods`/`branchUpdates`/`checksSummary`/review-thread
       counts, check and reviewer truncation flags, and the `--brief` subset carrying `headRefOid`.
-      The head status-check rollup is authoritative for the current attempt: every check run in
-      it is kept by check-run id/name, so same-named jobs all count and unchanged siblings after
-      a partial rerun stay in `checks` and in `checksSummary` (no local attempt filtering).
+      The rollup retains superseded check runs, so checks are keyed by stable workflow identity
+      (name, app, workflow, event) with the highest check-run database id winning; an old
+      cancelled/failed run is replaced by the newer attempt, while same-named checks from
+      different workflows/apps remain distinct.
 - [x] `gcb gh repo file [--repo owner/name] --ref <commit> --path <path>`: fixed raw contents read
       with full-commit and repository-relative path validation.
 - [x] `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>`: fixed

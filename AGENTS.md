@@ -368,26 +368,26 @@ Full detail and the measurements behind them:
 
 ## Where things are
 
-| Path                                                     | What                                                                                    |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `packages/core/src/`                                     | shared parser, help/version, protocol, types, platform, paths and the gh action catalog |
+| Path                                                     | What                                                                                       |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `packages/core/src/`                                     | shared parser, help/version, protocol, types, platform, paths and the gh action catalog    |
 | `packages/core/src/actions.ts`                           | the one action table: commands, flags, fixed API/GraphQL requests, permissions, transforms |
-| `packages/core/src/pr-inspect.ts`                        | the fixed `pr inspect` queries and GitHub-native output mapping                         |
-| `packages/core/src/gh-output.ts`                         | shared output shaping for catalogued actions                                            |
-| `packages/core/src/gh-version.ts`                        | gh release parsing and comparison for a fixed action's `minimumGhVersion`               |
-| `packages/client/src/helper.ts`                          | the container-side credential helper                                                    |
-| `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                    |
-| `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper             |
-| `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                        |
-| `packages/host/src/config.ts`                            | YAML configuration                                                                      |
-| `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                            |
-| `packages/host/src/gh-version.ts`                        | the pre-action `gh --version` probe used by both action executors                       |
-| `packages/host/src/providers/github-app.ts`              | RS256 JWT, installation lookup, permission pre-flight, token cache                      |
-| `packages/host/src/device-flow.ts`                       | the device flow: the three exchanges that turn an authorization into a token            |
-| `packages/host/src/commands/`                            | init, stage, compose, config, diagnose, doctor, authorize and host                      |
-| `Dockerfile`                                             | client and host image stages, with gh in the host stage                                 |
-| `packages/client/bin/gcb.js`, `packages/host/bin/gcb.js` | the two installed `gcb` bins                                                            |
-| `test/e2e/packages.test.ts`                              | npm pack and install into separate client/host prefixes                                 |
-| `scripts/postbuild.mjs`                                  | build-time fixup: shebang and exec bit on the bin files                                 |
-| `.agents/notes/proposed/`                                | the original design and its review                                                      |
-| `.agents/notes/verified/`                                | what was built, and the measured environment facts                                      |
+| `packages/core/src/pr-inspect.ts`                        | the fixed `pr inspect` queries and GitHub-native output mapping                            |
+| `packages/core/src/gh-output.ts`                         | shared output shaping for catalogued actions                                               |
+| `packages/core/src/gh-version.ts`                        | gh release parsing and comparison for a fixed action's `minimumGhVersion`                  |
+| `packages/client/src/helper.ts`                          | the container-side credential helper                                                       |
+| `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                       |
+| `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper                |
+| `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                           |
+| `packages/host/src/config.ts`                            | YAML configuration                                                                         |
+| `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                               |
+| `packages/host/src/gh-version.ts`                        | the pre-action `gh --version` probe used by both action executors                          |
+| `packages/host/src/providers/github-app.ts`              | RS256 JWT, installation lookup, permission pre-flight, token cache                         |
+| `packages/host/src/device-flow.ts`                       | the device flow: the three exchanges that turn an authorization into a token               |
+| `packages/host/src/commands/`                            | init, stage, compose, config, diagnose, doctor, authorize and host                         |
+| `Dockerfile`                                             | client and host image stages, with gh in the host stage                                    |
+| `packages/client/bin/gcb.js`, `packages/host/bin/gcb.js` | the two installed `gcb` bins                                                               |
+| `test/e2e/packages.test.ts`                              | npm pack and install into separate client/host prefixes                                    |
+| `scripts/postbuild.mjs`                                  | build-time fixup: shebang and exec bit on the bin files                                    |
+| `.agents/notes/proposed/`                                | the original design and its review                                                         |
+| `.agents/notes/verified/`                                | what was built, and the measured environment facts                                         |

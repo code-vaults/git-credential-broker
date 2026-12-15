@@ -703,13 +703,16 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
       try {
         const run = parseCheckRun(shapeRecord(node, 'checkRun'))
         const workflow = run.workflowRun
-        // The rollup is GitHub's authoritative current view (its latest attempt). Do not filter
-        // attempts locally: a partial rerun can leave unchanged sibling jobs in the rollup, and
-        // each check run's own id/name keeps every job, including same-named matrix siblings, in
-        // the list and in the summary.
-        const identity = run.databaseId === null ? `id:${run.id}` : String(run.databaseId)
+        // The rollup keeps superseded check runs for the same head SHA. Key check runs by their
+        // stable workflow identity (name, app, workflow, event) and retain the highest database id,
+        // so an older cancelled/failed run is replaced by the newer attempt. Same-named checks
+        // from different workflows or apps remain distinct identities.
+        const key =
+          run.databaseId === null
+            ? JSON.stringify(['unranked-run', run.id])
+            : JSON.stringify(['run', run.name, run.appId, workflow?.workflow.id, workflow?.event])
         retain(
-          JSON.stringify(['check-run', identity, run.name]),
+          key,
           run.databaseId ?? 0,
           {
             kind: 'check_run',

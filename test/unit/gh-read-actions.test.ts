@@ -54,6 +54,29 @@ function checkRun(overrides: Record<string, unknown> = {}): Record<string, unkno
   }
 }
 
+function checkRunInWorkflow(
+  overrides: Record<string, unknown>,
+  workflow: {
+    readonly appId?: string
+    readonly workflowId?: string
+    readonly workflowName?: string
+    readonly event?: string
+    readonly runId?: number
+  } = {},
+): Record<string, unknown> {
+  return checkRun({
+    ...overrides,
+    checkSuite: {
+      app: { id: workflow.appId ?? 'APP_1' },
+      workflowRun: {
+        databaseId: workflow.runId ?? 42,
+        event: workflow.event ?? 'push',
+        workflow: { id: workflow.workflowId ?? 'WF_1', name: workflow.workflowName ?? 'ci' },
+      },
+    },
+  })
+}
+
 function statusContext(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     __typename: 'StatusContext',
@@ -543,8 +566,46 @@ describe('pr inspect output shaping', () => {
     assert.deepEqual((result['closingIssues'] as Record<string, unknown>[])[0]?.['state'], 'CLOSED')
   })
 
-  it('keeps every same-named check run in the rollup, including unchanged partial-rerun siblings', () => {
-    const siblings = fullResponse(
+  it('replaces a superseded workflow check with the latest database id', () => {
+    const response = fullResponse(
+      pullRequest({
+        commits: {
+          nodes: [
+            {
+              commit: {
+                statusCheckRollup: {
+                  state: 'SUCCESS',
+                  contexts: {
+                    pageInfo: { hasNextPage: false },
+                    nodes: [
+                      checkRunInWorkflow(
+                        { databaseId: 10, name: 'CI', conclusion: 'CANCELLED' },
+                        { runId: 41 },
+                      ),
+                      checkRunInWorkflow(
+                        { databaseId: 20, name: 'CI', conclusion: 'SUCCESS' },
+                        { runId: 42 },
+                      ),
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      }),
+    )
+    const result = JSON.parse(shapePrInspectOutput(response, false)) as {
+      checks: Record<string, unknown>[]
+      checksSummary: string
+    }
+    assert.equal(result.checks.length, 1)
+    assert.equal(result.checks[0]?.['conclusion'], 'SUCCESS')
+    assert.equal(result.checksSummary, 'success')
+  })
+
+  it('keeps same-named checks from distinct workflow identities', () => {
+    const response = fullResponse(
       pullRequest({
         commits: {
           nodes: [
@@ -555,8 +616,14 @@ describe('pr inspect output shaping', () => {
                   contexts: {
                     pageInfo: { hasNextPage: false },
                     nodes: [
-                      checkRun({ databaseId: 1, name: 'CI', conclusion: 'FAILURE' }),
-                      checkRun({ databaseId: 2, name: 'CI', conclusion: 'SUCCESS' }),
+                      checkRunInWorkflow(
+                        { databaseId: 11, name: 'test', conclusion: 'FAILURE' },
+                        { workflowId: 'WF_1' },
+                      ),
+                      checkRunInWorkflow(
+                        { databaseId: 12, name: 'test', conclusion: 'SUCCESS' },
+                        { workflowId: 'WF_2', workflowName: 'ci-two' },
+                      ),
                     ],
                   },
                 },
@@ -566,51 +633,16 @@ describe('pr inspect output shaping', () => {
         },
       }),
     )
-    const jobs = JSON.parse(shapePrInspectOutput(siblings, false)) as {
+    const result = JSON.parse(shapePrInspectOutput(response, false)) as {
       checks: Record<string, unknown>[]
       checksSummary: string
     }
-    assert.equal(jobs.checks.length, 2)
+    assert.equal(result.checks.length, 2)
     assert.deepEqual(
-      jobs.checks.map(check => check['conclusion']),
+      result.checks.map(check => check['conclusion']),
       ['FAILURE', 'SUCCESS'],
     )
-    assert.equal(jobs.checksSummary, 'failure')
-
-    // A partial rerun can leave unchanged sibling jobs beside the rerun job in the rollup.
-    const partialRerun = fullResponse(
-      pullRequest({
-        commits: {
-          nodes: [
-            {
-              commit: {
-                statusCheckRollup: {
-                  state: 'FAILURE',
-                  contexts: {
-                    pageInfo: { hasNextPage: false },
-                    nodes: [
-                      checkRun({ databaseId: 11, name: 'test', conclusion: 'FAILURE' }),
-                      checkRun({ databaseId: 12, name: 'test', conclusion: 'SUCCESS' }),
-                      checkRun({ databaseId: 13, name: 'lint', conclusion: 'SUCCESS' }),
-                    ],
-                  },
-                },
-              },
-            },
-          ],
-        },
-      }),
-    )
-    const partial = JSON.parse(shapePrInspectOutput(partialRerun, false)) as {
-      checks: Record<string, unknown>[]
-      checksSummary: string
-    }
-    assert.equal(partial.checks.length, 3)
-    assert.deepEqual(
-      partial.checks.map(check => check['name']),
-      ['test', 'test', 'lint'],
-    )
-    assert.equal(partial.checksSummary, 'failure')
+    assert.equal(result.checksSummary, 'failure')
   })
 
   it('keeps only the newest status context per name', () => {

@@ -231,11 +231,11 @@ object on stdout, with GitHub's own values and enum spellings:
 - checks: the first 100 head checks (`checksTruncated` when there are more), as
   `{kind:"check_run",...}` or `{kind:"status",...}` entries, plus `checksSummary`
   (`none`/`pending`/`success`/`failure`); a truncated or incomplete check list uses GitHub's
-  rollup state, as GitHub's own logic does. The head status-check rollup is authoritative for the
-  current workflow attempt, so no local attempt filtering is done: every check run in it is kept
-  by check-run id and name, same-named matrix jobs all count and contribute to `checksSummary`,
-  and unchanged siblings after a partial rerun stay in the list. Status contexts keep only the
-  newest per context name;
+  rollup state, as GitHub's own logic does. The rollup retains superseded check runs for the same
+  head, so check runs are keyed by their stable workflow identity (name, app, workflow, event) and
+  the highest check-run database id wins: an older cancelled or failed run is replaced by the
+  newer attempt and does not keep `checksSummary` red. Same-named checks from different workflows
+  or apps stay distinct. Status contexts keep only the newest per context name;
 - `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
   marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
 
