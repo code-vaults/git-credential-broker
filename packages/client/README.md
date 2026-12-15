@@ -20,8 +20,9 @@ gcb setup
 - `gcb issue ...` — issue actions and person/host routes
 - `gcb run ...` — workflow run actions
 - `gcb gh ...` — run a catalogued action explicitly
-- `gcb gh pr inspect`, `gcb gh repo file`, `gcb gh auth status` — fixed read-only forge panel
-  actions (JSON for `pr inspect`, raw file text, and host login status)
+- `gcb gh pr inspect`, `gcb gh repo file`, `gcb gh repo compare`, `gcb gh auth status` — fixed
+  read-only forge panel actions (JSON for `pr inspect`, raw file text, a pinned diff, and host
+  login status)
 - `gcb repo fork` — fork as a person
 
 `GCB_PRIMARY` selects the CLI adapter for catalogued actions. The default is `gh`; an unsupported

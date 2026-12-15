@@ -12,7 +12,7 @@ GitHub-native data so the DSH mapping lives in idsh, not in gcb.
 
 ## The decision
 
-Add three fixed, read-only actions to the existing catalog and reuse two existing ones:
+Add four fixed, read-only actions to the existing catalog and reuse two existing ones:
 
 - `gcb gh pr inspect <number> [--repo owner/name] [--brief]` runs a fixed GraphQL read owned by
   `packages/core/src/pr-inspect.ts` and prints one JSON object on stdout. The full object carries
@@ -23,13 +23,18 @@ Add three fixed, read-only actions to the existing catalog and reuse two existin
   the head SHA for its stale-diff check. Review threads are counted up to 100 and checks are the
   first 100; truncation flags say when either is a lower bound. The mapping follows the GitHub
   logic of DSH's stock GitHub provider (reviewer merging, rollup fallback, merge readiness by
-  viewer permission and merge state) without importing DSH types. Check runs are keyed by job
-  within the newest workflow-run attempt: same-named matrix jobs all stay in the list and count
-  toward `checksSummary`, while a rerun's higher `runAttempt` replaces the earlier attempt. Status
-  contexts keep only the newest per context name.
+  viewer permission and merge state) without importing DSH types. The head status-check rollup is
+  authoritative for the current attempt, so no local attempt filtering is done: every check run
+  in it is keyed by check-run id and name, keeping same-named matrix jobs and unchanged siblings
+  after a partial rerun in the list and in `checksSummary`. Status contexts keep only the newest
+  per context name.
 - `gcb gh repo file [--repo owner/name] --ref <full commit> --path <path>` runs the fixed raw
   contents request. The commit must be full 40/64 hex and the path a clean repository-relative
   path; stdout is gh's raw file output and a gh failure/exit code propagates.
+- `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>` runs the
+  fixed compare request with the unified-diff media type. Both commits must be full 40/64 hex and
+  are endpoint placeholders only (`inputOnly`), so both sides of the diff are pinned; stdout is
+  the unified diff and a gh failure/exit code propagates.
 - `gcb gh auth status --hostname <host>` runs the fixed, non-refreshing
   `gh auth status --no-refresh --hostname <host>` with no token in its output. It is the narrow
   read-only exception to the `auth` hard deny. `--no-refresh` arrived in gh 2.103.0, so the action
@@ -44,17 +49,18 @@ Add three fixed, read-only actions to the existing catalog and reuse two existin
   number,headRefName,headRefOid,isCrossRepository` and `gcb gh pr diff <number> --patch` remain the
   head lookup and the diff.
 
-All five are ordinary actions for allowlist, audit, rate limit, caps, timeouts and identity. The
-host broker may serve `pr inspect`/`repo file` with `--as-user <login>` and `auth status` with
-either `--as-user` form; `auth status` cannot go through the app identity because there is no
-installation repository to mint a token for.
+All four additions are ordinary actions for allowlist, audit, rate limit, caps, timeouts and
+identity. The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
+<login>` and `auth status` with either `--as-user` form; `auth status` cannot go through the app
+identity because there is no installation repository to mint a token for.
 
 ## Mechanics that keep the boundary
 
 - The catalog owns each fixed request. `ApiSpec` gained fixed headers and segment-wise path
   placeholders; `GraphqlSpec` owns the query and declared variables. A flag that only shapes the
   request (`inputOnly`) is never forwarded to gh. No caller value can become a GraphQL document or
-  REST endpoint.
+  REST endpoint. `repo:file` and `repo:compare` use fixed endpoints and media types, with full
+  commit ids validated before substitution.
 - `pr inspect` is shaped once in `gcb-core` (`shapeGhActionOutput`) and both executors apply it, so
   the app route and the host route return the same JSON. A truncated or malformed transformed
   response is an error (empty stdout, exit 1), not broken JSON; a gh failure is not transformed and
@@ -72,15 +78,17 @@ installation repository to mint a token for.
 
 ## Verification
 
-- `test/unit/gh-read-actions.test.ts`: catalog metadata and canonical argv for the three actions,
+- `test/unit/gh-read-actions.test.ts`: catalog metadata and canonical argv for the four actions,
   request validation, full and brief `pr inspect` mapping (including stale-ready flags, reviewer
-  merging, check identity, rerun attempts and truncation), hostname normalization/binding and gh
-  version comparison.
+  merging, same-named check runs, unchanged partial-rerun siblings, status dedupe and truncation),
+  hostname normalization/binding and gh version comparison.
 - `test/unit/gh-read-host.test.ts`: the host-broker route with a fake gh serving recorded fixtures,
-  allowlist refusal before gh, host-account selection, hostname binding, the gh minimum-version
-  refusal, the escaped result-envelope budget and the host audit record.
+  allowlist refusal before gh, raw file and compare diffs, host-account selection, hostname
+  binding, the gh minimum-version refusal, the escaped result-envelope budget and the host audit
+  record.
 - `test/unit/gh-read-client.test.ts`: both `--as-user` routes, no-repository requests, `--hostname`
-  host selection and refusals, and a direct-socket hostname mismatch.
+  host selection and refusals, repo compare commit validation, and a direct-socket hostname
+  mismatch.
 - `test/unit/gh.test.ts`: app-route shaping, truncation as an error and repository-less
   `auth:status`, including its `--no-refresh` argv and older-gh refusal.
 - No test reaches network or GitHub.

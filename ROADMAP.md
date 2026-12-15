@@ -6,8 +6,9 @@ catalog, the `gcb gh` broker/client path and the host image with `gh` are implem
 delegation covers creation, review, replies, edits and catalogued actions; live reload, audit
 rotation/retention, the per-host action rate limit and `gcb doctor`'s config digest/last-reload
 report are implemented. The remaining large piece is config-defined actions; the plugin and skills
-are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb gh repo file` and
-`gcb gh auth status`) are implemented in the same action catalog (gcb#176).
+are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb gh repo file`,
+`gcb gh repo compare` and `gcb gh auth status`) are implemented in the same action catalog
+(gcb#176).
 
 ## Locked decisions
 
@@ -26,9 +27,10 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
   enters the container.**
 - **Forge panel reads are catalogued `gcb gh` actions, not a forge protocol.** `pr inspect` runs a
   fixed GraphQL read and prints GitHub-native JSON (`--brief` selects a lighter query and subset);
-  `repo file` reads the contents API in raw form; `auth status` runs the read-only
-  non-refreshing `gh auth status --no-refresh --hostname <host>` and prints no token. They sit in
-  the one action catalog alongside the existing `pr list` and `pr diff` reads and use the same
+  `repo file` reads the contents API in raw form; `repo compare` reads a compare diff between two
+  pinned full commits; `auth status` runs the read-only non-refreshing
+  `gh auth status --no-refresh --hostname <host>` and prints no token. They sit in the one action
+  catalog alongside the existing `pr list` and `pr diff` reads and use the same
   allowlist, audit, caps, timeouts and identity routes. No caller-supplied query, endpoint or gh
   argument is accepted, no DSH types live in gcb, and `auth` remains hard-denied except for that
   read-only status. `auth status` requires gh 2.103.0 or newer (the `--no-refresh` release) and its
@@ -477,10 +479,13 @@ concepts.
       lighter brief documents in `packages/core/src/pr-inspect.ts`), JSON output with GitHub's enum
       spellings, derived `mergeReady`/`mergeMethods`/`branchUpdates`/`checksSummary`/review-thread
       counts, check and reviewer truncation flags, and the `--brief` subset carrying `headRefOid`.
-      Checks keep every job from the current workflow attempt (same-named jobs all count, a rerun
-      replaces only the earlier attempt).
+      The head status-check rollup is authoritative for the current attempt: every check run in
+      it is kept by check-run id/name, so same-named jobs all count and unchanged siblings after
+      a partial rerun stay in `checks` and in `checksSummary` (no local attempt filtering).
 - [x] `gcb gh repo file [--repo owner/name] --ref <commit> --path <path>`: fixed raw contents read
       with full-commit and repository-relative path validation.
+- [x] `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>`: fixed
+      compare diff between two pinned full commits with the unified-diff media type.
 - [x] `gcb gh auth status --hostname <host>`: fixed read-only, non-refreshing readiness probe
       (`--no-refresh`, gh 2.103.0+), no repository and no token output; `--as-user` (person or host
       account) required; `--hostname` bound to the policy host and lowercased; the sole `auth`

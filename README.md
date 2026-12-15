@@ -211,6 +211,7 @@ container holds no `gh` and no token either way.
 gcb gh pr inspect 7 --repo owner/name
 gcb gh pr inspect 7 --brief --repo owner/name
 gcb gh repo file --repo owner/name --ref <full commit> --path src/file.ts
+gcb gh repo compare --repo owner/name --base <full commit> --head <full commit>
 gcb gh auth status --hostname github.com --as-user
 # head-branch lookup and the diff reuse the existing read actions:
 gcb gh pr list --head feat/x --state open --limit 100 \
@@ -230,9 +231,11 @@ object on stdout, with GitHub's own values and enum spellings:
 - checks: the first 100 head checks (`checksTruncated` when there are more), as
   `{kind:"check_run",...}` or `{kind:"status",...}` entries, plus `checksSummary`
   (`none`/`pending`/`success`/`failure`); a truncated or incomplete check list uses GitHub's
-  rollup state, as GitHub's own logic does. Checks from a workflow run are kept per job in its
-  newest attempt, so same-named matrix jobs all count and a rerun replaces only the earlier
-  attempt;
+  rollup state, as GitHub's own logic does. The head status-check rollup is authoritative for the
+  current workflow attempt, so no local attempt filtering is done: every check run in it is kept
+  by check-run id and name, same-named matrix jobs all count and contribute to `checksSummary`,
+  and unchanged siblings after a partial rerun stay in the list. Status contexts keep only the
+  newest per context name;
 - `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
   marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
 
@@ -246,6 +249,12 @@ endpoint is accepted.
 full 40- or 64-character commit id and `--path` a clean repository-relative path, so a moving branch
 cannot change what is read. Stdout is the `gh` output for the file, and a `gh` error/exit code is
 propagated.
+
+`repo compare` runs the fixed compare request
+`GET repos/{owner}/{repo}/compare/{base}...{head}` with the unified-diff media type. `--base` and
+`--head` must each be a full 40- or 64-character commit id and are placeholders only, never
+forwarded as flags, so both sides of the diff are pinned rather than following a moving ref. Stdout
+is the unified diff, and a `gh` error/exit code is propagated.
 
 `auth status` runs the fixed read-only, non-refreshing
 `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` is fixed in the
@@ -1018,6 +1027,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `search issues`                      | `issues: read`                                                            |
 | `search prs`                         | `pull_requests: read`                                                     |
 | `repo file`                          | `contents: read`                                                          |
+| `repo compare`                       | `contents: read`                                                          |
 | `auth status`                        |                                                                           |
 
 <!-- action-permissions:end -->

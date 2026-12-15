@@ -24,8 +24,8 @@ describes the current tree, which is the last green baseline. Do not
 implement a later phase to unblock an earlier one without updating the roadmap first. The target
 brand is `gcb`: the CLI, container and service share the name, the main broker is `gcb app`, and
 `gcb host` is the host broker (typed host operations, not a shell; service name `gcb-host`).
-The read-only forge panel reads (`pr inspect`, `repo file` and `auth status`) are catalogued
-`gcb gh` actions; the fixed queries and GitHub-native `pr inspect` mapping live in
+The read-only forge panel reads (`pr inspect`, `repo file`, `repo compare` and `auth status`) are
+catalogued `gcb gh` actions; the fixed queries and GitHub-native `pr inspect` mapping live in
 `packages/core/src/pr-inspect.ts`.
 
 Keep the roadmap and the skills current as part of the work, not after it:
