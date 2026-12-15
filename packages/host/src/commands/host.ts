@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 /**
  * `host` — the host broker for typed person actions: create, review, reply, edit, run catalogued
  * actions, and fork with the gh account each request names.
@@ -113,6 +114,8 @@ export interface BoundedResult {
   readonly code: number
   /** True when either stream was cut at the host's byte cap. */
   readonly truncated?: boolean
+  /** True when `requireUtf8` asked for validation and stdout was not valid UTF-8. */
+  readonly invalidUtf8?: boolean
 }
 
 /**
@@ -125,7 +128,13 @@ export interface BoundedResult {
 export function runBounded(
   command: string,
   args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; writeCaveat?: boolean },
+  options: {
+    cwd: string
+    env: NodeJS.ProcessEnv
+    timeoutMs: number
+    writeCaveat?: boolean
+    requireUtf8?: boolean
+  },
 ): Promise<BoundedResult> {
   return new Promise(resolve => {
     let child
@@ -157,6 +166,7 @@ export function runBounded(
     let errBytes = 0
     let outCut = false
     let errCut = false
+    const rawOut: Buffer[] = []
     let timedOut = false
     let settled = false
 
@@ -176,6 +186,9 @@ export function runBounded(
       if (stream === 'out') {
         out += text
         outBytes += piece.length
+        if (options.requireUtf8 === true) {
+          rawOut.push(Buffer.from(piece))
+        }
         if (piece.length < chunk.length) {
           outCut = true
         }
@@ -226,7 +239,15 @@ export function runBounded(
         }
         err += timeoutNote
       }
-      resolve({ ...result, stdout: out, stderr: err, truncated: outCut || errCut })
+      resolve({
+        ...result,
+        stdout: out,
+        stderr: err,
+        truncated: outCut || errCut,
+        ...(options.requireUtf8 === true
+          ? { invalidUtf8: !outCut && !isUtf8(Buffer.concat(rawOut)) }
+          : {}),
+      })
     }
 
     child.on('close', (code, signal) => {
@@ -1454,11 +1475,19 @@ async function openOne(
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
+          requireUtf8: action.requireUtf8 === true,
         })
         if (action.failOnTruncation === true && bounded.truncated === true) {
           return {
             stdout: '',
             stderr: `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
+            code: 1,
+          }
+        }
+        if (action.requireUtf8 === true && bounded.invalidUtf8 === true) {
+          return {
+            stdout: '',
+            stderr: `the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
             code: 1,
           }
         }

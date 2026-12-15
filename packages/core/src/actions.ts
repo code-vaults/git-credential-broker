@@ -129,6 +129,8 @@ export interface GhAction {
   readonly transform?: GhOutputTransform
   /** Refuse a host-route result cut by the stream cap instead of returning it as success. */
   readonly failOnTruncation?: true
+  /** Refuse output that is not valid UTF-8 instead of forwarding replacement characters. */
+  readonly requireUtf8?: true
 }
 
 /** Values supplied by the caller, keyed by positional or flag name. */
@@ -430,6 +432,7 @@ const REPO_FILE: GhAction = {
   readOnly: true,
   appUser: true,
   failOnTruncation: true,
+  requireUtf8: true,
   api: {
     method: 'GET',
     endpoint: 'repos/{owner}/{repo}/contents/{path}?ref={ref}',
@@ -452,6 +455,7 @@ const REPO_COMPARE: GhAction = {
   readOnly: true,
   appUser: true,
   failOnTruncation: true,
+  requireUtf8: true,
   api: {
     method: 'GET',
     endpoint: 'repos/{owner}/{repo}/compare/{base}...{head}',

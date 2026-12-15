@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 /**
  * Run one catalogued `gh` action as the App, with the action's short-lived token.
  *
@@ -299,6 +300,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       writeFileSync(bodyFile, content, { mode: 0o600 })
     }
     const argv = buildGhArgv(action.name, options.values, options.repo, bodyFile)
+    const rawStdout: Buffer[] | undefined = action.requireUtf8 === true ? [] : undefined
     const result = await new Promise<GhRunResult>(resolve => {
       let stdout = ''
       let stderr = ''
@@ -406,6 +408,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         if (stream === 'stdout') {
           stdout += stdoutDecoder.write(piece)
           stdoutBytes += piece.length
+          rawStdout?.push(Buffer.from(piece))
         } else {
           stderr += stderrDecoder.write(piece)
           stderrBytes += piece.length
@@ -441,6 +444,19 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         code: 1,
         stdout: '',
         stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the ${action.name} output was truncated; refusing to return a partial result\n`,
+      }
+    }
+    if (
+      action.requireUtf8 === true &&
+      !result.truncated &&
+      rawStdout !== undefined &&
+      !isUtf8(Buffer.concat(rawStdout))
+    ) {
+      return {
+        ...result,
+        code: 1,
+        stdout: '',
+        stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
       }
     }
     if (action.transform !== undefined) {

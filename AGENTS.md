@@ -113,7 +113,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   Text-output reads marked `failOnTruncation` (`repo:file` and `repo:compare`) refuse a host
   result cut by the 48,000-byte stream cap with exit 1 and empty stdout instead of returning a
   partial success; the app route refuses a cut result the same way, and the host route also
-  refuses either stream that would exceed the 60,000-byte escaped result-stream budget.
+  refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
+  reads also reject non-UTF-8 output instead of forwarding replacement characters.
   Adding an action means adding its fixed
   query/endpoint, validation, mapping, tests and docs together.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;

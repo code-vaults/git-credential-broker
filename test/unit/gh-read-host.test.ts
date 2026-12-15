@@ -36,7 +36,8 @@ fs.appendFileSync(log, JSON.stringify({
 }) + '\\n')
 const writeSpec = spec => {
   if (spec.stderr) process.stderr.write(spec.stderr)
-  if (spec.stdout) process.stdout.write(spec.stdout)
+  if (typeof spec.stdoutBase64 === 'string') process.stdout.write(Buffer.from(spec.stdoutBase64, 'base64'))
+  else if (spec.stdout) process.stdout.write(spec.stdout)
   process.exitCode = spec.exitCode ?? 0
 }
 if (args[0] === '--version') {
@@ -500,6 +501,34 @@ describe('host broker read-only gh actions', () => {
         assert.equal(result?.code, 1)
         assert.equal(result?.stdout, '')
         assert.match(result?.stderr ?? '', /escaped result-stream budget/u)
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses non-UTF-8 repo file and compare output instead of replacing bytes', async () => {
+    const fixture = makeFixture()
+    try {
+      const invalid = Buffer.from([0xff, 0x00, 0x41]).toString('base64')
+      fixture.write('file', { stdoutBase64: invalid })
+      fixture.write('compare', { stdoutBase64: invalid })
+      const fileId = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'binary.bin' },
+        { repo: 'acme/widget' },
+      )
+      const compareId = fixture.request(
+        'repo:compare',
+        { base: HEAD_A, head: HEAD_B },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      for (const id of [fileId, compareId]) {
+        const result = fixture.result(id)
+        assert.equal(result?.code, 1)
+        assert.equal(result?.stdout, '')
+        assert.match(result?.stderr ?? '', /not valid UTF-8; refusing to return changed content/u)
       }
     } finally {
       fixture.cleanup()

@@ -567,6 +567,34 @@ describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
     }
   })
 
+  it('rejects non-UTF-8 repo file and compare output instead of replacing bytes', async () => {
+    const gh = shim("printf '\\377\\000A'")
+    const base = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const file = await runGhAction({
+      action: 'repo:file',
+      values: { ref: base, path: 'binary.bin' },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    const compare = await runGhAction({
+      action: 'repo:compare',
+      values: { base, head },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    for (const result of [file, compare]) {
+      assert.equal(result.code, 1)
+      assert.equal(result.stdout, '')
+      assert.equal(result.truncated, false)
+      assert.match(result.stderr, /not valid UTF-8; refusing to return changed content/u)
+    }
+  })
+
   it('runs auth:status without a repository and without a --repo argument', async () => {
     const gh = shim(
       'if [ "$1" = "--version" ]; then echo "gh version 2.103.0 (2026-10-21)"; exit 0; fi\n' +

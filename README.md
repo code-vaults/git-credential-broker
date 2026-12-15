@@ -268,6 +268,10 @@ exits 1 with empty stdout and an explanation on stderr, and the host route appli
 when either stream would exceed the escaped result-stream budget, so a partial file or diff is
 never returned as success.
 
+`repo file` and `repo compare` also return only valid UTF-8 text. Output that is not valid UTF-8
+is refused with exit code 1 and empty stdout on both routes, instead of being returned with
+replacement characters (`U+FFFD`) that are not in the file.
+
 `auth status` runs the fixed read-only, non-refreshing
 `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` is fixed in the
 catalog so an expiring credential is reported, never refreshed and written by this read-only route.
