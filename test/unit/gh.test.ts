@@ -538,7 +538,26 @@ describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
   })
 
   it('runs auth:status without a repository and without a --repo argument', async () => {
-    const gh = shim('printf "%s|%s\\n" "$*" "$GH_TOKEN"')
+    const gh = shim(
+      'if [ "$1" = "--version" ]; then echo "gh version 2.103.0 (2026-10-21)"; exit 0; fi\n' +
+        'printf "%s|%s\\n" "$*" "$GH_TOKEN"',
+    )
+    const result = await runGhAction({
+      action: 'auth:status',
+      values: { hostname: 'GitHub.com' },
+      token: 'app-token',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.equal(result.stdout.trim(), 'auth status --no-refresh --hostname github.com|app-token')
+  })
+
+  it('refuses auth:status on a gh release older than --no-refresh', async () => {
+    const gh = shim(
+      'if [ "$1" = "--version" ]; then echo "gh version 2.102.9 (2026-01-01)"; exit 0; fi\n' +
+        'echo SHOULD_NOT_RUN',
+    )
     const result = await runGhAction({
       action: 'auth:status',
       values: { hostname: 'github.com' },
@@ -546,7 +565,8 @@ describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
       ghPath: gh,
       env: { PATH: process.env.PATH },
     })
-    assert.equal(result.code, 0)
-    assert.equal(result.stdout.trim(), 'auth status --hostname github.com|app-token')
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /auth:status requires gh 2\.103\.0 or newer/u)
   })
 })

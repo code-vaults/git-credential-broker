@@ -22,6 +22,7 @@ import net from 'node:net'
 import path from 'node:path'
 
 import {
+  actionHostProblem,
   buildGhArgv,
   PACKAGE_VERSION,
   getGhAction,
@@ -452,6 +453,10 @@ export function createRequestHandler(
       let spec: ReturnType<typeof getGhAction>
       try {
         spec = getGhAction(ghAction)
+        const hostProblem = actionHostProblem(ghAction, actionValues, block.host)
+        if (hostProblem !== undefined) {
+          return denyAction(CODES.BAD_REQUEST, hostProblem, hostProblem)
+        }
         buildGhArgv(ghAction, actionValues, repo?.full)
       } catch (error) {
         if (error instanceof ActionError) {

@@ -48,6 +48,8 @@ import {
   canonicalPath,
   apiBodyJson,
   shapeGhActionOutput,
+  MAX_STREAM_JSON_BYTES,
+  resultStreamJsonBytes,
   HOST,
   REPOSITORY,
   ANSWER_TIMEOUT_MS,
@@ -57,6 +59,7 @@ import {
   type HostPushRequest,
   type HostActionRequest,
   type AuditSink,
+  actionHostProblem,
   buildGhArgv,
   getGhAction,
   type BrokerConfig,
@@ -72,6 +75,7 @@ import { parseDocument } from 'yaml'
 import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
+import { checkGhVersion } from '../gh-version.ts'
 import { applyProxyChoice, fetcherFor, parseProxy, type ProxyChoice } from '../http.ts'
 import { hostConfig, parseAllowEntry, repoAllowed } from '../policy.ts'
 import { isPublicRepository } from '../public-repo.ts'
@@ -1363,6 +1367,10 @@ async function openOne(
     if (action.noRepo !== true && actionRepo === undefined) {
       return { error: `action ${request.action} needs a repository` }
     }
+    const hostProblem = actionHostProblem(request.action, request.values, host)
+    if (hostProblem !== undefined) {
+      return { error: hostProblem }
+    }
     try {
       if (actionDenied(host, request.action)) {
         return { error: `action ${request.action} is denied by the broker configuration` }
@@ -1390,6 +1398,20 @@ async function openOne(
     const runAction = async (env: NodeJS.ProcessEnv): Promise<HostResult> => {
       const deadline = Date.now() + action.timeoutSeconds * 1_000
       const repoArg = actionRepo
+      if (action.minimumGhVersion !== undefined) {
+        const problem = await checkGhVersion({
+          action: action.name,
+          minimum: action.minimumGhVersion,
+          command,
+          args: extra,
+          cwd: repo,
+          env,
+          timeoutMs: Math.max(1, deadline - Date.now()),
+        })
+        if (problem !== undefined) {
+          return { stdout: '', stderr: `${problem}\n`, code: 1 }
+        }
+      }
       if (action.target === 'issue') {
         try {
           buildGhArgv(request.action, request.values, repoArg)
@@ -1433,9 +1455,17 @@ async function openOne(
         })
         if (result.code === 0 && action.transform !== undefined) {
           try {
+            const shaped = shapeGhActionOutput(action.name, request.values, result.stdout ?? '')
+            if (resultStreamJsonBytes(shaped) > MAX_STREAM_JSON_BYTES) {
+              return {
+                stdout: '',
+                stderr: `the shaped ${action.name} output exceeds the ${MAX_STREAM_JSON_BYTES}-byte escaped result-envelope budget\n`,
+                code: 1,
+              }
+            }
             result = {
               ...result,
-              stdout: shapeGhActionOutput(action.name, request.values, result.stdout ?? ''),
+              stdout: shaped,
             }
           } catch (error) {
             return { stdout: '', stderr: `${(error as Error).message}\n`, code: 1 }

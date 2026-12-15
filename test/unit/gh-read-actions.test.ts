@@ -2,8 +2,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { buildGhArgv, GH_ACTIONS, getGhAction } from '../../packages/core/src/actions.ts'
+import {
+  actionHostProblem,
+  buildGhArgv,
+  GH_ACTIONS,
+  getGhAction,
+} from '../../packages/core/src/actions.ts'
 import { shapeGhActionOutput } from '../../packages/core/src/gh-output.ts'
+import { ghVersionAtLeast } from '../../packages/core/src/gh-version.ts'
 import {
   PR_INSPECT_BRIEF_QUERY,
   PR_INSPECT_QUERY,
@@ -40,12 +46,32 @@ function checkRun(overrides: Record<string, unknown> = {}): Record<string, unkno
       app: { id: 'APP_1' },
       workflowRun: {
         databaseId: 42,
+        runAttempt: 1,
         event: 'push',
         workflow: { id: 'WF_1', name: 'ci' },
       },
     },
     ...overrides,
   }
+}
+
+function checkRunIn(
+  overrides: Record<string, unknown>,
+  workflowRun: Record<string, unknown>,
+): Record<string, unknown> {
+  return checkRun({
+    ...overrides,
+    checkSuite: {
+      app: { id: 'APP_1' },
+      workflowRun: {
+        databaseId: 42,
+        runAttempt: 1,
+        event: 'push',
+        workflow: { id: 'WF_1', name: 'ci' },
+        ...workflowRun,
+      },
+    },
+  })
 }
 
 function statusContext(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -258,6 +284,8 @@ describe('the read-only action catalog entries', () => {
     assert.equal(auth.noRepo, true)
     assert.equal(auth.personOnly, true)
     assert.equal(auth.hostFlag, 'hostname')
+    assert.deepEqual(auth.fixedArgs, ['--no-refresh'])
+    assert.equal(auth.minimumGhVersion, '2.103.0')
     assert.deepEqual(auth.permissions, {})
     assert.deepEqual(
       auth.flags.map(flag => flag.name),
@@ -327,9 +355,10 @@ describe('the read-only action catalog entries', () => {
   })
 
   it('builds auth status with its host and no repository', () => {
-    assert.deepEqual(buildGhArgv('auth:status', { hostname: 'github.com' }, undefined), [
+    assert.deepEqual(buildGhArgv('auth:status', { hostname: 'GitHub.com' }, undefined), [
       'auth',
       'status',
+      '--no-refresh',
       '--hostname',
       'github.com',
     ])
@@ -337,6 +366,25 @@ describe('the read-only action catalog entries', () => {
       () => buildGhArgv('auth:status', { hostname: 'github.com' }, 'acme/widget'),
       /does not take --repo|invalid repository/u,
     )
+  })
+
+  it('binds a host selector to the policy host case-insensitively', () => {
+    assert.equal(
+      actionHostProblem('auth:status', { hostname: 'GitHub.com' }, 'github.com'),
+      undefined,
+    )
+    assert.match(
+      actionHostProblem('auth:status', { hostname: 'other.example' }, 'github.com') ?? '',
+      /does not match host github\.com/u,
+    )
+    assert.equal(actionHostProblem('pr:view', { number: 7 }, 'github.com'), undefined)
+  })
+
+  it('compares a gh version output with the action minimum', () => {
+    assert.equal(ghVersionAtLeast('gh version 2.103.0 (2026-10-21)\n', '2.103.0'), true)
+    assert.equal(ghVersionAtLeast('gh version 2.104.1\n', '2.103.0'), true)
+    assert.equal(ghVersionAtLeast('gh version 2.102.9\n', '2.103.0'), false)
+    assert.equal(ghVersionAtLeast('not gh\n', '2.103.0'), false)
   })
 
   it('refuses bad refs, paths, hosts and missing repositories', () => {
@@ -476,7 +524,78 @@ describe('pr inspect output shaping', () => {
     assert.deepEqual((result['closingIssues'] as Record<string, unknown>[])[0]?.['state'], 'CLOSED')
   })
 
-  it('keeps only the newest run and status context per key', () => {
+  it('keeps every same-named job in one attempt and replaces only an older attempt', () => {
+    const sameAttempt = fullResponse(
+      pullRequest({
+        commits: {
+          nodes: [
+            {
+              commit: {
+                statusCheckRollup: {
+                  state: 'FAILURE',
+                  contexts: {
+                    pageInfo: { hasNextPage: false },
+                    nodes: [
+                      checkRunIn({ databaseId: 1, name: 'CI', conclusion: 'FAILURE' }, {}),
+                      checkRunIn({ databaseId: 2, name: 'CI', conclusion: 'SUCCESS' }, {}),
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      }),
+    )
+    const jobs = JSON.parse(shapePrInspectOutput(sameAttempt, false)) as {
+      checks: Record<string, unknown>[]
+      checksSummary: string
+    }
+    assert.equal(jobs.checks.length, 2)
+    assert.deepEqual(
+      jobs.checks.map(check => check['conclusion']),
+      ['FAILURE', 'SUCCESS'],
+    )
+    assert.equal(jobs.checksSummary, 'failure')
+
+    const rerun = fullResponse(
+      pullRequest({
+        commits: {
+          nodes: [
+            {
+              commit: {
+                statusCheckRollup: {
+                  state: 'SUCCESS',
+                  contexts: {
+                    pageInfo: { hasNextPage: false },
+                    nodes: [
+                      checkRunIn(
+                        { databaseId: 1, name: 'CI', conclusion: 'FAILURE' },
+                        { runAttempt: 1 },
+                      ),
+                      checkRunIn(
+                        { databaseId: 2, name: 'CI', conclusion: 'SUCCESS' },
+                        { runAttempt: 2 },
+                      ),
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      }),
+    )
+    const rerunResult = JSON.parse(shapePrInspectOutput(rerun, false)) as {
+      checks: Record<string, unknown>[]
+      checksSummary: string
+    }
+    assert.equal(rerunResult.checks.length, 1)
+    assert.equal(rerunResult.checks[0]?.['conclusion'], 'SUCCESS')
+    assert.equal(rerunResult.checksSummary, 'success')
+  })
+
+  it('keeps only the newest status context per name', () => {
     const response = fullResponse(
       pullRequest({
         commits: {
@@ -488,8 +607,6 @@ describe('pr inspect output shaping', () => {
                   contexts: {
                     pageInfo: { hasNextPage: false },
                     nodes: [
-                      checkRun({ databaseId: 1, name: 'CI', conclusion: 'FAILURE' }),
-                      checkRun({ databaseId: 2, name: 'CI', conclusion: 'SUCCESS' }),
                       statusContext({ state: 'FAILURE', createdAt: '2026-12-15T09:00:00Z' }),
                       statusContext({ state: 'SUCCESS', createdAt: '2026-12-15T09:01:00Z' }),
                     ],
@@ -505,10 +622,9 @@ describe('pr inspect output shaping', () => {
       checks: Record<string, unknown>[]
       checksSummary: string
     }
-    assert.equal(result.checks.length, 2)
-    assert.equal(result.checks[0]?.['name'], 'CI')
-    assert.equal(result.checks[0]?.['conclusion'], 'SUCCESS')
-    assert.equal(result.checks[1]?.['state'], 'SUCCESS')
+    assert.equal(result.checks.length, 1)
+    assert.equal(result.checks[0]?.['name'], 'ci/legacy')
+    assert.equal(result.checks[0]?.['state'], 'SUCCESS')
     assert.equal(result.checksSummary, 'success')
   })
 

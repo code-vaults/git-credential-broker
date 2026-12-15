@@ -6,6 +6,7 @@ import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { requestOverSocket } from '../../packages/client/src/helper.ts'
 import {
   channelDir,
   listRequests,
@@ -231,6 +232,72 @@ describe('gcb gh auth status identity and host selection', () => {
       assert.equal(result.stdout, '{"number":7}\n')
     } finally {
       repo.cleanup()
+    }
+  })
+
+  it('binds the auth status hostname to the authorized host on the direct socket route', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-read-socket-'))
+    const socketPath = path.join(root, 'broker.sock')
+    const block: StaticHostConfig = { provider: 'static', allow: ['acme/widget'] }
+    const config: BrokerConfig = {
+      socketPath,
+      socketMode: 0o600,
+      auditPath: null,
+      tokenCacheSkewSeconds: 300,
+      hosts: { 'github.com': block },
+    }
+    const audit: AuditSink = { path: null, record: () => {}, close: () => Promise.resolve() }
+    let calls = 0
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      runAction: async () => {
+        calls += 1
+        return {
+          stdout: '',
+          stderr: '',
+          code: 0,
+          signal: null,
+          truncated: false,
+          timedOut: false,
+        }
+      },
+    }
+    const broker = await startBroker({
+      config,
+      audit,
+      providers: new Map([['github.com', provider]]),
+    })
+    try {
+      const allowed = await requestOverSocket(socketPath, {
+        v: 1,
+        op: 'action',
+        host: 'github.com',
+        ghAction: 'auth:status',
+        values: { hostname: 'GitHub.com' },
+        identity: 'user',
+        session: 'test',
+        pid: process.pid,
+      })
+      assert.equal(allowed.ok, true)
+      assert.equal(calls, 1)
+
+      const mismatched = await requestOverSocket(socketPath, {
+        v: 1,
+        op: 'action',
+        host: 'github.com',
+        ghAction: 'auth:status',
+        values: { hostname: 'other.example' },
+        identity: 'user',
+        session: 'test',
+        pid: process.pid,
+      })
+      assert.equal(mismatched.ok, false)
+      assert.match(mismatched.reason ?? '', /does not match host github\.com/u)
+      assert.equal(calls, 1)
+    } finally {
+      await broker.close()
+      fs.rmSync(root, { recursive: true, force: true })
     }
   })
 })

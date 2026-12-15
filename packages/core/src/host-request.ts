@@ -886,16 +886,16 @@ export function readResult(dir: string, id: string): HostResult | undefined {
 }
 
 /** Per-stream JSON-escaped budget; two streams plus the envelope stay under the reader's cap. */
-const MAX_STREAM_JSON_BYTES = 60_000
+export const MAX_STREAM_JSON_BYTES = 60_000
 
 /** Bytes one string contributes after JSON escaping. */
-function jsonStringBytes(text: string): number {
+export function resultStreamJsonBytes(text: string): number {
   return Buffer.byteLength(JSON.stringify(text)) - 2
 }
 
 /** Trim a result stream until its JSON-escaped form fits the result envelope. */
 function clampJsonStream(text: string): string {
-  if (jsonStringBytes(text) <= MAX_STREAM_JSON_BYTES) {
+  if (resultStreamJsonBytes(text) <= MAX_STREAM_JSON_BYTES) {
     return text
   }
   const suffix = '\n[output truncated]\n'
@@ -905,7 +905,7 @@ function clampJsonStream(text: string): string {
   while (low <= high) {
     const middle = Math.floor((low + high) / 2)
     const candidate = text.slice(0, middle) + suffix
-    if (jsonStringBytes(candidate) <= MAX_STREAM_JSON_BYTES) {
+    if (resultStreamJsonBytes(candidate) <= MAX_STREAM_JSON_BYTES) {
       best = candidate
       low = middle + 1
     } else {

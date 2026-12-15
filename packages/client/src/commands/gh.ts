@@ -7,6 +7,7 @@
 import {
   GH_ACTIONS,
   LOGIN,
+  actionHostProblem,
   bodyFromArgs,
   buildGhArgv,
   getGhAction,
@@ -464,6 +465,10 @@ export async function runGh(
 
   if (account !== undefined && args.value('socket') !== undefined) {
     fail('--socket is the app broker route; --as-user <login> uses the checkout channel')
+  }
+  const hostProblem = actionHostProblem(actionName, values as ActionValues, host)
+  if (hostProblem !== undefined) {
+    fail(hostProblem)
   }
 
   if (bodyFile) {

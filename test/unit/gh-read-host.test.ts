@@ -10,7 +10,9 @@ import { after, before, describe, it } from 'node:test'
 
 import {
   channelDir,
+  MAX_STREAM_JSON_BYTES,
   readResult,
+  resultStreamJsonBytes,
   writeRequest,
   type HostActionRequest,
   type HostResult,
@@ -32,6 +34,18 @@ fs.appendFileSync(log, JSON.stringify({
     GH_TOKEN: process.env.GH_TOKEN ?? null,
   },
 }) + '\\n')
+const writeSpec = spec => {
+  if (spec.stderr) process.stderr.write(spec.stderr)
+  if (spec.stdout) process.stdout.write(spec.stdout)
+  process.exitCode = spec.exitCode ?? 0
+}
+if (args[0] === '--version') {
+  let spec = { stdout: 'gh version 2.103.0 (2026-10-21)\\n' }
+  try {
+    spec = JSON.parse(fs.readFileSync(path.join(fixtures, 'version.json'), 'utf8'))
+  } catch {}
+  writeSpec(spec)
+} else {
 const joined = args.join(' ')
 let kind = 'other'
 if (args[0] === 'auth') kind = 'auth'
@@ -45,12 +59,11 @@ try {
   process.stderr.write('fake gh: no fixture ' + kind + '\\n')
   process.exit(90)
 }
-if (spec.stderr) process.stderr.write(spec.stderr)
-if (spec.stdout) process.stdout.write(spec.stdout)
-process.exitCode = spec.exitCode ?? 0
+writeSpec(spec)
+}
 `
 
-function fullResponse(): string {
+function fullResponseWithStatuses(statuses: readonly Record<string, unknown>[]): string {
   return JSON.stringify({
     data: {
       repository: {
@@ -84,11 +97,44 @@ function fullResponse(): string {
           latestReviews: { totalCount: 0, nodes: [] },
           latestOpinionatedReviews: { totalCount: 0, nodes: [] },
           closingIssuesReferences: { totalCount: 0, nodes: [] },
-          commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+          commits: {
+            nodes: [
+              {
+                commit: {
+                  statusCheckRollup:
+                    statuses.length === 0
+                      ? null
+                      : {
+                          state: 'SUCCESS',
+                          contexts: {
+                            pageInfo: { hasNextPage: false },
+                            nodes: statuses,
+                          },
+                        },
+                },
+              },
+            ],
+          },
         },
       },
     },
   })
+}
+
+function fullResponse(): string {
+  return fullResponseWithStatuses([])
+}
+
+function quoteHeavyResponse(): string {
+  return fullResponseWithStatuses(
+    Array.from({ length: 100 }, (_, index) => ({
+      __typename: 'StatusContext',
+      context: `c${index}-${'"'.repeat(150)}`,
+      state: 'SUCCESS',
+      targetUrl: null,
+      createdAt: '2026-12-15T09:00:00Z',
+    })),
+  )
 }
 
 function briefResponse(): string {
@@ -378,12 +424,19 @@ describe('host broker read-only gh actions', () => {
     const fixture = makeFixture()
     try {
       fixture.write('auth', { stdout: 'Login: ok\n', exitCode: 0 })
-      const okId = fixture.request('auth:status', { hostname: 'github.com' })
+      const okId = fixture.request('auth:status', { hostname: 'GitHub.com' })
       assert.equal(await fixture.run(), 0)
       const ok = fixture.result(okId)
       assert.equal(ok?.code, 0)
       assert.equal(ok?.stdout, 'Login: ok\n')
-      assert.deepEqual(fixture.calls()[0]?.args, ['auth', 'status', '--hostname', 'github.com'])
+      assert.deepEqual(fixture.calls()[0]?.args, ['--version'])
+      assert.deepEqual(fixture.calls().find(call => call.args[0] === 'auth')?.args, [
+        'auth',
+        'status',
+        '--no-refresh',
+        '--hostname',
+        'github.com',
+      ])
       const audit = fixture.audit()
       assert.equal(audit[0]?.['action'], 'auth:status')
       assert.equal(audit[0]?.['repo'], null)
@@ -409,10 +462,46 @@ describe('host broker read-only gh actions', () => {
         assert.equal(await fixture.run(), 0)
       })
       assert.equal(fixture.result(id)?.code, 0)
-      const call = fixture.calls()[0]
+      const call = fixture.calls().find(candidate => candidate.args[0] === 'auth')
       assert.equal(call?.env['GH_CONFIG_DIR'], join(fixture.root, '.config', 'gh-alice'))
       assert.equal(call?.env['GH_HOST'], 'github.com')
       assert.equal(fixture.audit()[0]?.['as_user'], 'alice')
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses auth status on a gh release older than --no-refresh', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('version', { stdout: 'gh version 2.102.9 (2026-01-01)\n' })
+      fixture.write('auth', { stdout: 'SHOULD NOT RUN\n' })
+      const id = fixture.request('auth:status', { hostname: 'github.com' })
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.equal(result?.code, 1)
+      assert.equal(result?.stdout, '')
+      assert.match(result?.stderr ?? '', /auth:status requires gh 2\.103\.0 or newer/u)
+      assert.deepEqual(
+        fixture.calls().map(call => call.args[0]),
+        ['--version'],
+      )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('rejects an auth status hostname that differs from the policy host', async () => {
+    const fixture = makeFixture()
+    try {
+      const id = fixture.request(
+        'auth:status',
+        { hostname: 'other.example' },
+        { host: 'github.com' },
+      )
+      assert.equal(await fixture.run(), 0)
+      assert.match(fixture.result(id)?.error ?? '', /does not match host github\.com/u)
+      assert.deepEqual(fixture.calls(), [])
     } finally {
       fixture.cleanup()
     }
@@ -450,6 +539,27 @@ describe('host broker read-only gh actions', () => {
       assert.equal(result?.code, 1)
       assert.equal(result?.stdout, '')
       assert.match(result?.stderr ?? '', /pr inspect:/u)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('rejects a shaped result that exceeds the escaped envelope budget', async () => {
+    const fixture = makeFixture()
+    try {
+      const stdout = quoteHeavyResponse()
+      assert.ok(Buffer.byteLength(stdout) < 48_000, 'the raw response fits the raw output cap')
+      assert.ok(
+        resultStreamJsonBytes(shapePrInspectOutput(stdout, false)) > MAX_STREAM_JSON_BYTES,
+        'the shaped result exceeds the escaped envelope budget',
+      )
+      fixture.write('full', { stdout })
+      const id = fixture.request('pr:inspect', { number: 7 }, { repo: 'acme/widget' })
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.equal(result?.code, 1)
+      assert.equal(result?.stdout, '')
+      assert.match(result?.stderr ?? '', /escaped result-envelope budget/u)
     } finally {
       fixture.cleanup()
     }

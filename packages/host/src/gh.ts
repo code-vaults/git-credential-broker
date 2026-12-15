@@ -20,6 +20,7 @@ import {
 } from 'gcb-core'
 
 import { setHostToken } from './gh-env.ts'
+import { checkGhVersion } from './gh-version.ts'
 import { applyProxyChoice, PROXY_ENV_KEYS } from './http.ts'
 
 /** The default stdout/stderr ceiling, in bytes per stream. */
@@ -250,6 +251,27 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   const timeoutMs = options.timeoutMs ?? action.timeoutSeconds * 1000
   const deadline = Date.now() + timeoutMs
   try {
+    if (action.minimumGhVersion !== undefined) {
+      const problem = await checkGhVersion({
+        action: action.name,
+        minimum: action.minimumGhVersion,
+        command: options.ghPath ?? 'gh',
+        args: [],
+        cwd: home,
+        env,
+        timeoutMs: Math.max(1, deadline - Date.now()),
+      })
+      if (problem !== undefined) {
+        return {
+          code: 1,
+          signal: null,
+          stdout: '',
+          stderr: `${problem}\n`,
+          truncated: false,
+          timedOut: false,
+        }
+      }
+    }
     if (action.target === 'issue') {
       const number = options.values['number']
       if (typeof number !== 'string' && typeof number !== 'number') {

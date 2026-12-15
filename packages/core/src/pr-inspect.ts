@@ -48,7 +48,7 @@ export const PR_INSPECT_QUERY = `query($owner: String!, $name: String!, $number:
           __typename
           ... on CheckRun {
             id databaseId name status conclusion detailsUrl startedAt completedAt
-            checkSuite { app { id } workflowRun { databaseId event workflow { id name } } }
+            checkSuite { app { id } workflowRun { databaseId runAttempt event workflow { id name } } }
           }
           ... on StatusContext { context state targetUrl createdAt }
         }
@@ -553,6 +553,7 @@ interface ParsedCheckRun {
   readonly appId: string | undefined
   readonly workflowRun: {
     readonly databaseId: number | null
+    readonly runAttempt: number
     readonly event: string
     readonly workflow: { readonly id: string; readonly name: string }
   } | null
@@ -575,6 +576,10 @@ function parseCheckRun(value: Record<string, unknown>): ParsedCheckRun {
       const workflow = shapeRecord(workflowRaw, 'checkSuite.workflowRun.workflow')
       workflowRun = {
         databaseId: shapeNullableInteger(run['databaseId'], 'workflowRun.databaseId'),
+        runAttempt:
+          run['runAttempt'] === undefined || run['runAttempt'] === null
+            ? 0
+            : shapeInteger(run['runAttempt'], 'workflowRun.runAttempt'),
         event: shapeString(run['event'], 'workflowRun.event'),
         workflow: {
           id: shapeString(workflow['id'], 'workflow.id'),
@@ -691,38 +696,16 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
     { readonly order: number; readonly check: PrInspectCheck; readonly state: string }
   >()
   let unknownContext = false
-  const retain = (key: string, order: number, check: PrInspectCheck, state: string): void => {
-    const previous = latest.get(key)
-    if (previous === undefined || order > previous.order) {
-      latest.set(key, { order, check, state })
-    }
-  }
+  const parsed: (
+    | { readonly kind: 'check_run'; readonly run: ParsedCheckRun; readonly state: string }
+    | { readonly kind: 'status'; readonly context: ParsedStatusContext; readonly state: string }
+  )[] = []
   for (const node of rollup?.nodes ?? []) {
     const typename = isRecord(node) ? node['__typename'] : undefined
     if (typename === 'CheckRun') {
       try {
         const run = parseCheckRun(shapeRecord(node, 'checkRun'))
-        const workflow = run.workflowRun
-        const key =
-          run.databaseId === null
-            ? JSON.stringify(['unranked-run', run.id])
-            : JSON.stringify(['run', run.name, run.appId, workflow?.workflow.id, workflow?.event])
-        retain(
-          key,
-          run.databaseId ?? 0,
-          {
-            kind: 'check_run',
-            name: run.name,
-            status: run.status,
-            conclusion: run.conclusion,
-            url: run.detailsUrl,
-            workflow: workflow?.workflow.name ?? null,
-            startedAt: run.startedAt,
-            completedAt: run.completedAt,
-            workflowRunId: workflow?.databaseId ?? null,
-          },
-          checkRunState(run.status, run.conclusion),
-        )
+        parsed.push({ kind: 'check_run', run, state: checkRunState(run.status, run.conclusion) })
       } catch (error) {
         if (error instanceof ShapeError) {
           throw new ShapeError('unexpected GitHub check fields')
@@ -734,17 +717,11 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
     if (typename === 'StatusContext') {
       try {
         const context = parseStatusContext(shapeRecord(node, 'statusContext'))
-        retain(
-          JSON.stringify(['status', context.context]),
-          Date.parse(context.createdAt),
-          {
-            kind: 'status',
-            name: context.context,
-            state: context.state,
-            url: context.targetUrl,
-          },
-          statusContextState(context.state),
-        )
+        parsed.push({
+          kind: 'status',
+          context,
+          state: statusContextState(context.state),
+        })
       } catch (error) {
         if (error instanceof ShapeError) {
           throw new ShapeError('unexpected GitHub check fields')
@@ -754,6 +731,98 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
       continue
     }
     unknownContext = true
+  }
+  // A re-run of a workflow keeps the run id and increments its attempt; keep only the newest
+  // attempt per workflow run, while every job (including same-named matrix jobs) in that attempt
+  // stays in the list. The check run's own database id is the job identity within the attempt.
+  const newestAttempt = new Map<string, number>()
+  for (const entry of parsed) {
+    if (entry.kind !== 'check_run') {
+      continue
+    }
+    const workflow = entry.run.workflowRun
+    if (workflow === null || workflow.databaseId === null) {
+      continue
+    }
+    const group = JSON.stringify([entry.run.appId ?? null, workflow.databaseId])
+    const current = newestAttempt.get(group)
+    if (current === undefined || workflow.runAttempt > current) {
+      newestAttempt.set(group, workflow.runAttempt)
+    }
+  }
+  const retain = (key: string, order: number, check: PrInspectCheck, state: string): void => {
+    const previous = latest.get(key)
+    if (previous === undefined || order > previous.order) {
+      latest.set(key, { order, check, state })
+    }
+  }
+  for (const entry of parsed) {
+    if (entry.kind === 'status') {
+      retain(
+        JSON.stringify(['status', entry.context.context]),
+        Date.parse(entry.context.createdAt),
+        {
+          kind: 'status',
+          name: entry.context.context,
+          state: entry.context.state,
+          url: entry.context.targetUrl,
+        },
+        entry.state,
+      )
+      continue
+    }
+    const run = entry.run
+    const workflow = run.workflowRun
+    if (workflow !== null && workflow.databaseId !== null) {
+      const group = JSON.stringify([run.appId ?? null, workflow.databaseId])
+      if (workflow.runAttempt < (newestAttempt.get(group) ?? workflow.runAttempt)) {
+        continue
+      }
+      const key = JSON.stringify([
+        'job',
+        group,
+        workflow.runAttempt,
+        run.databaseId ?? `id:${run.id}`,
+      ])
+      retain(
+        key,
+        run.databaseId ?? 0,
+        {
+          kind: 'check_run',
+          name: run.name,
+          status: run.status,
+          conclusion: run.conclusion,
+          url: run.detailsUrl,
+          workflow: workflow.workflow.name,
+          startedAt: run.startedAt,
+          completedAt: run.completedAt,
+          workflowRunId: workflow.databaseId,
+        },
+        entry.state,
+      )
+      continue
+    }
+    // No workflow attempt information: never collapse same-named check runs from other apps.
+    const key =
+      run.databaseId === null
+        ? JSON.stringify(['unranked-run', run.id])
+        : JSON.stringify(['check-run', run.appId ?? null, run.databaseId])
+    retain(
+      key,
+      run.databaseId ?? 0,
+      {
+        kind: 'check_run',
+        name: run.name,
+        status: run.status,
+        conclusion: run.conclusion,
+        url: run.detailsUrl,
+        workflow: workflow?.workflow.name ?? null,
+        startedAt: run.startedAt,
+        completedAt: run.completedAt,
+        workflowRunId: workflow?.databaseId ?? null,
+      },
+      entry.state,
+    )
   }
   const entries = [...latest.values()]
   const truncated = rollup?.pageInfo.hasNextPage ?? false

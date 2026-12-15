@@ -117,6 +117,10 @@ export interface GhAction {
   readonly personOnly?: true
   /** The flag naming the GitHub host when the common `--host` is absent. */
   readonly hostFlag?: string
+  /** Fixed arguments inserted after the command, before caller values (never caller-controlled). */
+  readonly fixedArgs?: readonly string[]
+  /** The oldest gh release that can run this action, when it needs a fixed newer flag. */
+  readonly minimumGhVersion?: string
   /** When set, the executor runs `gh api` for this fixed request instead of the command above. */
   readonly api?: ApiSpec
   /** When set, the executor runs `gh api graphql` for this fixed query instead of the command. */
@@ -436,6 +440,8 @@ const REPO_FILE: GhAction = {
 const AUTH_STATUS: GhAction = {
   name: 'auth:status',
   command: ['auth', 'status'],
+  fixedArgs: ['--no-refresh'],
+  minimumGhVersion: '2.103.0',
   positionals: [],
   flags: [{ name: 'hostname', type: 'string', required: true, format: 'host' }],
   permissions: {},
@@ -1128,6 +1134,37 @@ export function getGhAction(name: string): GhAction {
   return action
 }
 
+/**
+ * Check that an action's host selector agrees with the broker host it runs under.
+ *
+ * `auth:status` runs `gh auth status --hostname <host>` and has no repository. Both broker routes
+ * must reject a request whose `--hostname` differs from the host policy that authorized it, before
+ * any policy check or gh invocation.
+ *
+ * @param name - The action name.
+ * @param values - The validated action values.
+ * @param host - The selected broker host.
+ * @returns A problem message, or undefined when the action has no host selector or it matches.
+ */
+export function actionHostProblem(
+  name: string,
+  values: ActionValues,
+  host: string,
+): string | undefined {
+  const action = getGhAction(name)
+  if (action.hostFlag === undefined) {
+    return undefined
+  }
+  const value = values[action.hostFlag]
+  if (typeof value !== 'string' || value.trim() === '') {
+    return `${name} needs --${action.hostFlag}`
+  }
+  if (value.trim().toLowerCase() !== host.toLowerCase()) {
+    return `--${action.hostFlag} ${value.trim()} does not match host ${host}`
+  }
+  return undefined
+}
+
 /** A repository as `owner/name`; the slashes are the only structural characters. */
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
@@ -1194,7 +1231,7 @@ export function buildGhArgv(
     ...(repository === undefined ? {} : { repo: repository }),
   }
   if (action.api === undefined && action.graphql === undefined) {
-    argv = [...action.command]
+    argv = [...action.command, ...(action.fixedArgs ?? [])]
     for (const positional of action.positionals) {
       const value = values[positional.name]
       if (value === undefined) {
@@ -1351,10 +1388,8 @@ export function buildGhArgv(
     }
     if (flag.repeatable === true) {
       for (const item of asStringList(value, flag.name)) {
-        const converted = flag.type === 'number' ? String(asNumber(item, flag.name)) : item
-        if (flag.type === 'string') {
-          checkFlagFormat(flag, converted)
-        }
+        const converted =
+          flag.type === 'number' ? String(asNumber(item, flag.name)) : flagString(name, flag, item)
         if (flag.inputOnly !== true) {
           argv.push(`--${flag.name}`, converted)
         }
@@ -1365,11 +1400,7 @@ export function buildGhArgv(
         argv.push(`--${flag.name}`, number)
       }
     } else {
-      const text = asString(value, flag.name)
-      if (flag.nonEmpty === true && text.trim() === '') {
-        throw new ActionError(`${name} needs a non-empty --${flag.name}`)
-      }
-      checkFlagFormat(flag, text)
+      const text = flagString(name, flag, value)
       if (flag.inputOnly !== true) {
         argv.push(`--${flag.name}`, text)
       }
@@ -1471,7 +1502,7 @@ function flagString(actionName: string, flag: FlagSpec, value: unknown): string 
     throw new ActionError(`${actionName} needs a non-empty --${flag.name}`)
   }
   checkFlagFormat(flag, text)
-  return text
+  return flag.format === 'host' ? text.toLowerCase() : text
 }
 
 /** Check the fixed shape a flag value must have before it reaches gh. */
