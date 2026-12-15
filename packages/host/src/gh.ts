@@ -252,7 +252,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   const deadline = Date.now() + timeoutMs
   try {
     if (action.minimumGhVersion !== undefined) {
-      const problem = await checkGhVersion({
+      const version = await checkGhVersion({
         action: action.name,
         minimum: action.minimumGhVersion,
         command: options.ghPath ?? 'gh',
@@ -261,14 +261,14 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         env,
         timeoutMs: Math.max(1, deadline - Date.now()),
       })
-      if (problem !== undefined) {
+      if (version.problem !== undefined) {
         return {
           code: 1,
           signal: null,
           stdout: '',
-          stderr: `${problem}\n`,
+          stderr: `${version.problem}\n`,
           truncated: false,
-          timedOut: false,
+          timedOut: version.timedOut,
         }
       }
     }

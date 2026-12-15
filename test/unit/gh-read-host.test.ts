@@ -449,6 +449,33 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('refuses truncated repo file and compare output instead of a partial success', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('file', { stdout: 'f'.repeat(60_000) })
+      fixture.write('compare', { stdout: 'd'.repeat(60_000) })
+      const fileId = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'big.txt' },
+        { repo: 'acme/widget' },
+      )
+      const compareId = fixture.request(
+        'repo:compare',
+        { base: HEAD_A, head: HEAD_B },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      for (const id of [fileId, compareId]) {
+        const result = fixture.result(id)
+        assert.equal(result?.code, 1)
+        assert.equal(result?.stdout, '')
+        assert.match(result?.stderr ?? '', /truncated at the 48000-byte host stream limit/u)
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('runs auth status without a repository and propagates its exit code', async () => {
     const fixture = makeFixture()
     try {

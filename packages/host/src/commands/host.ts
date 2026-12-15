@@ -111,6 +111,8 @@ export interface BoundedResult {
   readonly stdout: string
   readonly stderr: string
   readonly code: number
+  /** True when either stream was cut at the host's byte cap. */
+  readonly truncated?: boolean
 }
 
 /**
@@ -136,7 +138,7 @@ export function runBounded(
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (error) {
-      resolve({ stdout: '', stderr: (error as Error).message, code: 1 })
+      resolve({ stdout: '', stderr: (error as Error).message, code: 1, truncated: false })
       return
     }
 
@@ -224,7 +226,7 @@ export function runBounded(
         }
         err += timeoutNote
       }
-      resolve({ ...result, stdout: out, stderr: err })
+      resolve({ ...result, stdout: out, stderr: err, truncated: outCut || errCut })
     }
 
     child.on('close', (code, signal) => {
@@ -1399,7 +1401,7 @@ async function openOne(
       const deadline = Date.now() + action.timeoutSeconds * 1_000
       const repoArg = actionRepo
       if (action.minimumGhVersion !== undefined) {
-        const problem = await checkGhVersion({
+        const version = await checkGhVersion({
           action: action.name,
           minimum: action.minimumGhVersion,
           command,
@@ -1408,8 +1410,8 @@ async function openOne(
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
         })
-        if (problem !== undefined) {
-          return { stdout: '', stderr: `${problem}\n`, code: 1 }
+        if (version.problem !== undefined) {
+          return { stdout: '', stderr: `${version.problem}\n`, code: 1 }
         }
       }
       if (action.target === 'issue') {
@@ -1447,12 +1449,24 @@ async function openOne(
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
         const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
-        let result: HostResult = await runBounded(command, [...extra, ...argv], {
+        const bounded = await runBounded(command, [...extra, ...argv], {
           cwd: repo,
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
         })
+        if (action.failOnTruncation === true && bounded.truncated === true) {
+          return {
+            stdout: '',
+            stderr: `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
+            code: 1,
+          }
+        }
+        let result: HostResult = {
+          stdout: bounded.stdout,
+          stderr: bounded.stderr,
+          code: bounded.code,
+        }
         if (result.code === 0 && action.transform !== undefined) {
           try {
             const shaped = shapeGhActionOutput(action.name, request.values, result.stdout ?? '')

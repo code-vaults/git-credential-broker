@@ -24,13 +24,21 @@ export interface GhVersionCheckOptions {
   readonly timeoutMs: number
 }
 
+/** The outcome of one gh release check: a refusal and its timeout metadata, or success. */
+export interface GhVersionCheckResult {
+  /** A message when the version is too old or the probe failed, else undefined. */
+  readonly problem?: string
+  /** True only when the probe itself exceeded the action deadline. */
+  readonly timedOut: boolean
+}
+
 /**
  * Run `gh --version` and compare the result with the action's minimum release.
  *
  * @param options - Executable, environment, deadline and minimum.
- * @returns A problem message when the version cannot be determined or is too old, else undefined.
+ * @returns The problem (if any) and whether the probe timed out.
  */
-export function checkGhVersion(options: GhVersionCheckOptions): Promise<string | undefined> {
+export function checkGhVersion(options: GhVersionCheckOptions): Promise<GhVersionCheckResult> {
   return new Promise(resolve => {
     let child: ReturnType<typeof spawn>
     try {
@@ -42,20 +50,26 @@ export function checkGhVersion(options: GhVersionCheckOptions): Promise<string |
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (error) {
-      resolve(`could not run gh --version: ${(error as Error).message}`)
+      resolve({
+        problem: `could not run gh --version: ${(error as Error).message}`,
+        timedOut: false,
+      })
       return
     }
     let stdout = ''
     let stderr = ''
     let settled = false
     let timedOut = false
-    const finish = (message: string | undefined): void => {
+    const finish = (problem: string | undefined, probeTimedOut = false): void => {
       if (settled) {
         return
       }
       settled = true
       clearTimeout(timer)
-      resolve(message)
+      resolve({
+        timedOut: probeTimedOut,
+        ...(problem === undefined ? {} : { problem }),
+      })
     }
     const kill = (): void => {
       if (child.pid === undefined) {
@@ -87,7 +101,7 @@ export function checkGhVersion(options: GhVersionCheckOptions): Promise<string |
     child.on('error', error => finish(`could not run gh --version: ${error.message}`))
     child.on('close', code => {
       if (timedOut) {
-        finish(`gh --version timed out after ${options.timeoutMs}ms`)
+        finish(`gh --version timed out after ${options.timeoutMs}ms`, true)
         return
       }
       if (code !== 0) {

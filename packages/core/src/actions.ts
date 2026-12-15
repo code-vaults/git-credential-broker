@@ -127,6 +127,8 @@ export interface GhAction {
   readonly graphql?: GraphqlSpec
   /** When set, the executor shapes successful stdout into this documented output. */
   readonly transform?: GhOutputTransform
+  /** Refuse a host-route result cut by the stream cap instead of returning it as success. */
+  readonly failOnTruncation?: true
 }
 
 /** Values supplied by the caller, keyed by positional or flag name. */
@@ -427,6 +429,7 @@ const REPO_FILE: GhAction = {
   timeoutSeconds: 120,
   readOnly: true,
   appUser: true,
+  failOnTruncation: true,
   api: {
     method: 'GET',
     endpoint: 'repos/{owner}/{repo}/contents/{path}?ref={ref}',
@@ -448,6 +451,7 @@ const REPO_COMPARE: GhAction = {
   timeoutSeconds: 120,
   readOnly: true,
   appUser: true,
+  failOnTruncation: true,
   api: {
     method: 'GET',
     endpoint: 'repos/{owner}/{repo}/compare/{base}...{head}',
