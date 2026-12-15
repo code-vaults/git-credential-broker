@@ -6,7 +6,8 @@ catalog, the `gcb gh` broker/client path and the host image with `gh` are implem
 delegation covers creation, review, replies, edits and catalogued actions; live reload, audit
 rotation/retention, the per-host action rate limit and `gcb doctor`'s config digest/last-reload
 report are implemented. The remaining large piece is config-defined actions; the plugin and skills
-are later phases.
+are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb gh repo file` and
+`gcb gh auth status`) are implemented in the same action catalog (gcb#176).
 
 ## Locked decisions
 
@@ -23,6 +24,13 @@ are later phases.
 - **Actions execute on the host.** The broker parses one allowed `gh` command, mints a token for that
   action, runs `gh` on the host, returns its output, and revokes the token. **No action token ever
   enters the container.**
+- **Forge panel reads are catalogued `gcb gh` actions, not a forge protocol.** `pr inspect` runs a
+  fixed GraphQL read and prints GitHub-native JSON (`--brief` selects a lighter query and subset);
+  `repo file` reads the contents API in raw form; `auth status` runs the read-only
+  `gh auth status --hostname <host>` and prints no token. They sit in the one action catalog
+  alongside the existing `pr list` and `pr diff` reads and use the same allowlist, audit, caps,
+  timeouts and identity routes. No caller-supplied query, endpoint or gh argument is accepted, no
+  DSH types live in gcb, and `auth` remains hard-denied except for that read-only status.
 - **Merge is not an agent action.** `pr:merge` is denied by default; a human merges. Action tokens
   therefore never carry `contents: write`.
 - **The host broker stays.** App-authored PRs are skipped by some automated reviewers (CodeRabbit),
@@ -228,8 +236,11 @@ host_broker:
       is refused.
 - [ ] Built-in hard denies (not configurable on): `api`, `auth`, `extension`, `alias`, `config`,
       `secret`, `repo delete`, `release create/edit/upload/download/delete`, `gist`, `ssh-key`, `gpg-key`, `codespace`,
-      `run download`, `workflow run`, `pr checkout`, `pr merge`; flags `--web`, `--hostname`,
-      `--input`, `--template-file`, `--body-file` (the client converts a body file to `--body`).
+      `run download`, `workflow run`, `pr checkout`, `pr merge`; flags `--web`, `--input`,
+      `--template-file`, `--body-file` (the client converts a body file to `--body`).
+      **Exception:** the fixed `auth:status` action is the only allowed `auth` command and its fixed
+      `--hostname` flag is its host selector; no other action accepts `--hostname` (the common
+      `--host` flag remains the broker host selector).
 - [ ] Resolve the repository:
   - from the container checkout's remotes, or an explicit `-R`;
   - the broker validates it against the effective allowlist and injects `--repo`;
@@ -450,6 +461,27 @@ actionable error, and a failed `pr create` returns `pr-create-failed` without a 
   - pre-push hook;
   - Git proxy for ref-level enforcement;
   - `glab`/GitLab provider.
+
+## Forge panel read actions (gcb#176)
+
+The read-only data path for the DSH forge panel (idsh#166), implemented as ordinary `gcb gh`
+actions. The DSH mapping stays in idsh; gcb returns GitHub-native data and keeps only GitHub
+concepts.
+
+- [x] `gcb gh pr inspect <number> [--repo owner/name] [--brief]`: fixed GraphQL read (full and
+      lighter brief documents in `packages/core/src/pr-inspect.ts`), JSON output with GitHub's enum
+      spellings, derived `mergeReady`/`mergeMethods`/`branchUpdates`/`checksSummary`/review-thread
+      counts, check and reviewer truncation flags, and the `--brief` subset carrying `headRefOid`.
+- [x] `gcb gh repo file [--repo owner/name] --ref <commit> --path <path>`: fixed raw contents read
+      with full-commit and repository-relative path validation.
+- [x] `gcb gh auth status --hostname <host>`: fixed read-only readiness probe, no repository and no
+      token output; `--as-user` (person or host account) required; the sole `auth` exception.
+- [x] Reuse `gcb gh pr list --head <branch> --state open --limit 100 --json …` and
+      `gcb gh pr diff <number> --patch` for head lookup and diffs.
+- [x] Tests with a fake gh and recorded fixtures; README/AGENTS updates and a changeset.
+- [ ] Later, separate decisions: writes (`markReady`, `merge`, reviews/comments, `setViewed`,
+      `setAutoMerge`) and further reads (`commits`, `compare`, `mergeBase`, `readReview`, viewer
+      lists). Merge remains not an agent action by default.
 
 ## Handoff rules
 

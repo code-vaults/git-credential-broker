@@ -6,6 +6,8 @@ This package is not a CLI. It provides the pieces both sides must agree on:
 
 - command-line parsing and help/version handling
 - the typed `gh` action catalog in `src/actions.ts`
+- the fixed `pr inspect` GraphQL queries and GitHub-native mapping in `src/pr-inspect.ts`, and the
+  shared action output shaping in `src/gh-output.ts`
 - the broker socket protocol and audit record types
 - host-request types, validation and the request channel used by `gcb host`
 - small platform and filesystem helpers

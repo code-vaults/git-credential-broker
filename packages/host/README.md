@@ -28,6 +28,10 @@ review, reply, edit and catalogued-action routes), using the `gh-<login>` config
 this machine. The catalogued-action route is what `gcb gh <action> --as-user <login>` uses; it is
 validated against the same action catalog and allowlist, never raw argv.
 
+The same route serves the read-only forge panel actions (`pr inspect`, `repo file` and the
+repository-less `auth status`), and the host broker audits host-executed actions through its
+configured `auditPath` without writing their output.
+
 See the [repository README](https://github.com/code-vaults/git-credential-broker#readme) for the
 configuration reference, allowlist rules and deployment shapes.
 

@@ -24,6 +24,9 @@ describes the current tree, which is the last green baseline. Do not
 implement a later phase to unblock an earlier one without updating the roadmap first. The target
 brand is `gcb`: the CLI, container and service share the name, the main broker is `gcb app`, and
 `gcb host` is the host broker (typed host operations, not a shell; service name `gcb-host`).
+The read-only forge panel reads (`pr inspect`, `repo file` and `auth status`) are catalogued
+`gcb gh` actions; the fixed queries and GitHub-native `pr inspect` mapping live in
+`packages/core/src/pr-inspect.ts`.
 
 Keep the roadmap and the skills current as part of the work, not after it:
 
@@ -92,6 +95,16 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
   second forwarding layer. `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
+- **Fixed reads stay in the same catalog, and no caller supplies a query or endpoint.** An `api`
+  spec may add fixed `headers` and `pathSegments` placeholders; a `graphql` spec carries the fixed
+  query (and the lighter `briefQuery` its `briefFlag` selects) plus its declared variables. A flag
+  that only shapes the request (an endpoint placeholder or a query selector) is `inputOnly` and is
+  never forwarded to gh. An action without a repository sets `noRepo`; `auth:status` is the one
+  read-only exception to the `auth` hard deny and also sets `personOnly`, while every other `auth`
+  command stays denied. Successful stdout may be shaped by a `transform` implemented once in
+  `gcb-core` so the app route and the host route return the same output; a truncated transformed
+  result fails with empty stdout rather than broken JSON. Adding an action means adding its fixed
+  query/endpoint, validation, mapping, tests and docs together.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;
   `gcb-host` owns `yaml`. npm installs them; there is no esbuild/bundle step. `stage` is export-only
   and does not install or build, so a commit deployment must install its production dependencies in
@@ -346,12 +359,15 @@ Full detail and the measurements behind them:
 | Path                                                     | What                                                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `packages/core/src/`                                     | shared parser, help/version, protocol, types, platform, paths and the gh action catalog |
+| `packages/core/src/actions.ts`                           | the one action table: commands, flags, fixed API/GraphQL requests, permissions, transforms |
+| `packages/core/src/pr-inspect.ts`                        | the fixed `pr inspect` queries and GitHub-native output mapping                         |
+| `packages/core/src/gh-output.ts`                         | shared output shaping for catalogued actions                                            |
 | `packages/client/src/helper.ts`                          | the container-side credential helper                                                    |
 | `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                    |
 | `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper             |
 | `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                        |
 | `packages/host/src/config.ts`                            | YAML configuration                                                                      |
-| `packages/host/src/gh.ts`                                | the isolated gh action executor                                                         |
+| `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                            |
 | `packages/host/src/providers/github-app.ts`              | RS256 JWT, installation lookup, permission pre-flight, token cache                      |
 | `packages/host/src/device-flow.ts`                       | the device flow: the three exchanges that turn an authorization into a token            |
 | `packages/host/src/commands/`                            | init, stage, compose, config, diagnose, doctor, authorize and host                      |

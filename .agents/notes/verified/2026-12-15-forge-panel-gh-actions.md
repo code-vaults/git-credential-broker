@@ -1,0 +1,70 @@
+# Forge panel reads as catalogue `gcb gh` actions
+
+Status: built (gcb#176). The DSH-side provider is in `../idsh` (idsh#166).
+
+## The problem
+
+The DSH forge panel needs to read pull-request status, diffs, file text and the signed-in user's
+readiness through the broker, because an idsh deployment keeps `gh` and GitHub credentials out of
+the container. An earlier direction added a separate `gcb forge` protocol with DSH-shaped types; the
+agreed rework keeps the existing `gcb gh` action catalog as the one surface and returns
+GitHub-native data so the DSH mapping lives in idsh, not in gcb.
+
+## The decision
+
+Add three fixed, read-only actions to the existing catalog and reuse two existing ones:
+
+- `gcb gh pr inspect <number> [--repo owner/name] [--brief]` runs a fixed GraphQL read owned by
+  `packages/core/src/pr-inspect.ts` and prints one JSON object on stdout. The full object carries
+  GitHub's own enum spellings and derives only the fields the panel needs: `mergeReady`,
+  `mergeMethods`, `branchUpdates`, `canRequestReviews`, `canRerunChecks`, `checksSummary`, the
+  check list and the review-thread count. `--brief` selects a lighter fixed query and prints
+  `{number,url,title,state,isDraft,headRefOid,mergeable,reviewDecision,checksSummary}` so idsh has
+  the head SHA for its stale-diff check. Review threads are counted up to 100 and checks are the
+  first 100; truncation flags say when either is a lower bound. The mapping follows the GitHub
+  logic of DSH's stock GitHub provider (reviewer merging, latest check per key, rollup fallback,
+  merge readiness by viewer permission and merge state) without importing DSH types.
+- `gcb gh repo file [--repo owner/name] --ref <full commit> --path <path>` runs the fixed raw
+  contents request. The commit must be full 40/64 hex and the path a clean repository-relative
+  path; stdout is gh's raw file output and a gh failure/exit code propagates.
+- `gcb gh auth status --hostname <host>` runs `gh auth status --hostname <host>` with no token in
+  its output. It is the narrow read-only exception to the `auth` hard deny. It has no repository
+  (`noRepo`) and requires a person identity (`personOnly`): bare `--as-user` uses the broker's
+  authorized person, `--as-user <login>` uses the host `gh` account, and the app identity is
+  refused. `--hostname` is the host when `--host` is absent; when both are given they must agree.
+- Existing `gcb gh pr list --head … --state open --limit 100 --json
+  number,headRefName,headRefOid,isCrossRepository` and `gcb gh pr diff <number> --patch` remain the
+  head lookup and the diff.
+
+All five are ordinary actions for allowlist, audit, rate limit, caps, timeouts and identity. The
+host broker may serve `pr inspect`/`repo file` with `--as-user <login>` and `auth status` with
+either `--as-user` form; `auth status` cannot go through the app identity because there is no
+installation repository to mint a token for.
+
+## Mechanics that keep the boundary
+
+- The catalog owns each fixed request. `ApiSpec` gained fixed headers and segment-wise path
+  placeholders; `GraphqlSpec` owns the query and declared variables. A flag that only shapes the
+  request (`inputOnly`) is never forwarded to gh. No caller value can become a GraphQL document or
+  REST endpoint.
+- `pr inspect` is shaped once in `gcb-core` (`shapeGhActionOutput`) and both executors apply it, so
+  the app route and the host route return the same JSON. A truncated or malformed transformed
+  response is an error (empty stdout, exit 1), not broken JSON; a gh failure is not transformed and
+  propagates its own exit code and diagnostics.
+- A repository-less action is flagged `noRepo`: the app broker skips the repository allowlist and
+  path requirement, the host broker skips repository allowlist/fork checks, and the client omits
+  `--repo` and the channel `path`. The host broker now audits host-executed actions (without their
+  stdout/stderr) through the config's `auditPath`, alongside the app broker's existing action audit.
+
+## Verification
+
+- `test/unit/gh-read-actions.test.ts`: catalog metadata and canonical argv for the three actions,
+  request validation, full and brief `pr inspect` mapping (including stale-ready flags, reviewer
+  merging, check deduplication and truncation).
+- `test/unit/gh-read-host.test.ts`: the host-broker route with a fake gh serving recorded fixtures,
+  allowlist refusal before gh, host-account selection and the host audit record.
+- `test/unit/gh-read-client.test.ts`: both `--as-user` routes, no-repository requests, `--hostname`
+  host selection and refusals.
+- `test/unit/gh.test.ts`: app-route shaping, truncation as an error and repository-less
+  `auth:status`.
+- No test reaches network or GitHub.

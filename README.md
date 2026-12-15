@@ -199,6 +199,63 @@ drop `--jq` there too.
 The exact command, flags and required values come from
 [`packages/core/src/actions.ts`](packages/core/src/actions.ts); `gcb gh --help` renders that catalog.
 
+### Read-only forge panel reads
+
+The forge panel's reads are ordinary catalogued `gcb gh` actions, not a separate protocol. They use
+the same allowlist, audit, timeout and output caps as every other action. `--as-user=<login>` runs
+them through the host broker with the selected host `gh` account, bare `--as-user` uses the broker's
+authorized person token, and the repository actions still work with the default app identity. The
+container holds no `gh` and no token either way.
+
+```sh
+gcb gh pr inspect 7 --repo owner/name
+gcb gh pr inspect 7 --brief --repo owner/name
+gcb gh repo file --repo owner/name --ref <full commit> --path src/file.ts
+gcb gh auth status --hostname github.com --as-user
+# head-branch lookup and the diff reuse the existing read actions:
+gcb gh pr list --head feat/x --state open --limit 100 \
+  --json number,headRefName,headRefOid,isCrossRepository --repo owner/name
+gcb gh pr diff 7 --patch --repo owner/name
+```
+
+`pr inspect` runs one fixed GraphQL read (`packages/core/src/pr-inspect.ts`) and prints one JSON
+object on stdout, with GitHub's own values and enum spellings:
+
+- identity and state: `number`, `url`, `title`, `state`, `isDraft`, `headRefName`, `headRefOid`,
+  `baseRefName`, `baseRefOid`, `updatedAt`, `closedAt`;
+- GitHub's derived fields: `additions`, `deletions`, `mergeable`, `mergeStateStatus`, `mergeReady`,
+  `mergeMethods` (`MERGE`/`SQUASH`/`REBASE`, the signed-in user's usual default first),
+  `branchUpdates` (`merge`/`rebase`), `reviewDecision`, `author`, `reviewers` (with
+  `reviewersTruncated`), `canRequestReviews`, `canRerunChecks`;
+- checks: the first 100 head checks (`checksTruncated` when there are more), as
+  `{kind:"check_run",...}` or `{kind:"status",...}` entries, plus `checksSummary`
+  (`none`/`pending`/`success`/`failure`); a truncated or incomplete check list uses GitHub's
+  rollup state, as GitHub's own logic does;
+- `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
+  marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
+
+`--brief` runs a lighter fixed query and prints only
+`{number,url,title,state,isDraft,headRefOid,mergeable,reviewDecision,checksSummary}`. The query,
+its variables and the output mapping are owned by the broker; no caller-supplied GraphQL or
+endpoint is accepted.
+
+`repo file` runs the fixed contents request
+`GET repos/{owner}/{repo}/contents/{path}?ref=<commit>` with the raw media type. `--ref` must be a
+full 40- or 64-character commit id and `--path` a clean repository-relative path, so a moving branch
+cannot change what is read. Stdout is the `gh` output for the file, and a `gh` error/exit code is
+propagated.
+
+`auth status` runs the fixed read-only `gh auth status --hostname <host>` and prints no token. It is
+the only allowed `auth` command; every other `auth` command stays on the hard-deny list. It has no
+repository, so it requires `--as-user` (bare for the broker's authorized person, or `--as-user
+<login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host when `--host`
+is absent (if both are given they must name the same host). `--hostname` is required.
+
+The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
+the broker's output cap, the command fails with exit code 1 and empty stdout instead of printing
+broken JSON. Allowlist refusals happen before `gh` runs, and each action is audited as an `action`
+record, including the host-broker route when a host account is selected.
+
 ## Set up the GitHub App first
 
 1. **Settings → Developer settings → GitHub Apps → New GitHub App.**
@@ -897,6 +954,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | Action                               | App permissions                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------- |
 | `pr view`                            | `pull_requests: read`, `contents: read`, `checks: read`, `statuses: read` |
+| `pr inspect`                         | `pull_requests: read`, `contents: read`, `checks: read`, `statuses: read` |
 | `pr list`                            | `pull_requests: read`                                                     |
 | `pr diff`                            | `pull_requests: read`, `contents: read`                                   |
 | `pr create`                          | `pull_requests: write`, `contents: read`                                  |
@@ -949,6 +1007,8 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `label delete`                       | `issues: write`                                                           |
 | `search issues`                      | `issues: read`                                                            |
 | `search prs`                         | `pull_requests: read`                                                     |
+| `repo file`                          | `contents: read`                                                          |
+| `auth status`                        |                                                                           |
 
 <!-- action-permissions:end -->
 
