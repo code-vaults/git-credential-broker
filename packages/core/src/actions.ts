@@ -435,6 +435,26 @@ const REPO_FILE: GhAction = {
   },
 }
 
+// GitHub: GET /repos/{owner}/{repo}/compare/{base}...{head} as a unified diff.
+const REPO_COMPARE: GhAction = {
+  name: 'repo:compare',
+  command: ['repo', 'compare'],
+  positionals: [],
+  flags: [
+    { name: 'base', type: 'string', required: true, format: 'commit', inputOnly: true },
+    { name: 'head', type: 'string', required: true, format: 'commit', inputOnly: true },
+  ],
+  permissions: { contents: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  api: {
+    method: 'GET',
+    endpoint: 'repos/{owner}/{repo}/compare/{base}...{head}',
+    headers: { Accept: 'application/vnd.github.diff' },
+  },
+}
+
 // GitHub: `gh auth status --hostname <host>`, no repository. This is the one read-only exception to
 // the `auth` hard deny; it prints no token and is for readiness checks only.
 const AUTH_STATUS: GhAction = {
@@ -1110,6 +1130,7 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'search:issues': SEARCH_ISSUES,
   'search:prs': SEARCH_PRS,
   'repo:file': REPO_FILE,
+  'repo:compare': REPO_COMPARE,
   'auth:status': AUTH_STATUS,
 })
 

@@ -68,6 +68,7 @@ describe('gh action catalog', () => {
       'search:issues',
       'search:prs',
       'repo:file',
+      'repo:compare',
       'auth:status',
     ])
     assert.equal('pr:merge' in GH_ACTIONS, false)
@@ -174,6 +175,7 @@ describe('gh action catalog', () => {
       'search:issues',
       'search:prs',
       'repo:file',
+      'repo:compare',
       'auth:status',
     ]) {
       assert.equal(getGhAction(name).readOnly, true, name)

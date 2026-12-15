@@ -52,6 +52,7 @@ if (args[0] === 'auth') kind = 'auth'
 else if (args[0] === 'api' && args.includes('graphql')) {
   kind = (args.find(a => a.startsWith('query=')) ?? '').includes('reviewThreads') ? 'full' : 'brief'
 } else if (args[0] === 'api' && args.some(a => a.includes('/contents/'))) kind = 'file'
+else if (args[0] === 'api' && args.some(a => a.includes('/compare/'))) kind = 'compare'
 let spec
 try {
   spec = JSON.parse(fs.readFileSync(path.join(fixtures, kind + '.json'), 'utf8'))
@@ -415,6 +416,34 @@ describe('host broker read-only gh actions', () => {
         '-H',
         'Accept: application/vnd.github.raw+json',
       ])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('reads a compare diff without forwarding the endpoint commits to gh', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('compare', { stdout: 'diff --git a/a b/a\n' })
+      const id = fixture.request(
+        'repo:compare',
+        { base: HEAD_A, head: HEAD_B },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.equal(result?.stdout, 'diff --git a/a b/a\n')
+      assert.equal(result?.stderr, '')
+      assert.equal(result?.code, 0)
+      assert.deepEqual(fixture.calls()[0]?.args, [
+        'api',
+        '--method',
+        'GET',
+        `repos/acme/widget/compare/${HEAD_A}...${HEAD_B}`,
+        '-H',
+        'Accept: application/vnd.github.diff',
+      ])
+      assert.equal(fixture.audit()[0]?.['action'], 'repo:compare')
     } finally {
       fixture.cleanup()
     }

@@ -46,32 +46,12 @@ function checkRun(overrides: Record<string, unknown> = {}): Record<string, unkno
       app: { id: 'APP_1' },
       workflowRun: {
         databaseId: 42,
-        runAttempt: 1,
         event: 'push',
         workflow: { id: 'WF_1', name: 'ci' },
       },
     },
     ...overrides,
   }
-}
-
-function checkRunIn(
-  overrides: Record<string, unknown>,
-  workflowRun: Record<string, unknown>,
-): Record<string, unknown> {
-  return checkRun({
-    ...overrides,
-    checkSuite: {
-      app: { id: 'APP_1' },
-      workflowRun: {
-        databaseId: 42,
-        runAttempt: 1,
-        event: 'push',
-        workflow: { id: 'WF_1', name: 'ci' },
-        ...workflowRun,
-      },
-    },
-  })
 }
 
 function statusContext(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -268,7 +248,7 @@ describe('the read-only action catalog entries', () => {
     assert.equal(action.transform, 'pr-inspect')
   })
 
-  it('declares repo:file and auth:status with their narrow permissions and shapes', () => {
+  it('declares repo:file, repo:compare and auth:status with their narrow permissions and shapes', () => {
     const file = getGhAction('repo:file')
     assert.equal(file.readOnly, true)
     assert.equal(file.appUser, true)
@@ -277,6 +257,22 @@ describe('the read-only action catalog entries', () => {
     assert.equal(file.api?.endpoint, 'repos/{owner}/{repo}/contents/{path}?ref={ref}')
     assert.deepEqual(file.api?.pathSegments, ['path'])
     assert.equal(file.api?.headers?.['Accept'], 'application/vnd.github.raw+json')
+
+    const compare = getGhAction('repo:compare')
+    assert.equal(compare.readOnly, true)
+    assert.equal(compare.appUser, true)
+    assert.equal(compare.timeoutSeconds, 120)
+    assert.deepEqual(compare.permissions, { contents: 'read' })
+    assert.equal(compare.api?.method, 'GET')
+    assert.equal(compare.api?.endpoint, 'repos/{owner}/{repo}/compare/{base}...{head}')
+    assert.equal(compare.api?.headers?.['Accept'], 'application/vnd.github.diff')
+    assert.deepEqual(
+      compare.flags.map(flag => [flag.name, flag.type, flag.required, flag.format, flag.inputOnly]),
+      [
+        ['base', 'string', true, 'commit', true],
+        ['head', 'string', true, 'commit', true],
+      ],
+    )
 
     const auth = getGhAction('auth:status')
     assert.equal(auth.readOnly, true)
@@ -351,6 +347,25 @@ describe('the read-only action catalog entries', () => {
         '-H',
         'Accept: application/vnd.github.raw+json',
       ],
+    )
+  })
+
+  it('builds the fixed unified diff request for repo:compare', () => {
+    assert.deepEqual(buildGhArgv('repo:compare', { base: HEAD_A, head: HEAD_B }, 'acme/widget'), [
+      'api',
+      '--method',
+      'GET',
+      `repos/acme/widget/compare/${HEAD_A}...${HEAD_B}`,
+      '-H',
+      'Accept: application/vnd.github.diff',
+    ])
+    assert.throws(
+      () => buildGhArgv('repo:compare', { base: 'main', head: HEAD_B }, 'acme/widget'),
+      /--base must be a full commit id/u,
+    )
+    assert.throws(
+      () => buildGhArgv('repo:compare', { base: HEAD_A }, 'acme/widget'),
+      /has no value for \{head\}/u,
     )
   })
 
@@ -524,8 +539,8 @@ describe('pr inspect output shaping', () => {
     assert.deepEqual((result['closingIssues'] as Record<string, unknown>[])[0]?.['state'], 'CLOSED')
   })
 
-  it('keeps every same-named job in one attempt and replaces only an older attempt', () => {
-    const sameAttempt = fullResponse(
+  it('keeps every same-named check run in the rollup, including unchanged partial-rerun siblings', () => {
+    const siblings = fullResponse(
       pullRequest({
         commits: {
           nodes: [
@@ -536,8 +551,8 @@ describe('pr inspect output shaping', () => {
                   contexts: {
                     pageInfo: { hasNextPage: false },
                     nodes: [
-                      checkRunIn({ databaseId: 1, name: 'CI', conclusion: 'FAILURE' }, {}),
-                      checkRunIn({ databaseId: 2, name: 'CI', conclusion: 'SUCCESS' }, {}),
+                      checkRun({ databaseId: 1, name: 'CI', conclusion: 'FAILURE' }),
+                      checkRun({ databaseId: 2, name: 'CI', conclusion: 'SUCCESS' }),
                     ],
                   },
                 },
@@ -547,7 +562,7 @@ describe('pr inspect output shaping', () => {
         },
       }),
     )
-    const jobs = JSON.parse(shapePrInspectOutput(sameAttempt, false)) as {
+    const jobs = JSON.parse(shapePrInspectOutput(siblings, false)) as {
       checks: Record<string, unknown>[]
       checksSummary: string
     }
@@ -558,25 +573,21 @@ describe('pr inspect output shaping', () => {
     )
     assert.equal(jobs.checksSummary, 'failure')
 
-    const rerun = fullResponse(
+    // A partial rerun can leave unchanged sibling jobs beside the rerun job in the rollup.
+    const partialRerun = fullResponse(
       pullRequest({
         commits: {
           nodes: [
             {
               commit: {
                 statusCheckRollup: {
-                  state: 'SUCCESS',
+                  state: 'FAILURE',
                   contexts: {
                     pageInfo: { hasNextPage: false },
                     nodes: [
-                      checkRunIn(
-                        { databaseId: 1, name: 'CI', conclusion: 'FAILURE' },
-                        { runAttempt: 1 },
-                      ),
-                      checkRunIn(
-                        { databaseId: 2, name: 'CI', conclusion: 'SUCCESS' },
-                        { runAttempt: 2 },
-                      ),
+                      checkRun({ databaseId: 11, name: 'test', conclusion: 'FAILURE' }),
+                      checkRun({ databaseId: 12, name: 'test', conclusion: 'SUCCESS' }),
+                      checkRun({ databaseId: 13, name: 'lint', conclusion: 'SUCCESS' }),
                     ],
                   },
                 },
@@ -586,13 +597,16 @@ describe('pr inspect output shaping', () => {
         },
       }),
     )
-    const rerunResult = JSON.parse(shapePrInspectOutput(rerun, false)) as {
+    const partial = JSON.parse(shapePrInspectOutput(partialRerun, false)) as {
       checks: Record<string, unknown>[]
       checksSummary: string
     }
-    assert.equal(rerunResult.checks.length, 1)
-    assert.equal(rerunResult.checks[0]?.['conclusion'], 'SUCCESS')
-    assert.equal(rerunResult.checksSummary, 'success')
+    assert.equal(partial.checks.length, 3)
+    assert.deepEqual(
+      partial.checks.map(check => check['name']),
+      ['test', 'test', 'lint'],
+    )
+    assert.equal(partial.checksSummary, 'failure')
   })
 
   it('keeps only the newest status context per name', () => {

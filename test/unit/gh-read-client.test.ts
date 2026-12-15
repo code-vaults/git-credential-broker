@@ -235,6 +235,69 @@ describe('gcb gh auth status identity and host selection', () => {
     }
   })
 
+  it('passes repo compare commits as full ids and rejects a moving ref', async () => {
+    const base = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const repo = checkout()
+    const dir = channelDir(path.join(repo.root, '.git'))
+    try {
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
+      const pending = runClient(
+        [
+          'gh',
+          'repo',
+          'compare',
+          '--repo',
+          'acme/widget',
+          '--as-user',
+          'alice',
+          '--base',
+          base,
+          '--head',
+          head,
+        ],
+        repo.root,
+      )
+      const { id, request } = await waitForRequest(dir)
+      assert.equal(request?.kind, 'action')
+      if (request?.kind !== 'action') {
+        return
+      }
+      assert.equal(request.action, 'repo:compare')
+      assert.equal(request.repo, 'acme/widget')
+      assert.deepEqual(request.values, { base, head })
+      writeResult(dir, id, {
+        stdout: 'diff --git a/a b/a\n',
+        stderr: '',
+        code: 0,
+      })
+      const result = await pending
+      assert.equal(result.status, 0)
+      assert.equal(result.stdout, 'diff --git a/a b/a\n')
+
+      const invalid = await runClient(
+        [
+          'gh',
+          'repo',
+          'compare',
+          '--repo',
+          'acme/widget',
+          '--as-user',
+          'alice',
+          '--base',
+          'main',
+          '--head',
+          head,
+        ],
+        repo.root,
+      )
+      assert.equal(invalid.status, 1)
+      assert.match(invalid.stderr, /--base must be a full commit id/u)
+    } finally {
+      repo.cleanup()
+    }
+  })
+
   it('binds the auth status hostname to the authorized host on the direct socket route', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-read-socket-'))
     const socketPath = path.join(root, 'broker.sock')
