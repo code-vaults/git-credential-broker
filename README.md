@@ -309,7 +309,9 @@ writes `auditPath`. Host-channel action auditing is separately opt-in through `h
 host-resolved JSONL file; `auditPath` alone does not create a host writer. Set it outside the
 sidecar's writable mounts (the Compose layout mounts `log/` and the socket directory writable) and
 distinct from `auditPath` and its rotation segments, for example
-`/srv/git-cred-broker/host-audit.jsonl`. Run one host broker per host audit path; the host broker
+`/srv/git-cred-broker/host-audit.jsonl`. The host service user must own that directory (or be able
+to create it and the file) before relying on the example path; otherwise every host action is
+refused with `host audit unavailable`. Run one host broker per host audit path; the host broker
 opens that file before its first dispatched action. Each file rotates independently with the same
 `auditMaxBytes` and `auditKeep` settings, with no cross-process lock; host audit settings are fixed
 once opened and require restarting `gcb host` to change. Host records cover dispatched actions and

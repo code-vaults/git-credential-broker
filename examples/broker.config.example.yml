@@ -19,6 +19,8 @@ auditPath: /var/log/git-cred-broker/audit.jsonl
 # Host-channel action audit file, resolved on the host. Omit to disable host auditing;
 # keep it outside the sidecar's writable mounts (log/ and the socket directory) and distinct
 # from auditPath. The deployment directory is readable by the sidecar, so prefer a host-only path.
+# The host service user must own or be able to create this directory and file; otherwise host
+# actions are refused with "host audit unavailable".
 # hostAuditPath: /srv/git-cred-broker/host-audit.jsonl
 # Rotate before 10 MiB and keep five older segments.
 auditMaxBytes: 10485760

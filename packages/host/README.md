@@ -32,7 +32,9 @@ The same route serves the read-only forge panel actions (`pr inspect`, `repo fil
 and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`).
 When `auditPath` is configured, the socket daemon writes it. Host auditing is separately opt-in
 through `hostAuditPath`, a host-resolved file outside sidecar writable mounts; it uses the same
-common action fields and retention settings. Host audit settings require a restart.
+common action fields and retention settings. Make sure the host service user can create/write the
+example directory and file, or host actions are refused with `host audit unavailable`. Host audit
+settings require a restart.
 
 See the [repository README](https://github.com/code-vaults/git-credential-broker#readme) for the
 configuration reference, allowlist rules and deployment shapes.
