@@ -62,7 +62,6 @@ function checkRunInWorkflow(
     readonly workflowName?: string
     readonly event?: string
     readonly runId?: number
-    readonly runAttempt?: number
   } = {},
 ): Record<string, unknown> {
   return checkRun({
@@ -71,7 +70,6 @@ function checkRunInWorkflow(
       app: { id: workflow.appId ?? 'APP_1' },
       workflowRun: {
         databaseId: workflow.runId ?? 42,
-        runAttempt: workflow.runAttempt ?? 0,
         event: workflow.event ?? 'push',
         workflow: { id: workflow.workflowId ?? 'WF_1', name: workflow.workflowName ?? 'ci' },
       },
@@ -645,92 +643,6 @@ describe('pr inspect output shaping', () => {
       ['FAILURE', 'SUCCESS'],
     )
     assert.equal(result.checksSummary, 'failure')
-  })
-
-  it('keeps same-named job check runs in one workflow execution', () => {
-    const response = fullResponse(
-      pullRequest({
-        commits: {
-          nodes: [
-            {
-              commit: {
-                statusCheckRollup: {
-                  state: 'FAILURE',
-                  contexts: {
-                    pageInfo: { hasNextPage: false },
-                    nodes: [
-                      checkRunInWorkflow(
-                        { databaseId: 11, name: 'test', conclusion: 'FAILURE' },
-                        { runAttempt: 1 },
-                      ),
-                      checkRunInWorkflow(
-                        { databaseId: 12, name: 'test', conclusion: 'SUCCESS' },
-                        { runAttempt: 1 },
-                      ),
-                    ],
-                  },
-                },
-              },
-            },
-          ],
-        },
-      }),
-    )
-    const result = JSON.parse(shapePrInspectOutput(response, false)) as {
-      checks: Record<string, unknown>[]
-      checksSummary: string
-    }
-    assert.equal(result.checks.length, 2)
-    assert.deepEqual(
-      result.checks.map(check => check['conclusion']),
-      ['FAILURE', 'SUCCESS'],
-    )
-    assert.equal(result.checksSummary, 'failure')
-  })
-
-  it('replaces an older rerun attempt and keeps unchanged sibling jobs', () => {
-    const response = fullResponse(
-      pullRequest({
-        commits: {
-          nodes: [
-            {
-              commit: {
-                statusCheckRollup: {
-                  state: 'SUCCESS',
-                  contexts: {
-                    pageInfo: { hasNextPage: false },
-                    nodes: [
-                      checkRunInWorkflow(
-                        { databaseId: 10, name: 'test', conclusion: 'FAILURE' },
-                        { runAttempt: 1 },
-                      ),
-                      checkRunInWorkflow(
-                        { databaseId: 20, name: 'test', conclusion: 'SUCCESS' },
-                        { runAttempt: 2 },
-                      ),
-                      checkRunInWorkflow(
-                        { databaseId: 11, name: 'lint', conclusion: 'SUCCESS' },
-                        { runAttempt: 1 },
-                      ),
-                    ],
-                  },
-                },
-              },
-            },
-          ],
-        },
-      }),
-    )
-    const result = JSON.parse(shapePrInspectOutput(response, false)) as {
-      checks: Record<string, unknown>[]
-      checksSummary: string
-    }
-    assert.equal(result.checks.length, 2)
-    assert.deepEqual(
-      result.checks.map(check => check['name']),
-      ['test', 'lint'],
-    )
-    assert.equal(result.checksSummary, 'success')
   })
 
   it('keeps only the newest status context per name', () => {

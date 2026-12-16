@@ -232,11 +232,12 @@ object on stdout, with GitHub's own values and enum spellings:
   `{kind:"check_run",...}` or `{kind:"status",...}` entries, plus `checksSummary`
   (`none`/`pending`/`success`/`failure`); a truncated or incomplete check list uses GitHub's
   rollup state, as GitHub's own logic does. The rollup retains superseded check runs for the same
-  head, so checks are grouped by stable workflow identity (name, app, workflow, event); the check
-  with the highest database id identifies the current workflow run and attempt, older runs and
-  attempts are replaced, and every job in that current execution — including same-named sibling
-  jobs — stays in `checks` and contributes to `checksSummary`. Same-named checks from different
-  workflows or apps stay distinct. Status contexts keep only the newest per context name;
+  head, so check runs are keyed by their stable workflow identity (name, app, workflow, event) and
+  the highest check-run database id wins: an older cancelled or failed run is replaced by the
+  newer attempt and does not keep `checksSummary` red. Same-named checks from different workflows
+  or apps stay distinct. Jobs in the same workflow, app, event and display name are deliberately
+  treated as one check identity — duplicate job names within one workflow are not reported as
+  separate siblings. Status contexts keep only the newest per context name;
 - `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
   marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
 

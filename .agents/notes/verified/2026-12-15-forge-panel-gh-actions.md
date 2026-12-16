@@ -24,12 +24,12 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   first 100; truncation flags say when either is a lower bound. The mapping follows the GitHub
   logic of DSH's stock GitHub provider (reviewer merging, rollup fallback, merge readiness by
   viewer permission and merge state) without importing DSH types. The head status-check rollup
-  retains superseded runs and attempts, so checks are grouped by stable workflow identity (name,
-  app, workflow, event); the highest database id identifies the current workflow run and attempt,
-  older runs/attempts are replaced, and every job in that current execution — including
-  same-named sibling jobs — stays in `checks` and `checksSummary`. Same-named checks from
-  different workflows or apps stay distinct. Status contexts keep only the newest per context
-  name.
+  retains superseded runs, so check runs are keyed by their stable workflow identity (name, app,
+  workflow, event) and the highest database id wins: a newer attempt replaces an older
+  cancelled/failed run, while same-named checks from different workflows or apps stay distinct.
+  Jobs in the same workflow, app, event and display name are intentionally one check identity;
+  duplicate job names inside a workflow are not preserved as separate siblings. Status contexts
+  keep only the newest per context name.
 - `gcb gh repo file [--repo owner/name] --ref <full commit> --path <path>` runs the fixed raw
   contents request. The commit must be full 40/64 hex and the path a clean repository-relative
   path; stdout is gh's raw file output and a gh failure keeps its diagnostics (the client maps a
@@ -91,9 +91,8 @@ identity because there is no installation repository to mint a token for.
 
 - `test/unit/gh-read-actions.test.ts`: catalog metadata and canonical argv for the four actions,
   request validation, full and brief `pr inspect` mapping (including stale-ready flags, reviewer
-  merging, superseded run/attempt replacement, same-named sibling jobs in one execution,
-  same-named checks from distinct workflow identities, status dedupe and truncation), hostname
-  normalization/binding and gh version comparison.
+  merging, superseded check-run replacement, same-named checks from distinct workflow identities,
+  status dedupe and truncation), hostname normalization/binding and gh version comparison.
 - `test/unit/gh-read-host.test.ts`: the host-broker route with a fake gh serving recorded fixtures,
   allowlist refusal before gh, raw file and compare diffs, host-account selection, hostname
   binding, the gh minimum-version refusal, the escaped result-envelope budget and the host audit

@@ -48,7 +48,7 @@ export const PR_INSPECT_QUERY = `query($owner: String!, $name: String!, $number:
           __typename
           ... on CheckRun {
             id databaseId name status conclusion detailsUrl startedAt completedAt
-            checkSuite { app { id } workflowRun { databaseId runAttempt event workflow { id name } } }
+            checkSuite { app { id } workflowRun { databaseId event workflow { id name } } }
           }
           ... on StatusContext { context state targetUrl createdAt }
         }
@@ -553,7 +553,6 @@ interface ParsedCheckRun {
   readonly appId: string | undefined
   readonly workflowRun: {
     readonly databaseId: number | null
-    readonly runAttempt: number
     readonly event: string
     readonly workflow: { readonly id: string; readonly name: string }
   } | null
@@ -576,10 +575,6 @@ function parseCheckRun(value: Record<string, unknown>): ParsedCheckRun {
       const workflow = shapeRecord(workflowRaw, 'checkSuite.workflowRun.workflow')
       workflowRun = {
         databaseId: shapeNullableInteger(run['databaseId'], 'workflowRun.databaseId'),
-        runAttempt:
-          run['runAttempt'] === undefined || run['runAttempt'] === null
-            ? 0
-            : shapeInteger(run['runAttempt'], 'workflowRun.runAttempt'),
         event: shapeString(run['event'], 'workflowRun.event'),
         workflow: {
           id: shapeString(workflow['id'], 'workflow.id'),
@@ -696,10 +691,6 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
     { readonly order: number; readonly check: PrInspectCheck; readonly state: string }
   >()
   let unknownContext = false
-  const parsed: (
-    | { readonly kind: 'check_run'; readonly run: ParsedCheckRun; readonly state: string }
-    | { readonly kind: 'status'; readonly context: ParsedStatusContext; readonly state: string }
-  )[] = []
   const retain = (key: string, order: number, check: PrInspectCheck, state: string): void => {
     const previous = latest.get(key)
     if (previous === undefined || order > previous.order) {
@@ -711,7 +702,31 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
     if (typename === 'CheckRun') {
       try {
         const run = parseCheckRun(shapeRecord(node, 'checkRun'))
-        parsed.push({ kind: 'check_run', run, state: checkRunState(run.status, run.conclusion) })
+        const workflow = run.workflowRun
+        // The rollup keeps superseded check runs for the same head SHA. Key check runs by their
+        // stable workflow identity (name, app, workflow, event) and retain the highest database id,
+        // so an older cancelled/failed run is replaced by the newer attempt. Same-named checks
+        // from different workflows or apps remain distinct identities.
+        const key =
+          run.databaseId === null
+            ? JSON.stringify(['unranked-run', run.id])
+            : JSON.stringify(['run', run.name, run.appId, workflow?.workflow.id, workflow?.event])
+        retain(
+          key,
+          run.databaseId ?? 0,
+          {
+            kind: 'check_run',
+            name: run.name,
+            status: run.status,
+            conclusion: run.conclusion,
+            url: run.detailsUrl,
+            workflow: workflow?.workflow.name ?? null,
+            startedAt: run.startedAt,
+            completedAt: run.completedAt,
+            workflowRunId: workflow?.databaseId ?? null,
+          },
+          checkRunState(run.status, run.conclusion),
+        )
       } catch (error) {
         if (error instanceof ShapeError) {
           throw new ShapeError('unexpected GitHub check fields')
@@ -723,7 +738,17 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
     if (typename === 'StatusContext') {
       try {
         const context = parseStatusContext(shapeRecord(node, 'statusContext'))
-        parsed.push({ kind: 'status', context, state: statusContextState(context.state) })
+        retain(
+          JSON.stringify(['status', context.context]),
+          Date.parse(context.createdAt),
+          {
+            kind: 'status',
+            name: context.context,
+            state: context.state,
+            url: context.targetUrl,
+          },
+          statusContextState(context.state),
+        )
       } catch (error) {
         if (error instanceof ShapeError) {
           throw new ShapeError('unexpected GitHub check fields')
@@ -733,94 +758,6 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
       continue
     }
     unknownContext = true
-  }
-  // A check's stable identity is its name, app, workflow and event. The rollup can retain
-  // superseded runs and attempts, so select the newest execution (workflow run plus attempt) of
-  // each stable identity by its highest check-run database id.
-  const newest = new Map<
-    string,
-    { readonly databaseId: number; readonly runId: number; readonly runAttempt: number }
-  >()
-  for (const entry of parsed) {
-    if (entry.kind !== 'check_run') {
-      continue
-    }
-    const run = entry.run
-    const workflow = run.workflowRun
-    if (run.databaseId === null || workflow === null || workflow.databaseId === null) {
-      continue
-    }
-    const group = JSON.stringify(['run', run.name, run.appId, workflow.workflow.id, workflow.event])
-    const previous = newest.get(group)
-    if (previous === undefined || run.databaseId > previous.databaseId) {
-      newest.set(group, {
-        databaseId: run.databaseId,
-        runId: workflow.databaseId,
-        runAttempt: workflow.runAttempt,
-      })
-    }
-  }
-  const checkOf = (run: ParsedCheckRun): PrInspectCheck => {
-    const workflow = run.workflowRun
-    return {
-      kind: 'check_run',
-      name: run.name,
-      status: run.status,
-      conclusion: run.conclusion,
-      url: run.detailsUrl,
-      workflow: workflow?.workflow.name ?? null,
-      startedAt: run.startedAt,
-      completedAt: run.completedAt,
-      workflowRunId: workflow?.databaseId ?? null,
-    }
-  }
-  for (const entry of parsed) {
-    if (entry.kind === 'status') {
-      retain(
-        JSON.stringify(['status', entry.context.context]),
-        Date.parse(entry.context.createdAt),
-        {
-          kind: 'status',
-          name: entry.context.context,
-          state: entry.context.state,
-          url: entry.context.targetUrl,
-        },
-        entry.state,
-      )
-      continue
-    }
-    const run = entry.run
-    const workflow = run.workflowRun
-    if (run.databaseId === null) {
-      retain(JSON.stringify(['unranked-run', run.id]), 0, checkOf(run), entry.state)
-      continue
-    }
-    if (workflow === null || workflow.databaseId === null) {
-      // No workflow attempt identity: fall back to the stable check identity's highest database id.
-      retain(
-        JSON.stringify(['run', run.name, run.appId, workflow?.workflow.id, workflow?.event]),
-        run.databaseId,
-        checkOf(run),
-        entry.state,
-      )
-      continue
-    }
-    const group = JSON.stringify(['run', run.name, run.appId, workflow.workflow.id, workflow.event])
-    const current = newest.get(group)
-    if (
-      current !== undefined &&
-      (workflow.databaseId !== current.runId || workflow.runAttempt !== current.runAttempt)
-    ) {
-      continue
-    }
-    // Every job in the newest execution of this stable identity stays, including same-named
-    // sibling jobs; the check run's own database id keeps them distinct.
-    retain(
-      JSON.stringify(['job', group, workflow.databaseId, workflow.runAttempt, run.databaseId]),
-      run.databaseId,
-      checkOf(run),
-      entry.state,
-    )
   }
   const entries = [...latest.values()]
   const truncated = rollup?.pageInfo.hasNextPage ?? false

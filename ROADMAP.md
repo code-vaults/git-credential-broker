@@ -479,11 +479,11 @@ concepts.
       lighter brief documents in `packages/core/src/pr-inspect.ts`), JSON output with GitHub's enum
       spellings, derived `mergeReady`/`mergeMethods`/`branchUpdates`/`checksSummary`/review-thread
       counts, check and reviewer truncation flags, and the `--brief` subset carrying `headRefOid`.
-      The rollup retains superseded check runs, so checks are grouped by stable workflow identity
-      (name, app, workflow, event); the highest database id identifies the current workflow run
-      and attempt, older runs/attempts are replaced, and every job in the current execution
-      (including same-named sibling jobs) stays in `checks` and `checksSummary`. Same-named checks
-      from different workflows/apps remain distinct.
+      The rollup retains superseded check runs, so checks are keyed by stable workflow identity
+      (name, app, workflow, event) with the highest check-run database id winning; an old
+      cancelled/failed run is replaced by the newer attempt, while same-named checks from
+      different workflows/apps remain distinct. Duplicate job names inside one workflow/app/event
+      are treated as one check identity, not separate siblings.
 - [x] `gcb gh repo file [--repo owner/name] --ref <commit> --path <path>`: fixed raw contents read
       with full-commit and repository-relative path validation.
 - [x] `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>`: fixed

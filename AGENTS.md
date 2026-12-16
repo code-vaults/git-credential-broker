@@ -115,6 +115,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   partial success; the app route refuses a cut result the same way, and the host route also
   refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
   reads also reject non-UTF-8 output instead of forwarding replacement characters.
+  `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
+  the highest check-run database id; jobs in the same workflow, app, event and display name are
+  deliberately one check identity, so duplicate job names are not treated as separate siblings.
   Adding an action means adding its fixed
   query/endpoint, validation, mapping, tests and docs together.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;
