@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { promisify } from 'node:util'
 
@@ -74,7 +74,7 @@ import {
 } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
-import { auditPathsOverlap, createAudit, defaultHostAuditPath } from '../audit.ts'
+import { auditPathsOverlap, createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
@@ -425,29 +425,89 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     readonly keep: number | undefined
   }
   let hostAudit: HostAuditState | undefined
+  let hostAuditOwner: string | undefined
+  const processAlive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+    }
+  }
+  /** Claim the one-writer marker beside a host audit destination. */
+  const claimHostAuditOwner = (path: string): { owner: string } | { error: string } => {
+    const owner = `${canonicalPath(path)}.owner`
+    try {
+      mkdirSync(dirname(owner), { recursive: true })
+    } catch (error) {
+      return { error: `could not create the host audit directory: ${(error as Error).message}` }
+    }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        writeFileSync(owner, `${process.pid}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+        return { owner }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+          return { error: `could not claim the host audit path: ${(error as Error).message}` }
+        }
+      }
+      let pid: number
+      try {
+        pid = Number(readFileSync(owner, 'utf8').trim())
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          continue
+        }
+        return { error: `could not read the host audit owner file: ${(error as Error).message}` }
+      }
+      if (pid === process.pid) {
+        return { owner }
+      }
+      if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) {
+        return {
+          error: `host audit owner file ${owner} is invalid; remove it after checking for a running host broker`,
+        }
+      }
+      if (processAlive(pid)) {
+        return { error: `host audit path ${path} is already owned by host broker pid ${pid}` }
+      }
+      return {
+        error: `host audit owner file ${owner} is stale (pid ${pid}); remove it if no host broker is using ${path}`,
+      }
+    }
+    return { error: `could not claim the host audit path ${path}` }
+  }
+  const releaseHostAuditOwner = (): void => {
+    if (hostAuditOwner === undefined) {
+      return
+    }
+    try {
+      if (Number(readFileSync(hostAuditOwner, 'utf8').trim()) === process.pid) {
+        rmSync(hostAuditOwner, { force: true })
+      }
+    } catch {
+      // The owner file was already gone; nothing useful is left to do while exiting.
+    }
+    hostAuditOwner = undefined
+  }
   /** Effective host audit file and settings, or undefined when host auditing is disabled. */
   const hostAuditConfig = (
     loaded: BrokerConfig,
   ): { path: string; maxBytes: number | undefined; keep: number | undefined } | undefined => {
     const explicit = loaded.hostAuditPath
-    const enabled =
-      (explicit !== undefined && explicit !== null && explicit !== '') ||
-      (loaded.auditPath !== null && loaded.auditPath !== '')
-    if (!enabled) {
+    if (explicit === undefined || explicit === null || explicit === '') {
       return undefined
     }
-    const path =
-      explicit !== undefined && explicit !== null && explicit !== ''
-        ? explicit
-        : defaultHostAuditPath(resolvedConfig)
     if (
       loaded.auditPath !== null &&
       loaded.auditPath !== '' &&
-      auditPathsOverlap(resolve(path), resolve(loaded.auditPath))
+      auditPathsOverlap(explicit, loaded.auditPath)
     ) {
-      throw new Error(`host audit path ${path} overlaps the daemon audit path ${loaded.auditPath}`)
+      throw new Error(
+        `host audit path ${explicit} overlaps the daemon audit path ${loaded.auditPath}`,
+      )
     }
-    return { path, maxBytes: loaded.auditMaxBytes, keep: loaded.auditKeep }
+    return { path: explicit, maxBytes: loaded.auditMaxBytes, keep: loaded.auditKeep }
   }
   /**
    * Verify the host audit destination before dispatch. Returning a message refuses the action; a
@@ -458,26 +518,38 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       const loaded = configFor()
       const settings = hostAuditConfig(loaded)
       if (settings === undefined) {
-        return undefined
+        return hostAudit === undefined
+          ? undefined
+          : 'host audit settings changed; restart gcb host to use them'
       }
-      if (hostAudit === undefined) {
-        const sink = createAudit({
-          path: settings.path,
-          maxBytes: settings.maxBytes,
-          keep: settings.keep,
-          label: 'gcb host',
-          strict: true,
-        })
-        hostAudit = { sink, ...settings }
-      } else if (
-        hostAudit.path !== settings.path ||
-        hostAudit.maxBytes !== settings.maxBytes ||
-        hostAudit.keep !== settings.keep
+      if (
+        hostAudit !== undefined &&
+        (hostAudit.path !== settings.path ||
+          hostAudit.maxBytes !== settings.maxBytes ||
+          hostAudit.keep !== settings.keep)
       ) {
         return 'host audit settings changed; restart gcb host to use them'
       }
+      if (hostAudit === undefined) {
+        const claimed = claimHostAuditOwner(settings.path)
+        if ('error' in claimed) {
+          return `host audit unavailable: ${claimed.error}`
+        }
+        hostAuditOwner = claimed.owner
+      }
+      const sink = createAudit({
+        path: settings.path,
+        maxBytes: settings.maxBytes,
+        keep: settings.keep,
+        label: 'gcb host',
+        strict: true,
+      })
+      hostAudit = { sink, ...settings }
       return undefined
     } catch (error) {
+      if (hostAudit === undefined) {
+        releaseHostAuditOwner()
+      }
       return `host audit unavailable: ${(error as Error).message}`
     }
   }
@@ -653,6 +725,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   // coming.
   process.on('exit', () => {
     configWatcher?.stop()
+    releaseHostAuditOwner()
     removeOwnStatus()
     for (const dir of advertised) {
       try {
@@ -830,7 +903,7 @@ async function sweep(
       actionRateLimited,
     )
     const auditFailure = auditAction(request, result, Date.now() - startedAt)
-    const answer = auditFailure === undefined ? result : { error: auditFailure }
+    const answer = auditFailure === undefined ? result : { ...result, auditError: auditFailure }
     writeResult(dir, id, answer)
     removeRequest(dir, id)
     if (answer.error === undefined) {

@@ -36,7 +36,6 @@ import {
   writeHostBroker,
   writeRequest,
 } from '../../packages/core/src/host-request.ts'
-import { defaultHostAuditPath } from '../../packages/host/src/audit.ts'
 import {
   dropOwnMarker,
   hostStatusPath,
@@ -1645,7 +1644,12 @@ describe('the host action route', () => {
     writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
     const config = forkConfig(root, 'acme/widget')
     const auditFile = join(root, 'audit.jsonl')
-    writeFileSync(config, readFileSync(config, 'utf8') + `auditPath: ${auditFile}\n`, 'utf8')
+    const hostAuditFile = join(root, 'host-audit.jsonl')
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8') + `auditPath: ${auditFile}\nhostAuditPath: ${hostAuditFile}\n`,
+      'utf8',
+    )
     const dir = channelDir(join(repo, '.git'))
     const marker = join(root, 'ran')
     const command = join(root, 'not-gh')
@@ -1672,7 +1676,7 @@ describe('the host action route', () => {
       assert.match(result?.error ?? '', /boom/u)
       assert.equal('auditReason' in (result ?? {}), false)
       assert.equal(existsSync(marker), false)
-      const records = readFileSync(defaultHostAuditPath(config), 'utf8')
+      const records = readFileSync(hostAuditFile, 'utf8')
         .trim()
         .split('\n')
         .map(line => JSON.parse(line) as Record<string, unknown>)

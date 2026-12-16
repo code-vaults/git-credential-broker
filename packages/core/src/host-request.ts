@@ -214,6 +214,8 @@ export interface HostResult {
   readonly error?: string
   /** Host-side refusal reason for the action audit; never written to the result file. */
   readonly auditReason?: string
+  /** Set when an action ran but its host audit record could not be written. */
+  readonly auditError?: string
 }
 
 /** The running host broker, as it advertises itself. */

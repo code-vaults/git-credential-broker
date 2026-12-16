@@ -17,7 +17,7 @@ import type {
 import { GH_ACTION_NAMES, HOST } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
-import { auditPathsOverlap, defaultHostAuditPath } from './audit.ts'
+import { auditPathsOverlap } from './audit.ts'
 import { parseAllowEntry } from './policy.ts'
 
 /** The file every command looks for when no configuration path is given. */
@@ -428,19 +428,19 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
   if (hostAuditRaw !== undefined && hostAuditRaw !== null && typeof hostAuditRaw !== 'string') {
     errors.push('hostAuditPath must be a string when present')
   }
-  const effectiveHostAuditPath =
-    typeof hostAuditRaw === 'string' && hostAuditRaw !== ''
-      ? hostAuditRaw
-      : source !== '<config>' && !source.startsWith('<')
-        ? defaultHostAuditPath(source)
-        : undefined
   if (
     typeof auditRaw === 'string' &&
     auditRaw !== '' &&
-    effectiveHostAuditPath !== undefined &&
-    auditPathsOverlap(path.resolve(auditRaw), path.resolve(effectiveHostAuditPath))
+    typeof hostAuditRaw === 'string' &&
+    hostAuditRaw !== ''
   ) {
-    errors.push('auditPath must not overlap the host audit path or its rotation segments')
+    try {
+      if (auditPathsOverlap(auditRaw, hostAuditRaw)) {
+        errors.push('hostAuditPath must not overlap auditPath or its rotation segments')
+      }
+    } catch (error) {
+      errors.push(`audit paths could not be compared: ${(error as Error).message}`)
+    }
   }
 
   const auditMaxRaw = raw['auditMaxBytes']

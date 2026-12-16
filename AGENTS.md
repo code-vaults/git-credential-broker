@@ -122,14 +122,16 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
   reads also reject non-UTF-8 output instead of forwarding replacement characters.
   Action audit records are written by the socket daemon to `auditPath` when it is configured; the
-  host broker writes a separate host-resolved file, `hostAuditPath` or (when `auditPath` is set)
-  `<config directory>/log/host-audit.jsonl`, with the same common action fields and the same
-  `auditMaxBytes`/`auditKeep` retention settings. The two files have one writer each, must not
-  overlap each other or a rotation segment, and use no cross-process lock. Host audit settings are
-  fixed when the host first opens its audit file and require a restart, as do the daemon's; an unavailable host audit destination
-  refuses the action before dispatch. Only dispatched host actions are audited (pre-dispatch
-  refusals must not let a denied channel consume host retention), and free-form audit fields must
-  stay length-bounded.
+  host broker writes a separate host-resolved file only when `hostAuditPath` is configured, with
+  the same common action fields and the same `auditMaxBytes`/`auditKeep` retention settings. The two
+  files have one writer each, must not overlap each other or a rotation segment (compare physical
+  paths), and use no cross-process lock; a host audit path is owned by one host broker at a time and
+  must live outside sidecar writable mounts. Host audit settings are fixed when the host first
+  opens its audit file and require a restart, as do the daemon's; an unavailable host audit
+  destination refuses the action before dispatch. Only dispatched host actions are audited
+  (pre-dispatch refusals must not let a denied channel consume host retention), and free-form audit
+  fields must stay length-bounded. If a post-action write fails, preserve the execution result and
+  add `auditError` with a warning to verify the outcome before retrying.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.

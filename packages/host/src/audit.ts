@@ -21,18 +21,15 @@ import {
   rmSync,
   statSync,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname } from 'node:path'
 
-import type { AuditSink } from 'gcb-core'
+import { canonicalPath, type AuditSink } from 'gcb-core'
 
-/** The host-resolved default host audit file, outside the container's audit path. */
-export function defaultHostAuditPath(configPath: string): string {
-  return join(dirname(resolve(configPath)), 'log', 'host-audit.jsonl')
-}
-
-/** Whether two audit file names, or one's rotation segment, would share storage. */
+/** Whether two audit destinations, or their rotation segments, share physical storage. */
 export function auditPathsOverlap(left: string, right: string): boolean {
-  if (left === right) {
+  const canonicalLeft = canonicalPath(left)
+  const canonicalRight = canonicalPath(right)
+  if (canonicalLeft === canonicalRight) {
     return true
   }
   const rotationOf = (base: string, candidate: string): boolean => {
@@ -42,7 +39,7 @@ export function auditPathsOverlap(left: string, right: string): boolean {
     const suffix = candidate.slice(base.length + 1)
     return suffix !== '' && /^\d+$/u.test(suffix)
   }
-  return rotationOf(left, right) || rotationOf(right, left)
+  return rotationOf(canonicalLeft, canonicalRight) || rotationOf(canonicalRight, canonicalLeft)
 }
 
 /** The default audit segment size: 10 MiB. */
@@ -157,6 +154,7 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
           ensureAuditFile(path)
           secured = true
         } catch (error) {
+          secured = false
           fail('audit recreate failed', error)
           return
         }

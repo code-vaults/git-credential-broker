@@ -60,8 +60,8 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   head lookup and the diff.
 
 All four additions are ordinary actions for allowlist, rate limit, caps, timeouts and identity.
-Socket-routed actions keep the daemon's existing audit; host-channel actions write a separate
-host-resolved audit file with the same common action fields and retention settings (gcb#178). The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
+Socket-routed actions keep the daemon's existing audit; host-channel actions write an explicitly configured
+host-resolved audit file (`hostAuditPath`) with the same common action fields and retention settings (gcb#178). The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
 <login>`; for `auth status`, bare `--as-user` goes through the app-broker person route and
 `--as-user <login>` goes through the host broker with that named account, while the host channel
 refuses a `personOnly` action without an account. `auth status` cannot go through the app identity
@@ -95,7 +95,7 @@ because there is no installation repository to mint a token for.
 - A repository-less action is flagged `noRepo`: the app broker skips the repository allowlist and
   path requirement, the host broker skips repository allowlist/fork checks, and the client omits
   `--repo` and the channel `path`. The socket daemon's existing action audit is unchanged; the host
-  broker writes a separate host-resolved audit file and never writes the daemon's file (gcb#178).
+  broker writes a separate host-resolved `hostAuditPath` file and never writes the daemon's file (gcb#178).
 
 ## Verification
 

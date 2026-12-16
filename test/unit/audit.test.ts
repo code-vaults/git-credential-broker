@@ -1,16 +1,19 @@
 /** Audit rotation, retention and redaction. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import {
-  auditPathsOverlap,
-  createAudit,
-  defaultHostAuditPath,
-  redact,
-} from '../../packages/host/src/audit.ts'
+import { auditPathsOverlap, createAudit, redact } from '../../packages/host/src/audit.ts'
 import { validateConfig } from '../../packages/host/src/config.ts'
 
 function records(path: string): string[] {
@@ -21,12 +24,7 @@ function records(path: string): string[] {
 }
 
 describe('the audit log', () => {
-  it('resolves the host audit from the host config location', () => {
-    const config = join('/srv', 'git-cred-broker', 'broker.config.yml')
-    assert.equal(
-      defaultHostAuditPath(config),
-      join('/srv', 'git-cred-broker', 'log', 'host-audit.jsonl'),
-    )
+  it('detects shared audit storage through real paths and rotation names', () => {
     assert.equal(
       auditPathsOverlap(join('/srv', 'log', 'audit.jsonl'), join('/srv', 'log', 'audit.jsonl.1')),
       true,
@@ -38,6 +36,21 @@ describe('the audit log', () => {
       ),
       false,
     )
+    if (process.platform === 'win32') {
+      return
+    }
+    const root = mkdtempSync(join(tmpdir(), 'gcb-audit-overlap-'))
+    try {
+      const real = join(root, 'real')
+      mkdirSync(real)
+      symlinkSync(real, join(root, 'alias'), 'dir')
+      assert.equal(
+        auditPathsOverlap(join(real, 'audit.jsonl'), join(root, 'alias', 'audit.jsonl')),
+        true,
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('redacts secret-looking fields but keeps the fingerprint', () => {
@@ -132,7 +145,7 @@ describe('the audit log', () => {
           auditPath: '/tmp/audit.jsonl',
           hostAuditPath: '/tmp/audit.jsonl.1',
         }),
-      /auditPath must not overlap the host audit path/u,
+      /hostAuditPath must not overlap auditPath/u,
     )
     assert.throws(
       () =>
@@ -141,18 +154,7 @@ describe('the audit log', () => {
           auditPath: '/tmp/audit.jsonl',
           hostAuditPath: '/tmp/audit.jsonl',
         }),
-      /auditPath must not overlap the host audit path/u,
-    )
-    assert.throws(
-      () =>
-        validateConfig(
-          {
-            ...base,
-            auditPath: join('/srv', 'git-cred-broker', 'log', 'host-audit.jsonl'),
-          },
-          join('/srv', 'git-cred-broker', 'broker.config.yml'),
-        ),
-      /auditPath must not overlap the host audit path/u,
+      /hostAuditPath must not overlap auditPath/u,
     )
     assert.throws(() => validateConfig({ ...base, auditMaxBytes: 0 }), /auditMaxBytes/u)
     assert.throws(() => validateConfig({ ...base, auditKeep: 1.5 }), /auditKeep/u)

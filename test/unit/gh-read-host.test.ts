@@ -17,8 +17,8 @@ import {
   type HostActionRequest,
   type HostResult,
 } from '../../packages/core/src/host-request.ts'
+import { canonicalPath } from '../../packages/core/src/paths.ts'
 import { shapePrInspectOutput } from '../../packages/core/src/pr-inspect.ts'
-import { defaultHostAuditPath } from '../../packages/host/src/audit.ts'
 import { runHostBroker } from '../../packages/host/src/commands/host.ts'
 
 const HEAD_A = 'a'.repeat(40)
@@ -203,11 +203,12 @@ function makeFixture(allowed: readonly string[] = ['acme/widget']): Fixture {
   writeFileSync(script, FAKE_GH, 'utf8')
   const auditFile = join(root, 'audit.jsonl')
   const config = join(root, 'broker.config.yml')
-  const hostAuditFile = defaultHostAuditPath(config)
+  const hostAuditFile = join(root, 'host-audit.jsonl')
   writeFileSync(
     config,
     `socketPath: ${join(root, 'broker.sock')}
 auditPath: ${auditFile}
+hostAuditPath: ${hostAuditFile}
 hosts:
   github.com:
     provider: static
@@ -428,14 +429,42 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('does not create a host audit writer from auditPath alone', async () => {
+    const fixture = makeFixture()
+    try {
+      writeFileSync(
+        fixture.config,
+        readFileSync(fixture.config, 'utf8').replace(
+          `hostAuditPath: ${fixture.hostAuditFile}\n`,
+          '',
+        ),
+        'utf8',
+      )
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      assert.equal(fixture.result(id)?.stdout, 'file text\n')
+      assert.deepEqual(fixture.audit(), [])
+      assert.deepEqual(fixture.hostAudit(), [])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('refuses an action when its configured host audit destination is unavailable', async () => {
     const fixture = makeFixture()
     try {
       writeFileSync(join(fixture.root, 'blocked'), 'not a directory', 'utf8')
       writeFileSync(
         fixture.config,
-        readFileSync(fixture.config, 'utf8') +
-          `hostAuditPath: ${join(fixture.root, 'blocked', 'host-audit.jsonl')}\n`,
+        readFileSync(fixture.config, 'utf8').replace(
+          `hostAuditPath: ${fixture.hostAuditFile}`,
+          `hostAuditPath: ${join(fixture.root, 'blocked', 'host-audit.jsonl')}`,
+        ),
         'utf8',
       )
       fixture.write('file', { stdout: 'file text\n' })
@@ -447,6 +476,24 @@ describe('host broker read-only gh actions', () => {
       assert.equal(await fixture.run(), 0)
       const result = fixture.result(id)
       assert.match(result?.error ?? '', /host audit unavailable/u)
+      assert.deepEqual(fixture.calls(), [])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses a host audit path already owned by another host broker', async () => {
+    const fixture = makeFixture()
+    try {
+      writeFileSync(`${canonicalPath(fixture.hostAuditFile)}.owner`, `${process.ppid}\n`, 'utf8')
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      assert.match(fixture.result(id)?.error ?? '', /already owned by host broker/u)
       assert.deepEqual(fixture.calls(), [])
     } finally {
       fixture.cleanup()
