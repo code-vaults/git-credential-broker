@@ -15,8 +15,8 @@ RUN npm install -g corepack && corepack enable
 COPY package.json yarn.lock .yarnrc.yml tsconfig.json tsconfig.build.base.json tsconfig.build.json ./
 COPY packages ./packages
 COPY scripts ./scripts
-RUN corepack yarn install --immutable \
-  && corepack yarn build \
+RUN yarn install --immutable \
+  && yarn build \
   && mkdir -p /packs \
   && npm pack ./packages/core ./packages/client ./packages/host --pack-destination /packs
 

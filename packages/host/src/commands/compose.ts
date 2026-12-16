@@ -93,7 +93,7 @@ export function renderCompose(input: ComposeInput): string {
   const origin = fromCode
     ? `# It runs the code mounted read-only from ${input.code}, which is whatever \`stage\` put there —
 # see the STAGED.json beside it for the commit. stage does not install dependencies or build:
-# run \`corepack yarn install\` in that directory first, then the source entry point runs here.`
+# run \`yarn install\` in that directory first, then the source entry point runs here.`
     : `# The image contains gcb-host and the command below runs its installed \`gcb\` binary.
 # To pin a reviewed commit instead, render this file with --code <directory>.`
 

@@ -520,7 +520,7 @@ concepts.
 - The roadmap is the source of truth for order. Do not implement a later phase to unblock an earlier
   one without updating this file.
 - Every completed item gets a test or a recorded manual verification. A phase is done only when
-  `corepack yarn check` passes and the docs match.
+  `yarn check` passes and the docs match.
 - Every phase updates `AGENTS.md`, `README.md` (if user-facing), and the `.agents/skills/` entries it
   changes.
 - Decisions that reverse a locked decision above require a new design note under `.agents/notes/`

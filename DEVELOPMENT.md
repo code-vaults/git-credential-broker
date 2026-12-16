@@ -11,8 +11,8 @@ How to build, test and run this from a local checkout, rather than from the publ
 
 - **Node 24 or newer** — the CLI runs TypeScript directly, which is what makes a checkout usable
   without a build step. Verified on Node 24.
-- **Yarn 4**, through corepack. `corepack enable` once, or prefix every command with `corepack`.
-  `packageManager` in `package.json` pins the version.
+- **Yarn 4**, through corepack. Run `corepack enable` once so `yarn` resolves to the version
+  pinned by `packageManager` in `package.json`.
 - `git` for the `stage` command. `stage` is export-only; a commit deployment installs its own
   production dependencies.
 
@@ -21,7 +21,7 @@ How to build, test and run this from a local checkout, rather than from the publ
 ```sh
 git clone https://github.com/code-vaults/git-credential-broker
 cd git-credential-broker
-corepack yarn install
+yarn install
 ```
 
 The install links the three workspaces and pulls TypeScript, the Node types and `yaml` for `gcb-host`.
@@ -68,9 +68,9 @@ Two consequences:
 ## Build
 
 ```sh
-corepack yarn build        # tsc per package + scripts/postbuild.mjs
-corepack yarn typecheck    # tsc, no emit
-corepack yarn docs:actions # regenerate the README action permission table (or --check)
+yarn build        # tsc per package + scripts/postbuild.mjs
+yarn typecheck    # tsc, no emit
+yarn docs:actions # regenerate the README action permission table (or --check)
 ```
 
 Output goes to `packages/*/lib/`. `scripts/postbuild.mjs` exists for one reason: the two
@@ -81,9 +81,9 @@ exec-bit detection), so the build applies it every time.
 Lint and format use the @1stg configs:
 
 ```sh
-corepack yarn lint    # eslint + oxlint + tsc
-corepack yarn fix     # apply the linters' fixes
-corepack yarn format  # oxfmt + prettier (code/config only)
+yarn lint    # eslint + oxlint + tsc
+yarn fix     # apply the linters' fixes
+yarn format  # oxfmt + prettier (code/config only)
 ```
 
 Markdown prose is not formatted: oxfmt and Prettier both flatten the nested task lists used by
@@ -152,10 +152,10 @@ empty value goes direct, and a URL overrides them; changing it needs `--force-re
 ## Tests
 
 ```sh
-corepack yarn test         # builds, then unit + e2e
-corepack yarn test:unit    # the .ts sources directly, no build
-corepack yarn test:e2e     # needs the built client bin as a real credential helper
-corepack yarn check        # typecheck + build + everything; run this before claiming anything works
+yarn test         # builds, then unit + e2e
+yarn test:unit    # the .ts sources directly, no build
+yarn test:e2e     # needs the built client bin as a real credential helper
+yarn check        # typecheck + build + everything; run this before claiming anything works
 ```
 
 The end-to-end test needs no network: it serves `git-http-backend` locally and pushes to it through
@@ -182,7 +182,7 @@ If you add tests, three traps are already paid for in this suite:
 ## Packaging
 
 ```sh
-corepack yarn pack:check   # shows exactly what each of the three packages would ship
+yarn pack:check   # shows exactly what each of the three packages would ship
 npm pack ./packages/core      # the tarball itself
 npm pack ./packages/client
 npm pack ./packages/host
@@ -197,7 +197,7 @@ the checkout of that version beside them.
 
 Published changes are versioned with Changesets:
 
-1. Add a changeset with `corepack yarn changeset` in the pull request that changes a published package.
+1. Add a changeset with `yarn changeset` in the pull request that changes a published package.
    There is no CI gate for this; with no changesets, `changeset publish` only publishes versions npm
    does not have yet.
 2. The release workflow uses `changesets/action` to open or update `chore: release packages`. Merging
@@ -236,8 +236,8 @@ docker-compose.example.yml  tracked sidecar example
 ## Git hooks
 
 `yarn install` runs `prepare` through the prepare-lifecycle plugin and installs the hooks from
-`.simple-git-hooks.js`: pre-commit runs `corepack yarn nano-staged`, commit-msg runs
-`corepack yarn commitlint -e`. Type checking is `yarn lint:tsc` (part of `yarn lint` / `yarn check`);
+`.simple-git-hooks.js`: pre-commit runs `yarn nano-staged`, commit-msg runs
+`yarn commitlint -e`. Type checking is `yarn lint:tsc` (part of `yarn lint` / `yarn check`);
 there is no pre-push hook.
 
 Skip the hooks for one command with `SKIP_SIMPLE_GIT_HOOKS=1`.

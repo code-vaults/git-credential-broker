@@ -86,12 +86,12 @@ npm install -g gcb-host
 install both globally on the same machine: they race for the same `gcb` bin. Run `setup` from the
 installed client; one-off execution is not a supported installation shape.
 
-Or run from a checkout. Node 24 strips TypeScript types, but the workspaces still need their
-dependencies:
+Or run from a checkout with Yarn 4 (run `corepack enable` once if your `yarn` is older). Node 24
+strips TypeScript types, but the workspaces still need their dependencies:
 
 ```sh
 git clone https://github.com/code-vaults/git-credential-broker /opt/gcb
-cd /opt/gcb && corepack yarn install
+cd /opt/gcb && yarn install
 node --conditions=development packages/client/bin/gcb.js --help
 node --conditions=development packages/host/bin/gcb.js --help
 ```
@@ -399,7 +399,7 @@ counts as shared, because any container that can rewrite the broker's code is as
 stage there as the agent is.
 
 The sidecar runs the installed `gcb` from the released host image. To pin a reviewed commit instead, run `gcb stage --to "$DEPLOY/app"`, install its dependencies in that directory with
-`corepack yarn install`, and pass `--code "$DEPLOY/app"` to `compose`. Run `stage` from the repository
+`yarn install`, and pass `--code "$DEPLOY/app"` to `compose`. Run `stage` from the repository
 root you intend to export, or pass `--repo <path>`: it defaults to the current directory and exports
 that repository's `HEAD`, never the working tree. `stage` is export-only: it does not install
 dependencies or build, and it never runs the commit's code. It leaves `STAGED.json` beside the code
