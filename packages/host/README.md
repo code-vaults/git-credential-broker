@@ -30,8 +30,8 @@ validated against the same action catalog and allowlist, never raw argv.
 
 The same route serves the read-only forge panel actions (`pr inspect`, `repo file`, `repo compare`
 and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`).
-Auditing host-channel actions is intentionally out of scope for this change and is a separate
-follow-up (gcb#178); the socket daemon remains the audit writer when `auditPath` is configured.
+When `auditPath` is configured, the socket daemon writes it and the host broker writes a separate
+`host-<basename>` file beside it with the same action fields and retention settings.
 
 See the [repository README](https://github.com/code-vaults/git-credential-broker#readme) for the
 configuration reference, allowlist rules and deployment shapes.

@@ -37,9 +37,9 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
   cross-repository closing issues to the PR repository or an allowlisted repository. They sit
   in the one action
   catalog alongside the existing `pr list` and `pr diff` reads and use the same
-  allowlist, caps, timeouts and identity routes; the socket daemon's existing action audit is
-  unchanged. Auditing host-channel actions is intentionally out of scope for this change and is a
-  separate follow-up (gcb#178). No caller-supplied query, endpoint or gh
+  allowlist, caps, timeouts and identity routes; the socket daemon keeps its own action audit,
+  while the host broker writes a separate `host-<basename>` audit file with the same action fields
+  and retention settings (gcb#178). No caller-supplied query, endpoint or gh
   argument is accepted, no DSH types live in gcb, and `auth` remains hard-denied except for that
   read-only status. `auth status` requires gh 2.103.0 or newer (the `--no-refresh` release) and its
   `--hostname` is bound to the broker host policy case-insensitively and lowercased before gh sees
@@ -417,9 +417,9 @@ Account selection:
     allowlist;
   - an App action on an uninstalled repository returns a clear error that names `--as-user`;
   - never silently fall back from App to person.
-- [ ] Audit the host-user action with `as_user`, repo, operation, and outcome; never the token.
-      Host-channel action auditing is intentionally out of scope for #177 and is a separate follow-up
-      (gcb#178).
+- [x] Audit the host-user action with `as_user`, repo, operation, and outcome; never the token.
+      Catalogued host actions write a separate `host-<basename>` audit file beside the daemon's
+      file (gcb#178); the two files have independent rotation and never share a writer.
 - [ ] Concurrency: the host broker serves one request per account at a time only if the underlying `gh`
       state requires it; per-account config directories make parallel accounts safe.
 - [ ] `pr create` head handling:

@@ -202,9 +202,8 @@ The exact command, flags and required values come from
 ### Read-only forge panel reads
 
 The forge panel's reads are ordinary catalogued `gcb gh` actions, not a separate protocol. They use
-the same allowlist, timeout and output caps as every other action; socket-routed actions keep the
-daemon's existing audit, while auditing host-channel actions is intentionally out of scope and is a
-separate follow-up (gcb#178). `--as-user=<login>` runs them through the host broker with the
+the same allowlist, timeout and output caps as every other action; socket-routed actions write the
+daemon's audit file, while host-channel actions write a separate host audit file. `--as-user=<login>` runs them through the host broker with the
 selected host `gh` account, bare `--as-user` uses the broker's authorized person token, and the
 repository actions still work with the default app identity. The container holds no `gh` and no
 token either way.
@@ -306,9 +305,19 @@ the broker's output cap or would exceed the result envelope's escaped budget, th
 exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`.
 
 Audit records require a configured `auditPath`; the default `null` discards them. The socket daemon
-writes these records when it handles an action; that existing audit behavior is unchanged. Auditing
-host-channel actions is intentionally out of scope for this change and is a separate follow-up
-(gcb#178); the host broker therefore does not write to or rotate the daemon's audit file.
+writes `auditPath`; the host broker writes its own single-writer file beside it, named
+`host-<auditPath basename>` (for example `/var/log/git-cred-broker/audit.jsonl` becomes
+`/var/log/git-cred-broker/host-audit.jsonl`). Each file rotates independently with the same
+`auditMaxBytes` and `auditKeep` settings; the host broker never writes the daemon's file. Host
+action records carry the same action fields as socket-routed records (`event`, `decision`, `host`,
+`repo`, `session`, `helper_pid`, `action`, `command`, `permissions`, `identity`, `duration_ms`,
+`exit_code`, `bytes`) plus `as_user`, and never include stdout, stderr or a token. The host audit
+path and retention follow a host config reload; the socket daemon still requires a restart for
+its audit settings. The two files are independent single-writer streams with no cross-process
+lock: run one host broker per host audit path, and inspect both `audit.jsonl` and
+`host-audit.jsonl` (plus their `.1`, `.2`, … rotations) when reviewing history. Upgrading either
+process is additive; an older daemon does not know the host file, and the new host broker does not
+touch the daemon's file.
 
 ## Set up the GitHub App first
 
@@ -819,16 +828,16 @@ mount.
 
 Top level:
 
-| Key                     | Default      | Meaning                                                                           |
-| ----------------------- | ------------ | --------------------------------------------------------------------------------- |
-| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                |
-| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid. |
-| `auditPath`             | `null`       | Append-only JSONL. Keep it outside the container's mounts.                        |
-| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.               |
-| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                          |
-| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.      |
-| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.     |
-| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                          |
+| Key                     | Default      | Meaning                                                                               |
+| ----------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                    |
+| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid.     |
+| `auditPath`             | `null`       | Append-only JSONL for the daemon; the host broker writes `host-<basename>` beside it. |
+| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.                   |
+| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                              |
+| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.          |
+| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.         |
+| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                              |
 
 Per host, keyed exactly as git reports it (`github.com`, or `host:port` for other ports):
 

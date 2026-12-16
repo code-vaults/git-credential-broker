@@ -58,6 +58,7 @@ import {
   type HostRequest,
   type HostResult,
   type HostPushRequest,
+  type AuditSink,
   actionHostProblem,
   buildGhArgv,
   getGhAction,
@@ -73,6 +74,7 @@ import {
 } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
+import { createAudit, hostAuditPath } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
@@ -416,6 +418,66 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     })
     configWatcher.start()
   }
+  let hostAudit: AuditSink | undefined
+  let hostAuditKey: string | undefined
+  /** Record one host-channel action decision in its own audit file. */
+  const auditHostAction = (request: HostRequest, result: HostResult, durationMs: number): void => {
+    if (request.kind !== 'action') {
+      return
+    }
+    try {
+      const loaded = configFor()
+      if (loaded.auditPath === null || loaded.auditPath === '') {
+        return
+      }
+      const path = hostAuditPath(loaded.auditPath)
+      const key = `${path}\0${loaded.auditMaxBytes ?? ''}\0${loaded.auditKeep ?? ''}`
+      if (hostAuditKey !== key) {
+        hostAudit = createAudit({
+          path,
+          maxBytes: loaded.auditMaxBytes,
+          keep: loaded.auditKeep,
+          label: 'gcb host',
+        })
+        hostAuditKey = key
+      }
+      const sink = hostAudit
+      if (sink === undefined) {
+        return
+      }
+      let spec: ReturnType<typeof getGhAction> | undefined
+      if (typeof request.action === 'string') {
+        try {
+          spec = getGhAction(request.action)
+        } catch {
+          // Keep the raw action name so an invalid request is still auditable.
+        }
+      }
+      const pid = request.pid
+      const session = request.session
+      sink.record({
+        event: 'action',
+        decision: result.error === undefined ? 'allow' : 'deny',
+        host: request.host ?? 'github.com',
+        repo: request.repo ?? null,
+        session: typeof session === 'string' ? session.slice(0, 128) : null,
+        helper_pid: typeof pid === 'number' && Number.isInteger(pid) ? pid : null,
+        action: typeof request.action === 'string' ? request.action : null,
+        command: spec?.command.join(' ') ?? null,
+        permissions: spec?.permissions ?? null,
+        identity: 'user',
+        as_user: request.account ?? null,
+        duration_ms: Math.max(0, durationMs),
+        exit_code: result.code ?? null,
+        bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
+        ...(result.error === undefined
+          ? {}
+          : { code: 'provider-error', reason: result.error.slice(0, 300) }),
+      })
+    } catch (error) {
+      warn(`could not audit the host action: ${(error as Error).message}`)
+    }
+  }
   /** Resolve one host block from the loaded configuration. */
   const blockFor = (host: string) => hostConfig(configFor(), host)
   /** Whether the configuration denies this catalogued action for a host. */
@@ -565,7 +627,17 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       // must not stop the host broker serving every other root, under Restart=always least of all.
       try {
         advertise(dir)
-        await sweep(dir, repo, command, extra, allowed, blockFor, actionDenied, actionRateLimited)
+        await sweep(
+          dir,
+          repo,
+          command,
+          extra,
+          allowed,
+          blockFor,
+          actionDenied,
+          actionRateLimited,
+          auditHostAction,
+        )
       } catch (error) {
         warn(`could not serve ${repo}: ${(error as Error).message}`)
       }
@@ -608,6 +680,7 @@ async function sweep(
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
+  auditAction: (request: HostRequest, result: HostResult, durationMs: number) => void,
 ): Promise<number> {
   let answered = 0
   const reclaimed = reclaimAbandoned(dir)
@@ -633,9 +706,12 @@ async function sweep(
       warn(`skipped ${id}: unreadable, or another host broker has it`)
       continue
     }
+    const startedAt = Date.now()
     if (requestAge > ANSWER_TIMEOUT_MS) {
-      writeResult(dir, id, { error: `request ${id} expired before the host claimed it` })
+      const error = `request ${id} expired before the host claimed it`
+      writeResult(dir, id, { error })
       removeRequest(dir, id)
+      auditAction(request, { error }, Date.now() - startedAt)
       warn(`refused ${id}: it expired before the host claimed it`)
       continue
     }
@@ -653,17 +729,21 @@ async function sweep(
       problems.push('the global channel needs an explicit repo')
     }
     if (problems.length > 0) {
-      writeResult(dir, id, { error: problems.join('; ') })
+      const error = problems.join('; ')
+      writeResult(dir, id, { error })
       removeRequest(dir, id)
-      warn(`refused ${id}: ${problems.join('; ')}`)
+      auditAction(request, { error }, Date.now() - startedAt)
+      warn(`refused ${id}: ${error}`)
       answered += 1
       continue
     }
 
     const proxy = parseProxy(request.proxy)
     if (proxy === false) {
-      writeResult(dir, id, { error: 'invalid proxy in the request' })
+      const error = 'invalid proxy in the request'
+      writeResult(dir, id, { error })
       removeRequest(dir, id)
+      auditAction(request, { error }, Date.now() - startedAt)
       warn(`refused ${id}: invalid proxy`)
       answered += 1
       continue
@@ -678,6 +758,7 @@ async function sweep(
       actionDenied,
       actionRateLimited,
     )
+    auditAction(request, result, Date.now() - startedAt)
     writeResult(dir, id, result)
     removeRequest(dir, id)
     if (result.error === undefined) {

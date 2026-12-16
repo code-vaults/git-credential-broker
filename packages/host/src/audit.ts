@@ -21,9 +21,15 @@ import {
   rmSync,
   statSync,
 } from 'node:fs'
-import { dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import type { AuditSink } from 'gcb-core'
+
+/** The host broker's single-writer audit file beside the daemon's audit file. */
+export function hostAuditPath(auditPath: string): string {
+  const file = basename(auditPath)
+  return join(dirname(auditPath), `host-${file === '' ? 'audit.jsonl' : file}`)
+}
 
 /** The default audit segment size: 10 MiB. */
 export const AUDIT_MAX_BYTES = 10 * 1024 * 1024
@@ -49,6 +55,8 @@ export interface AuditOptions {
   maxBytes?: number
   /** How many rotated files to retain, excluding the active file. */
   keep?: number
+  /** Prefix for audit failure messages. */
+  label?: string
   /** Clock, injectable for tests. */
   now?: () => number
   /** Where write failures are reported. */
@@ -103,6 +111,7 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
     path = null,
     maxBytes = AUDIT_MAX_BYTES,
     keep = AUDIT_KEEP,
+    label = 'gcb daemon',
     now = () => Date.now(),
     stderr = process.stderr,
   } = options
@@ -124,7 +133,7 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
           ensureAuditFile(path)
           secured = true
         } catch (error) {
-          stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
+          stderr.write(`${label}: audit recreate failed: ${(error as Error).message}\n`)
           return
         }
       }
@@ -135,7 +144,7 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
           try {
             rotateAuditFile(path, keep)
           } catch (error) {
-            stderr.write(`gcb daemon: audit rotation failed: ${(error as Error).message}\n`)
+            stderr.write(`${label}: audit rotation failed: ${(error as Error).message}\n`)
           }
           try {
             ensureAuditFile(path)
@@ -148,7 +157,7 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
         }
         appendFileSync(path, line, { mode: 0o600 })
       } catch (error) {
-        stderr.write(`gcb daemon: audit write failed: ${(error as Error).message}\n`)
+        stderr.write(`${label}: audit write failed: ${(error as Error).message}\n`)
       }
     },
     close(): Promise<void> {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { createAudit, redact } from '../../packages/host/src/audit.ts'
+import { createAudit, hostAuditPath, redact } from '../../packages/host/src/audit.ts'
 import { validateConfig } from '../../packages/host/src/config.ts'
 
 function records(path: string): string[] {
@@ -16,6 +16,12 @@ function records(path: string): string[] {
 }
 
 describe('the audit log', () => {
+  it('places the host audit beside the daemon file without sharing it', () => {
+    const daemon = join('/var', 'log', 'gcb', 'audit.jsonl')
+    assert.equal(hostAuditPath(daemon), join('/var', 'log', 'gcb', 'host-audit.jsonl'))
+    assert.equal(hostAuditPath(join('dir', 'audit')), join('dir', 'host-audit'))
+  })
+
   it('redacts secret-looking fields but keeps the fingerprint', () => {
     assert.deepEqual(
       redact({ token: 'secret', token_fingerprint: 'abc', password: 'x', repo: 'acme/widget' }),
