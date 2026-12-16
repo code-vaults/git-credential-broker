@@ -55,6 +55,9 @@ const DEFAULT_API = 'https://api.github.com'
 /** GitHub refuses a JWT whose `exp` is more than this many seconds after `iat`. */
 const MAX_JWT_LIFETIME_SECONDS = 600
 
+/** Cap on the awaited action-token revoke, inside the client's 30-second response grace. */
+const REVOKE_TIMEOUT_MS = 5_000
+
 /** Access levels, ordered, so a requested level can be compared against the granted one. */
 const ACCESS_LEVELS: Record<string, number> = { read: 1, write: 2, admin: 3 }
 
@@ -79,6 +82,8 @@ export interface GithubAppProviderOptions {
   readonly ghPath?: string
   /** Host-side diagnostics. */
   readonly log?: (message: string) => void
+  /** Cap on the awaited action-token revoke, so a slow revoke stays inside the response grace. */
+  readonly revokeTimeoutMs?: number
 }
 
 /** Options for {@link signAppJwt}. */
@@ -176,6 +181,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
     now = () => Date.now(),
     ghPath,
     log = () => {},
+    revokeTimeoutMs = REVOKE_TIMEOUT_MS,
   } = options
 
   const privateKeyPem = cfg.privateKeyPem
@@ -768,6 +774,9 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
     async runAction(request) {
       const spec = getGhAction(request.action)
       const identity = request.identity ?? 'app'
+      if (spec.personOnly === true && identity !== 'user') {
+        throw new ProviderConfigError(`${request.action} requires --as-user`)
+      }
       if (identity === 'app') {
         const installationId = await repositoryInstallation(request.owner, request.repo)
         if (installationId === undefined) {
@@ -850,16 +859,20 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       }
       let result: ActionRunResult
       let warning: string | undefined
+      const allowRelatedRepository = (repository: string): boolean =>
+        repository.toLowerCase() === request.full.toLowerCase() ||
+        repoAllowed(cfg.allow, repository)
       try {
         result = await runGhAction({
           action: request.action,
           values: request.values,
-          repo: request.full,
+          ...(spec.noRepo === true ? {} : { repo: request.full }),
           token,
           host: request.host,
           ghPath,
           env: process.env,
           proxy: request.proxy,
+          allowRelatedRepository,
         })
       } catch (error) {
         result = { ...NO_RUN, error: error instanceof Error ? error.message : String(error) }
@@ -874,6 +887,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
                 'x-github-api-version': apiVersion,
                 'user-agent': 'gcb',
               },
+              signal: AbortSignal.timeout(revokeTimeoutMs),
             })
             if (!response.ok) {
               let detail = ''

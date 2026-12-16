@@ -10,7 +10,8 @@
  * its command and a test.
  */
 
-import { MAX_BODY_CHARS, MAX_TITLE_CHARS } from './host-request.ts'
+import { HOST, MAX_BODY_CHARS, MAX_TITLE_CHARS } from './host-request.ts'
+import { PR_INSPECT_BRIEF_QUERY, PR_INSPECT_QUERY } from './pr-inspect.ts'
 
 /** The installation permissions these actions may need. */
 export type GhPermission =
@@ -44,6 +45,10 @@ export interface FlagSpec {
   readonly required?: boolean
   /** The value must not be empty or whitespace-only. */
   readonly nonEmpty?: boolean
+  /** A fixed shape the value must have before it reaches gh. */
+  readonly format?: 'commit' | 'host' | 'path'
+  /** The flag only shapes the fixed request (an endpoint placeholder, a query selector, ...). */
+  readonly inputOnly?: true
 }
 
 /** A fixed `gh api` request, with only typed values substituted. */
@@ -52,7 +57,28 @@ export interface ApiSpec {
   readonly endpoint: string
   /** When true, the action sends `{ body }` as JSON through gh api --input. */
   readonly jsonBody?: true
+  /** Fixed request headers for this endpoint. */
+  readonly headers?: Readonly<Record<string, string>>
+  /** Placeholders whose value is encoded segment by segment, keeping `/` separators. */
+  readonly pathSegments?: readonly string[]
 }
+
+/** A fixed `gh api graphql` request, with only typed values substituted as variables. */
+export interface GraphqlSpec {
+  /** The query document. */
+  readonly query: string
+  /** A lighter query selected when `briefFlag` is true. */
+  readonly briefQuery?: string
+  /** The boolean flag that selects `briefQuery`. */
+  readonly briefFlag?: string
+  /** GraphQL variables, each read from a positional/flag or the repository substitution. */
+  readonly variables: Readonly<
+    Record<string, { readonly value: string; readonly type: 'String' | 'Int' }>
+  >
+}
+
+/** How a successful action's stdout is turned into its documented output. */
+export type GhOutputTransform = 'pr-inspect'
 
 /** One allowed `gh` action. */
 export interface GhAction {
@@ -85,8 +111,26 @@ export interface GhAction {
   readonly target?: 'issue' | 'pr'
   /** Whether the app broker may run this with `identity: 'user'`. */
   readonly appUser?: boolean
+  /** This action targets the host, not a repository: no `--repo` and no repository allowlist. */
+  readonly noRepo?: true
+  /** The action requires `--as-user`; the app identity cannot run it. */
+  readonly personOnly?: true
+  /** The flag naming the GitHub host when the common `--host` is absent. */
+  readonly hostFlag?: string
+  /** Fixed arguments inserted after the command, before caller values (never caller-controlled). */
+  readonly fixedArgs?: readonly string[]
+  /** The oldest gh release that can run this action, when it needs a fixed newer flag. */
+  readonly minimumGhVersion?: string
   /** When set, the executor runs `gh api` for this fixed request instead of the command above. */
   readonly api?: ApiSpec
+  /** When set, the executor runs `gh api graphql` for this fixed query instead of the command. */
+  readonly graphql?: GraphqlSpec
+  /** When set, the executor shapes successful stdout into this documented output. */
+  readonly transform?: GhOutputTransform
+  /** Refuse a host-route result cut by the stream cap instead of returning it as success. */
+  readonly failOnTruncation?: true
+  /** Refuse output that is not valid UTF-8 instead of forwarding replacement characters. */
+  readonly requireUtf8?: true
 }
 
 /** Values supplied by the caller, keyed by positional or flag name. */
@@ -126,6 +170,30 @@ const PR_VIEW: GhAction = {
   timeoutSeconds: 120,
   readOnly: true,
   appUser: true,
+}
+
+// GitHub GraphQL: repository.pullRequest, with the repository's merge settings. The two fixed
+// documents live in pr-inspect.ts; the query is selected by --brief, never supplied by the caller.
+const PR_INSPECT: GhAction = {
+  name: 'pr:inspect',
+  command: ['pr', 'inspect'],
+  positionals: [{ name: 'number', type: 'number', required: true }],
+  flags: [{ name: 'brief', type: 'boolean', inputOnly: true }],
+  permissions: { pull_requests: 'read', contents: 'read', checks: 'read', statuses: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  graphql: {
+    query: PR_INSPECT_QUERY,
+    briefQuery: PR_INSPECT_BRIEF_QUERY,
+    briefFlag: 'brief',
+    variables: {
+      owner: { value: 'owner', type: 'String' },
+      name: { value: 'repo', type: 'String' },
+      number: { value: 'number', type: 'Int' },
+    },
+  },
+  transform: 'pr-inspect',
 }
 
 // GitHub: GraphQL repository.pullRequests (gh pr list uses GraphQL)
@@ -347,6 +415,70 @@ const PR_REVIEW_BY_ID: GhAction = {
     method: 'GET',
     endpoint: 'repos/{owner}/{repo}/pulls/{number}/reviews/{id}',
   },
+}
+
+// GitHub: GET /repos/{owner}/{repo}/contents/{path}?ref={ref} with the raw media type. The
+// ref is a full commit object name, so a moving branch cannot change what is read.
+const REPO_FILE: GhAction = {
+  name: 'repo:file',
+  command: ['repo', 'file'],
+  positionals: [],
+  flags: [
+    { name: 'ref', type: 'string', required: true, format: 'commit', inputOnly: true },
+    { name: 'path', type: 'string', required: true, format: 'path', inputOnly: true },
+  ],
+  permissions: { contents: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  failOnTruncation: true,
+  requireUtf8: true,
+  api: {
+    method: 'GET',
+    endpoint: 'repos/{owner}/{repo}/contents/{path}?ref={ref}',
+    headers: { Accept: 'application/vnd.github.raw+json' },
+    pathSegments: ['path'],
+  },
+}
+
+// GitHub: GET /repos/{owner}/{repo}/compare/{base}...{head} as a unified diff.
+const REPO_COMPARE: GhAction = {
+  name: 'repo:compare',
+  command: ['repo', 'compare'],
+  positionals: [],
+  flags: [
+    { name: 'base', type: 'string', required: true, format: 'commit', inputOnly: true },
+    { name: 'head', type: 'string', required: true, format: 'commit', inputOnly: true },
+  ],
+  permissions: { contents: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  failOnTruncation: true,
+  requireUtf8: true,
+  api: {
+    method: 'GET',
+    endpoint: 'repos/{owner}/{repo}/compare/{base}...{head}',
+    headers: { Accept: 'application/vnd.github.diff' },
+  },
+}
+
+// GitHub: `gh auth status --no-refresh --active --hostname <host>`, no repository. This is the one
+// read-only exception to the `auth` hard deny; it prints no token and is for readiness checks only.
+const AUTH_STATUS: GhAction = {
+  name: 'auth:status',
+  command: ['auth', 'status'],
+  fixedArgs: ['--no-refresh', '--active'],
+  minimumGhVersion: '2.103.0',
+  positionals: [],
+  flags: [{ name: 'hostname', type: 'string', required: true, format: 'host' }],
+  permissions: {},
+  timeoutSeconds: 60,
+  readOnly: true,
+  appUser: true,
+  noRepo: true,
+  personOnly: true,
+  hostFlag: 'hostname',
 }
 
 // GitHub: PUT /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}
@@ -952,6 +1084,7 @@ const SEARCH_PRS: GhAction = {
 /** Every built-in action, keyed by its action name. */
 export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'pr:view': PR_VIEW,
+  'pr:inspect': PR_INSPECT,
   'pr:list': PR_LIST,
   'pr:diff': PR_DIFF,
   'pr:create': PR_CREATE,
@@ -1004,6 +1137,9 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'label:delete': LABEL_DELETE,
   'search:issues': SEARCH_ISSUES,
   'search:prs': SEARCH_PRS,
+  'repo:file': REPO_FILE,
+  'repo:compare': REPO_COMPARE,
+  'auth:status': AUTH_STATUS,
 })
 
 /** The built-in action names, in a stable order. */
@@ -1027,6 +1163,37 @@ export function getGhAction(name: string): GhAction {
   return action
 }
 
+/**
+ * Check that an action's host selector agrees with the broker host it runs under.
+ *
+ * `auth:status` runs `gh auth status --hostname <host>` and has no repository. Both broker routes
+ * must reject a request whose `--hostname` differs from the host policy that authorized it, before
+ * any policy check or gh invocation.
+ *
+ * @param name - The action name.
+ * @param values - The validated action values.
+ * @param host - The selected broker host.
+ * @returns A problem message, or undefined when the action has no host selector or it matches.
+ */
+export function actionHostProblem(
+  name: string,
+  values: ActionValues,
+  host: string,
+): string | undefined {
+  const action = getGhAction(name)
+  if (action.hostFlag === undefined) {
+    return undefined
+  }
+  const value = values[action.hostFlag]
+  if (typeof value !== 'string' || value.trim() === '') {
+    return `${name} needs --${action.hostFlag}`
+  }
+  if (value.trim().toLowerCase() !== host.toLowerCase()) {
+    return `--${action.hostFlag} ${value.trim()} does not match host ${host}`
+  }
+  return undefined
+}
+
 /** A repository as `owner/name`; the slashes are the only structural characters. */
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
@@ -1040,7 +1207,7 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
  * @param name - The action name.
  * @param values - The caller's positional and flag values.
  * @param repo - The validated `owner/name` repository, injected as `--repo` for a command action or
- *   substituted into the endpoint for an API action.
+ *   substituted into the endpoint for an API action. An action marked `noRepo` takes none.
  * @param bodyFile - When set, the action's `body` flag is emitted as `--body-file` with this path;
  *   only the path reaches argv.
  * @returns The argv after the `gh` binary.
@@ -1049,21 +1216,31 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 export function buildGhArgv(
   name: string,
   values: ActionValues,
-  repo: string,
+  repo?: string,
   bodyFile?: string,
 ): string[] {
   const action = getGhAction(name)
-  const [owner, repository] = repo.split('/')
-  if (
-    !REPO.test(repo) ||
-    owner === undefined ||
-    repository === undefined ||
-    owner === '.' ||
-    owner === '..' ||
-    repository === '.' ||
-    repository === '..'
-  ) {
-    throw new ActionError(`invalid repository ${JSON.stringify(repo)}`)
+  if (action.noRepo === true && repo !== undefined) {
+    throw new ActionError(`${name} does not take --repo`)
+  }
+  let owner: string | undefined
+  let repository: string | undefined
+  if (repo !== undefined) {
+    ;[owner, repository] = repo.split('/')
+    if (
+      !REPO.test(repo) ||
+      owner === undefined ||
+      repository === undefined ||
+      owner === '.' ||
+      owner === '..' ||
+      repository === '.' ||
+      repository === '..'
+    ) {
+      throw new ActionError(`invalid repository ${JSON.stringify(repo)}`)
+    }
+  }
+  if (action.noRepo !== true && repo === undefined) {
+    throw new ActionError(`${name} needs a repository`)
   }
 
   const known = new Set<string>([
@@ -1078,8 +1255,12 @@ export function buildGhArgv(
 
   let argv: string[]
   const trailingPositionals: string[] = []
-  if (action.api === undefined) {
-    argv = [...action.command]
+  const substitutions: Record<string, string> = {
+    ...(owner === undefined ? {} : { owner }),
+    ...(repository === undefined ? {} : { repo: repository }),
+  }
+  if (action.api === undefined && action.graphql === undefined) {
+    argv = [...action.command, ...(action.fixedArgs ?? [])]
     for (const positional of action.positionals) {
       const value = values[positional.name]
       if (value === undefined) {
@@ -1101,40 +1282,71 @@ export function buildGhArgv(
       }
     }
   } else {
-    const substitutions: Record<string, string> = {
-      owner,
-      repo: repository,
-      ...Object.fromEntries(
-        action.positionals.flatMap(positional => {
-          const value = values[positional.name]
-          if (value === undefined) {
-            if (positional.required === true) {
-              throw new ActionError(`${name} needs ${positional.name}`)
-            }
-            return []
-          }
-          return [
-            [
-              positional.name,
-              positional.type === 'number'
-                ? String(asNumber(value, positional.name))
-                : asString(value, positional.name),
-            ],
-          ]
-        }),
-      ),
-    }
-    const endpoint = action.api.endpoint.replace(/\{([a-zA-Z_]+)\}/g, (_match, key: string) => {
-      const value = substitutions[key]
+    for (const positional of action.positionals) {
+      const value = values[positional.name]
       if (value === undefined) {
-        throw new ActionError(`${name} has no value for {${key}}`)
+        if (positional.required === true) {
+          throw new ActionError(`${name} needs ${positional.name}`)
+        }
+        continue
       }
-      return encodeURIComponent(value)
-    })
-    if (endpoint.includes('{')) {
-      throw new ActionError(`${name} left an endpoint placeholder unresolved`)
+      substitutions[positional.name] =
+        positional.type === 'number'
+          ? String(asNumber(value, positional.name))
+          : asString(value, positional.name)
     }
-    argv = ['api', '--method', action.api.method, endpoint]
+    for (const flag of action.flags) {
+      const value = values[flag.name]
+      if (value === undefined || flag.repeatable === true) {
+        continue
+      }
+      if (flag.type === 'number') {
+        substitutions[flag.name] = String(asNumber(value, flag.name))
+      } else if (flag.type === 'string') {
+        substitutions[flag.name] = flagString(name, flag, value)
+      }
+    }
+    if (action.graphql === undefined) {
+      const api = action.api
+      if (api === undefined) {
+        throw new ActionError(`${name} has no request definition`)
+      }
+      const endpoint = api.endpoint.replace(/\{([a-zA-Z_]+)\}/g, (_match, key: string) => {
+        const value = substitutions[key]
+        if (value === undefined) {
+          throw new ActionError(`${name} has no value for {${key}}`)
+        }
+        return api.pathSegments?.includes(key) === true
+          ? value
+              .split('/')
+              .map(segment => encodeURIComponent(segment))
+              .join('/')
+          : encodeURIComponent(value)
+      })
+      if (endpoint.includes('{')) {
+        throw new ActionError(`${name} left an endpoint placeholder unresolved`)
+      }
+      argv = ['api', '--method', api.method, endpoint]
+      for (const [header, value] of Object.entries(api.headers ?? {})) {
+        argv.push('-H', `${header}: ${value}`)
+      }
+    } else {
+      const graphql = action.graphql
+      const brief = graphql.briefFlag !== undefined && values[graphql.briefFlag] === true
+      const query = brief && graphql.briefQuery !== undefined ? graphql.briefQuery : graphql.query
+      argv = ['api', 'graphql', '-f', `query=${query}`]
+      for (const [variable, spec] of Object.entries(graphql.variables)) {
+        const value = substitutions[spec.value]
+        if (value === undefined) {
+          throw new ActionError(`${name} has no value for ${spec.value}`)
+        }
+        if (spec.type === 'Int') {
+          argv.push('-F', `${variable}=${String(asNumber(value, spec.value))}`)
+        } else {
+          argv.push('-f', `${variable}=${value}`)
+        }
+      }
+    }
   }
 
   const present = new Set<string>()
@@ -1160,7 +1372,9 @@ export function buildGhArgv(
         throw new ActionError(`${name} needs --${flag.name}`)
       }
       if (value) {
-        argv.push(`--${flag.name}`)
+        if (flag.inputOnly !== true) {
+          argv.push(`--${flag.name}`)
+        }
         present.add(flag.name)
         provided.add(flag.name)
       }
@@ -1172,7 +1386,9 @@ export function buildGhArgv(
         throw new ActionError(`--${flag.name} is a boolean`)
       }
       const on = value === true || value === 'true'
-      argv.push(on ? `--${flag.name}` : `--${flag.name}=false`)
+      if (flag.inputOnly !== true) {
+        argv.push(on ? `--${flag.name}` : `--${flag.name}=false`)
+      }
       present.add(flag.name)
       provided.add(flag.name)
       continue
@@ -1201,19 +1417,22 @@ export function buildGhArgv(
     }
     if (flag.repeatable === true) {
       for (const item of asStringList(value, flag.name)) {
-        argv.push(
-          `--${flag.name}`,
-          flag.type === 'number' ? String(asNumber(item, flag.name)) : item,
-        )
+        const converted =
+          flag.type === 'number' ? String(asNumber(item, flag.name)) : flagString(name, flag, item)
+        if (flag.inputOnly !== true) {
+          argv.push(`--${flag.name}`, converted)
+        }
       }
     } else if (flag.type === 'number') {
-      argv.push(`--${flag.name}`, String(asNumber(value, flag.name)))
-    } else {
-      const text = asString(value, flag.name)
-      if (flag.nonEmpty === true && text.trim() === '') {
-        throw new ActionError(`${name} needs a non-empty --${flag.name}`)
+      const number = String(asNumber(value, flag.name))
+      if (flag.inputOnly !== true) {
+        argv.push(`--${flag.name}`, number)
       }
-      argv.push(`--${flag.name}`, text)
+    } else {
+      const text = flagString(name, flag, value)
+      if (flag.inputOnly !== true) {
+        argv.push(`--${flag.name}`, text)
+      }
     }
     present.add(flag.name)
     provided.add(flag.name)
@@ -1293,14 +1512,65 @@ export function buildGhArgv(
     throw new ActionError(`the body must be at most ${MAX_BODY_CHARS} characters`)
   }
 
-  if (action.api === undefined) {
-    argv.push('--repo', repo)
+  if (action.api === undefined && action.graphql === undefined) {
+    if (action.noRepo !== true && repo !== undefined) {
+      argv.push('--repo', repo)
+    }
     if (trailingPositionals.length > 0) {
       // Keep caller-controlled strings after -- so a tag or workflow name cannot become a flag.
       argv.push('--', ...trailingPositionals)
     }
   }
   return argv
+}
+
+/** Validate and return one string flag value, including its fixed shape. */
+function flagString(actionName: string, flag: FlagSpec, value: unknown): string {
+  const text = asString(value, flag.name)
+  if (flag.nonEmpty === true && text.trim() === '') {
+    throw new ActionError(`${actionName} needs a non-empty --${flag.name}`)
+  }
+  checkFlagFormat(flag, text)
+  return flag.format === 'host' ? text.toLowerCase() : text
+}
+
+/** Check the fixed shape a flag value must have before it reaches gh. */
+function checkFlagFormat(flag: FlagSpec, text: string): void {
+  switch (flag.format) {
+    case 'commit':
+      if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(text)) {
+        throw new ActionError(`--${flag.name} must be a full commit id`)
+      }
+      break
+    case 'host':
+      if (!HOST.test(text)) {
+        throw new ActionError(`--${flag.name} must be a host name`)
+      }
+      break
+    case 'path':
+      if (!validRepositoryPath(text)) {
+        throw new ActionError(`--${flag.name} must be a repository-relative file path`)
+      }
+      break
+    case undefined:
+      break
+  }
+}
+
+/** Whether a path is a clean repository-relative file path. */
+function validRepositoryPath(path: string): boolean {
+  if (
+    path === '' ||
+    path.startsWith('/') ||
+    path.endsWith('/') ||
+    path.split('').some(character => {
+      const code = character.codePointAt(0) as number
+      return code <= 0x1f || code === 0x7f
+    })
+  ) {
+    return false
+  }
+  return path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..')
 }
 
 /**

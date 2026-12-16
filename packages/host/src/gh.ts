@@ -5,15 +5,23 @@
  * boundary: a temp HOME/GH_CONFIG_DIR, a minimal environment, no shell, a hard timeout and an
  * output ceiling. The host user's gh configuration and token are never read.
  */
+import { isUtf8 } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
-import { apiBodyJson, buildGhArgv, getGhAction, type ActionValues } from 'gcb-core'
+import {
+  apiBodyJson,
+  buildGhArgv,
+  getGhAction,
+  shapeGhActionOutput,
+  type ActionValues,
+} from 'gcb-core'
 
 import { setHostToken } from './gh-env.ts'
+import { checkGhVersion } from './gh-version.ts'
 import { applyProxyChoice, PROXY_ENV_KEYS } from './http.ts'
 
 /** The default stdout/stderr ceiling, in bytes per stream. */
@@ -38,12 +46,14 @@ export interface GhRunResult {
 export interface GhRunOptions {
   readonly action: string
   readonly values: ActionValues
-  readonly repo: string
+  readonly repo?: string
   readonly token: string
   readonly host?: string
   readonly ghPath?: string
   readonly timeoutMs?: number
   readonly maxOutputBytes?: number
+  /** Policy predicate for repositories referenced by a transformed read. */
+  readonly allowRelatedRepository?: (repository: string) => boolean
   /** Environment to copy only the proxy and PATH values from. */
   readonly env?: NodeJS.ProcessEnv
   /** Per-command proxy: absent = copy env, null = direct, string = this proxy. */
@@ -244,10 +254,34 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   const timeoutMs = options.timeoutMs ?? action.timeoutSeconds * 1000
   const deadline = Date.now() + timeoutMs
   try {
+    if (action.minimumGhVersion !== undefined) {
+      const version = await checkGhVersion({
+        action: action.name,
+        minimum: action.minimumGhVersion,
+        command: options.ghPath ?? 'gh',
+        args: [],
+        cwd: home,
+        env,
+        timeoutMs: Math.max(1, deadline - Date.now()),
+      })
+      if (version.problem !== undefined) {
+        return {
+          code: 1,
+          signal: null,
+          stdout: '',
+          stderr: `${version.problem}\n`,
+          truncated: false,
+          timedOut: version.timedOut,
+        }
+      }
+    }
     if (action.target === 'issue') {
       const number = options.values['number']
       if (typeof number !== 'string' && typeof number !== 'number') {
         throw new Error(`${options.action} needs an issue number`)
+      }
+      if (options.repo === undefined) {
+        throw new Error(`${options.action} needs a repository`)
       }
       await assertIssueTarget(
         options.ghPath ?? 'gh',
@@ -268,7 +302,8 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       writeFileSync(bodyFile, content, { mode: 0o600 })
     }
     const argv = buildGhArgv(action.name, options.values, options.repo, bodyFile)
-    return await new Promise<GhRunResult>(resolve => {
+    const rawStdout: Buffer[] | undefined = action.requireUtf8 === true ? [] : undefined
+    const result = await new Promise<GhRunResult>(resolve => {
       let stdout = ''
       let stderr = ''
       let stdoutBytes = 0
@@ -375,6 +410,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         if (stream === 'stdout') {
           stdout += stdoutDecoder.write(piece)
           stdoutBytes += piece.length
+          rawStdout?.push(Buffer.from(piece))
         } else {
           stderr += stderrDecoder.write(piece)
           stderrBytes += piece.length
@@ -404,6 +440,58 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       )
       child.on('close', (code, signal) => finish({ code, signal }))
     })
+    if (action.failOnTruncation === true && result.truncated) {
+      return {
+        ...result,
+        code: 1,
+        stdout: '',
+        stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the ${action.name} output was truncated; refusing to return a partial result\n`,
+      }
+    }
+    if (
+      action.requireUtf8 === true &&
+      !result.truncated &&
+      rawStdout !== undefined &&
+      !isUtf8(Buffer.concat(rawStdout))
+    ) {
+      return {
+        ...result,
+        code: 1,
+        stdout: '',
+        stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
+      }
+    }
+    if (action.transform !== undefined) {
+      if (result.truncated) {
+        return {
+          ...result,
+          code: 1,
+          stdout: '',
+          stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the action output was truncated; its JSON result cannot be returned\n`,
+        }
+      }
+      if (result.code === 0 && !result.timedOut) {
+        try {
+          return {
+            ...result,
+            stdout: shapeGhActionOutput(
+              action.name,
+              options.values,
+              result.stdout,
+              options.allowRelatedRepository,
+            ),
+          }
+        } catch (error) {
+          return {
+            ...result,
+            code: 1,
+            stdout: '',
+            stderr: `${(error as Error).message}\n`,
+          }
+        }
+      }
+    }
+    return result
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

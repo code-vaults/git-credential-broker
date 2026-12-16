@@ -22,6 +22,7 @@ import net from 'node:net'
 import path from 'node:path'
 
 import {
+  actionHostProblem,
   buildGhArgv,
   PACKAGE_VERSION,
   getGhAction,
@@ -269,8 +270,21 @@ export function createRequestHandler(
       )
     }
 
-    const repo = normalizeRepoPath(message['path'])
-    if (!repo) {
+    const requestedAction =
+      message['op'] === 'action' && typeof message['ghAction'] === 'string'
+        ? message['ghAction']
+        : undefined
+    let requestedSpec: ReturnType<typeof getGhAction> | undefined
+    if (requestedAction !== undefined) {
+      try {
+        requestedSpec = getGhAction(requestedAction)
+      } catch {
+        // The action branch reports the bad action name; this is only the allowlist test.
+      }
+    }
+    const repoLessAction = requestedSpec?.noRepo === true
+    const repo = repoLessAction ? undefined : (normalizeRepoPath(message['path']) ?? undefined)
+    if (!repo && !repoLessAction) {
       const reason =
         typeof message['path'] === 'string' && message['path']
           ? `unparsable path ${JSON.stringify(message['path'])}`
@@ -284,7 +298,10 @@ export function createRequestHandler(
         auditEvent,
       )
     }
-    context.repo = repo.full
+    if (repo !== undefined) {
+      context.repo = repo.full
+    }
+    const repoRef = repo ?? { owner: '', repo: '', full: '' }
 
     const provider = current.providers.get(block.host)
     if (!provider) {
@@ -298,10 +315,11 @@ export function createRequestHandler(
       )
     }
 
-    const allowedRepo = repoAllowed(block.allow, repo.full)
+    const allowedRepo = repo !== undefined && repoAllowed(block.allow, repo.full)
     let forkPush = false
     let publicAction = false
     if (
+      repo !== undefined &&
       message['op'] === 'action' &&
       block.allowPublicRead === true &&
       typeof message['ghAction'] === 'string'
@@ -315,6 +333,7 @@ export function createRequestHandler(
     let forkAction = false
     let forkCheckError: ProviderConfigError | undefined
     if (
+      repo !== undefined &&
       !allowedRepo &&
       message['op'] === 'action' &&
       block.allowFork === true &&
@@ -352,7 +371,7 @@ export function createRequestHandler(
         auditEvent,
       )
     }
-    if (!allowedRepo && !publicAction && !forkAction) {
+    if (!allowedRepo && !publicAction && !forkAction && !repoLessAction) {
       if (
         message['op'] === 'credential' &&
         block.allowForkPush === true &&
@@ -361,7 +380,7 @@ export function createRequestHandler(
         let fork = false
         let forkCredentialError: unknown
         try {
-          fork = await provider.isForkOf(repo.owner, repo.repo, block.allow)
+          fork = await provider.isForkOf(repoRef.owner, repoRef.repo, block.allow)
         } catch (error) {
           forkCredentialError = error
         }
@@ -434,7 +453,11 @@ export function createRequestHandler(
       let spec: ReturnType<typeof getGhAction>
       try {
         spec = getGhAction(ghAction)
-        buildGhArgv(ghAction, actionValues, repo.full)
+        const hostProblem = actionHostProblem(ghAction, actionValues, block.host)
+        if (hostProblem !== undefined) {
+          return denyAction(CODES.BAD_REQUEST, hostProblem, hostProblem)
+        }
+        buildGhArgv(ghAction, actionValues, repo?.full)
       } catch (error) {
         if (error instanceof ActionError) {
           return denyAction(CODES.BAD_REQUEST, error.message, error.message)
@@ -458,6 +481,13 @@ export function createRequestHandler(
           'that action cannot run as a person',
         )
       }
+      if (spec.personOnly === true && identity !== 'user') {
+        return denyAction(
+          CODES.BAD_REQUEST,
+          `${ghAction} requires the user identity`,
+          'that action requires --as-user',
+        )
+      }
       if (typeof provider.runAction !== 'function') {
         return denyAction(
           CODES.PROVIDER_ERROR,
@@ -466,7 +496,7 @@ export function createRequestHandler(
         )
       }
       let publicRead = false
-      if (!allowedRepo && !forkAction) {
+      if (repo !== undefined && !repoLessAction && !allowedRepo && !forkAction) {
         if (provider.isPublicRepository === undefined) {
           return denyAction(
             CODES.REPO_NOT_ALLOWED,
@@ -507,9 +537,9 @@ export function createRequestHandler(
       try {
         const result = await provider.runAction({
           host: block.host,
-          owner: repo.owner,
-          repo: repo.repo,
-          full: repo.full,
+          owner: repo?.owner ?? '',
+          repo: repo?.repo ?? '',
+          full: repo?.full ?? '',
           action: ghAction,
           values: actionValues,
           ...(identity === undefined ? {} : { identity: identity as 'app' | 'user' }),
@@ -582,8 +612,8 @@ export function createRequestHandler(
       try {
         const jobLog = await provider.getJobLog({
           host: block.host,
-          owner: repo.owner,
-          repo: repo.repo,
+          owner: repoRef.owner,
+          repo: repoRef.repo,
           jobId,
           proxy,
         })
@@ -781,8 +811,8 @@ export function createRequestHandler(
       try {
         const result = await provider.pullRequest({
           host: block.host,
-          owner: repo.owner,
-          repo: repo.repo,
+          owner: repoRef.owner,
+          repo: repoRef.repo,
           action,
           ...(identity === 'app' || identity === 'user' ? { identity } : {}),
           proxy,
@@ -835,9 +865,9 @@ export function createRequestHandler(
     try {
       const credential = await provider.getCredential({
         host: block.host,
-        owner: repo.owner,
-        repo: repo.repo,
-        full: repo.full,
+        owner: repoRef.owner,
+        repo: repoRef.repo,
+        full: repoRef.full,
         proxy,
       })
       audit.record({

@@ -7,6 +7,7 @@
 import {
   GH_ACTIONS,
   LOGIN,
+  actionHostProblem,
   bodyFromArgs,
   buildGhArgv,
   getGhAction,
@@ -325,6 +326,9 @@ export async function runGh(
   if (account !== undefined && !LOGIN.test(account)) {
     fail(`--as-user must be a GitHub login, got ${JSON.stringify(account)}`)
   }
+  if (action.personOnly === true && account === undefined && identity !== 'user') {
+    fail(`${actionName} requires --as-user`)
+  }
 
   const tristates = new Set(
     action.flags.filter(flag => flag.type === 'tristate').map(flag => flag.name),
@@ -345,12 +349,25 @@ export async function runGh(
     fail('--proxy and --no-proxy are mutually exclusive')
   }
   const proxy = args.has('no-proxy') ? null : args.value('proxy')
-  const host = args.value('host') ?? 'github.com'
+  const hostOption = args.value('host')
+  const actionHost = action.hostFlag === undefined ? undefined : args.value(action.hostFlag)
+  if (
+    hostOption !== undefined &&
+    actionHost !== undefined &&
+    hostOption.toLowerCase() !== actionHost.toLowerCase()
+  ) {
+    fail(`--host ${hostOption} and --${action.hostFlag} ${actionHost} name different hosts`)
+  }
+  const host = hostOption ?? actionHost ?? 'github.com'
   let repo = args.value('repo') ?? args.value('R')
   if (repo === undefined && repoOption) {
     fail('--repo needs a value; refusing to fall back to the checkout')
   }
-  if (repo === undefined) {
+  if (action.noRepo === true) {
+    if (repo !== undefined) {
+      fail(`gcb gh ${domain} ${command} does not take --repo`)
+    }
+  } else if (repo === undefined) {
     const found = repoFromCheckout(process.cwd())
     if (found === undefined) {
       fail('--repo is required when the checkout has no usable origin remote')
@@ -449,6 +466,10 @@ export async function runGh(
   if (account !== undefined && args.value('socket') !== undefined) {
     fail('--socket is the app broker route; --as-user <login> uses the checkout channel')
   }
+  const hostProblem = actionHostProblem(actionName, values as ActionValues, host)
+  if (hostProblem !== undefined) {
+    fail(hostProblem)
+  }
 
   if (bodyFile) {
     // Validate selection constraints before a '-' body waits for stdin; the actual body is built again below.
@@ -472,7 +493,7 @@ export async function runGh(
     return submitActionToHostBroker({
       kind: 'action',
       action: actionName,
-      repo,
+      ...(repo === undefined ? {} : { repo }),
       host,
       values,
       account,
@@ -494,7 +515,7 @@ export async function runGh(
       {
         op: 'action',
         host,
-        path: repo,
+        ...(repo === undefined ? {} : { path: repo }),
         ghAction: actionName,
         values: values as ActionValues,
         ...(identity === 'user' ? { identity } : {}),

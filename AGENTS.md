@@ -24,6 +24,9 @@ describes the current tree, which is the last green baseline. Do not
 implement a later phase to unblock an earlier one without updating the roadmap first. The target
 brand is `gcb`: the CLI, container and service share the name, the main broker is `gcb app`, and
 `gcb host` is the host broker (typed host operations, not a shell; service name `gcb-host`).
+The read-only forge panel reads (`pr inspect`, `repo file`, `repo compare` and `auth status`) are
+catalogued `gcb gh` actions; the fixed queries and GitHub-native `pr inspect` mapping live in
+`packages/core/src/pr-inspect.ts`.
 
 Keep the roadmap and the skills current as part of the work, not after it:
 
@@ -92,6 +95,40 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
   second forwarding layer. `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
+- **Fixed reads stay in the same catalog, and no caller supplies a query or endpoint.** An `api`
+  spec may add fixed `headers` and `pathSegments` placeholders; a `graphql` spec carries the fixed
+  query (and the lighter `briefQuery` its `briefFlag` selects) plus its declared variables. A flag
+  that only shapes the request (an endpoint placeholder or a query selector) is `inputOnly` and is
+  never forwarded to gh. An action without a repository sets `noRepo`; `auth:status` is the one
+  read-only exception to the `auth` hard deny and also sets `personOnly`, while every other `auth`
+  command stays denied. `auth:status` also carries fixed `--no-refresh` and `--active` (so the
+  probe cannot refresh or write `gh`'s stored credential; the app-broker person route may still renew the
+  broker's own authorized-person token) and `minimumGhVersion: '2.103.0'`; the executors check
+  `gh --version` before the action and refuse an older gh instead of falling back to a refreshing
+  read. On the host route, the named-account token lookup also uses `--no-refresh` when the
+  installed gh supports it and is refused when the version cannot be determined; for `auth:status`
+  a named account must resolve from its own `gh-<login>` configuration, not an inherited token.
+  `pr inspect` filters cross-repository closing issues to the PR repository or an allowlisted
+  repository. The host channel requires a named host account for a `personOnly` action and refuses an
+  omitted account before dispatch. An action with a `hostFlag` must have that value match the broker host policy
+  case-insensitively in both broker routes before any policy check, and the value is lowercased
+  before it reaches gh. Successful stdout may be shaped by a `transform` implemented once in
+  `gcb-core` so the app route and the host route return the same output; a truncated transformed
+  result fails with empty stdout rather than broken JSON, and the host route checks the shaped
+  result against the 60,000-byte escaped result-stream budget before `writeResult` can clamp it.
+  Text-output reads marked `failOnTruncation` (`repo:file` and `repo:compare`) refuse a host
+  result cut by the 48,000-byte stream cap with exit 1 and empty stdout instead of returning a
+  partial success; the app route refuses a cut result the same way, and the host route also
+  refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
+  reads also reject non-UTF-8 output instead of forwarding replacement characters.
+  Action audit records are written by the socket daemon when `auditPath` is configured; auditing
+  host-channel actions is intentionally out of scope for this change and is a separate follow-up
+  (gcb#178), so the host broker does not write the daemon's audit file.
+  `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
+  the highest check-run database id; jobs in the same workflow, app, event and display name are
+  deliberately one check identity, so duplicate job names are not treated as separate siblings.
+  Adding an action means adding its fixed query/endpoint, validation, mapping, tests and docs
+  together.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;
   `gcb-host` owns `yaml`. npm installs them; there is no esbuild/bundle step. `stage` is export-only
   and does not install or build, so a commit deployment must install its production dependencies in
@@ -343,21 +380,26 @@ Full detail and the measurements behind them:
 
 ## Where things are
 
-| Path                                                     | What                                                                                    |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `packages/core/src/`                                     | shared parser, help/version, protocol, types, platform, paths and the gh action catalog |
-| `packages/client/src/helper.ts`                          | the container-side credential helper                                                    |
-| `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                    |
-| `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper             |
-| `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                        |
-| `packages/host/src/config.ts`                            | YAML configuration                                                                      |
-| `packages/host/src/gh.ts`                                | the isolated gh action executor                                                         |
-| `packages/host/src/providers/github-app.ts`              | RS256 JWT, installation lookup, permission pre-flight, token cache                      |
-| `packages/host/src/device-flow.ts`                       | the device flow: the three exchanges that turn an authorization into a token            |
-| `packages/host/src/commands/`                            | init, stage, compose, config, diagnose, doctor, authorize and host                      |
-| `Dockerfile`                                             | client and host image stages, with gh in the host stage                                 |
-| `packages/client/bin/gcb.js`, `packages/host/bin/gcb.js` | the two installed `gcb` bins                                                            |
-| `test/e2e/packages.test.ts`                              | npm pack and install into separate client/host prefixes                                 |
-| `scripts/postbuild.mjs`                                  | build-time fixup: shebang and exec bit on the bin files                                 |
-| `.agents/notes/proposed/`                                | the original design and its review                                                      |
-| `.agents/notes/verified/`                                | what was built, and the measured environment facts                                      |
+| Path                                                     | What                                                                                       |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `packages/core/src/`                                     | shared parser, help/version, protocol, types, platform, paths and the gh action catalog    |
+| `packages/core/src/actions.ts`                           | the one action table: commands, flags, fixed API/GraphQL requests, permissions, transforms |
+| `packages/core/src/pr-inspect.ts`                        | the fixed `pr inspect` queries and GitHub-native output mapping                            |
+| `packages/core/src/gh-output.ts`                         | shared output shaping for catalogued actions                                               |
+| `packages/core/src/gh-version.ts`                        | gh release parsing and comparison for a fixed action's `minimumGhVersion`                  |
+| `packages/client/src/helper.ts`                          | the container-side credential helper                                                       |
+| `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                       |
+| `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper                |
+| `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                           |
+| `packages/host/src/config.ts`                            | YAML configuration                                                                         |
+| `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                               |
+| `packages/host/src/gh-version.ts`                        | the pre-action `gh --version` probe used by both action executors                          |
+| `packages/host/src/providers/github-app.ts`              | RS256 JWT, installation lookup, permission pre-flight, token cache                         |
+| `packages/host/src/device-flow.ts`                       | the device flow: the three exchanges that turn an authorization into a token               |
+| `packages/host/src/commands/`                            | init, stage, compose, config, diagnose, doctor, authorize and host                         |
+| `Dockerfile`                                             | client and host image stages, with gh in the host stage                                    |
+| `packages/client/bin/gcb.js`, `packages/host/bin/gcb.js` | the two installed `gcb` bins                                                               |
+| `test/e2e/packages.test.ts`                              | npm pack and install into separate client/host prefixes                                    |
+| `scripts/postbuild.mjs`                                  | build-time fixup: shebang and exec bit on the bin files                                    |
+| `.agents/notes/proposed/`                                | the original design and its review                                                         |
+| `.agents/notes/verified/`                                | what was built, and the measured environment facts                                         |

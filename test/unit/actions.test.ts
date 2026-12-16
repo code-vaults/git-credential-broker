@@ -14,6 +14,7 @@ describe('gh action catalog', () => {
   it('has the roadmap actions and no merge action', () => {
     assert.deepEqual(GH_ACTION_NAMES, [
       'pr:view',
+      'pr:inspect',
       'pr:list',
       'pr:diff',
       'pr:create',
@@ -66,6 +67,9 @@ describe('gh action catalog', () => {
       'label:delete',
       'search:issues',
       'search:prs',
+      'repo:file',
+      'repo:compare',
+      'auth:status',
     ])
     assert.equal('pr:merge' in GH_ACTIONS, false)
     assert.equal(getGhAction('pr:create').command.join(' '), 'pr create')
@@ -150,6 +154,7 @@ describe('gh action catalog', () => {
   it('marks only read paths as readOnly', () => {
     for (const name of [
       'pr:view',
+      'pr:inspect',
       'pr:list',
       'pr:diff',
       'pr:checks',
@@ -169,6 +174,9 @@ describe('gh action catalog', () => {
       'label:list',
       'search:issues',
       'search:prs',
+      'repo:file',
+      'repo:compare',
+      'auth:status',
     ]) {
       assert.equal(getGhAction(name).readOnly, true, name)
       assert.equal(getGhAction(name).appUser, true, name)

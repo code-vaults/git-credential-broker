@@ -176,6 +176,7 @@ function createStubFetch(options: {
   tokenStatus?: number
   revokeStatus?: number
   revokeReject?: boolean
+  revokeHang?: boolean
   appPermissions?: Record<string, string>
   installationPermissions?: Record<string, string>
   logText?: string
@@ -192,6 +193,7 @@ function createStubFetch(options: {
     tokenStatus = 201,
     revokeStatus = 204,
     revokeReject = false,
+    revokeHang = false,
     appPermissions = { contents: 'write', pull_requests: 'write' },
     installationPermissions = appPermissions,
     logText = 'stub log\n',
@@ -326,6 +328,22 @@ function createStubFetch(options: {
       return Promise.resolve(jsonResponse({ permissions: installationPermissions }))
     }
     if (url.endsWith('/installation/token')) {
+      if (revokeHang) {
+        return new Promise((_resolve, reject) => {
+          const signal = init.signal
+          if (signal === undefined) {
+            reject(new Error('missing revoke abort signal'))
+            return
+          }
+          if (signal.aborted) {
+            reject(new Error('revoke aborted by signal'))
+            return
+          }
+          signal.addEventListener('abort', () => reject(new Error('revoke aborted by signal')), {
+            once: true,
+          })
+        })
+      }
       return revokeReject
         ? Promise.reject(new Error('network down'))
         : Promise.resolve(jsonResponse({}, revokeStatus))
@@ -358,6 +376,7 @@ describe('createGithubAppProvider', () => {
     overrides: Partial<GithubAppHostConfig> = {},
     ghPath?: string,
     log?: (message: string) => void,
+    revokeTimeoutMs?: number,
   ) {
     const cfg: GithubAppHostConfig = {
       provider: 'github-app',
@@ -374,6 +393,7 @@ describe('createGithubAppProvider', () => {
       now: () => nowMs,
       ghPath,
       log,
+      revokeTimeoutMs,
     })
   }
 
@@ -458,6 +478,46 @@ describe('createGithubAppProvider', () => {
       })
       assert.match(result?.warning ?? '', /expires on its own/)
       assert.ok(logs.some(line => line.includes('network down')))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('bounds a slow action-token revoke before returning the result', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gcb-action-revoke-slow-'))
+    const gh = join(dir, 'gh')
+    writeFileSync(gh, '#!/bin/sh\nexit 0\n')
+    chmodSync(gh, 0o755)
+    const permissions = {
+      pull_requests: 'read',
+      contents: 'read',
+      checks: 'read',
+      statuses: 'read',
+    }
+    const stub = createStubFetch({
+      installations: [{ id: 42, account: { login: 'Acme' } }],
+      nowMs,
+      appPermissions: permissions,
+      installationPermissions: permissions,
+      revokeHang: true,
+    })
+    const logs: string[] = []
+    const provider = providerFor(stub, {}, gh, message => logs.push(message), 25)
+    try {
+      const started = Date.now()
+      const result = await provider.runAction?.({
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'widget',
+        full: 'acme/widget',
+        action: 'pr:view',
+        values: { number: 7 },
+      })
+      const elapsed = Date.now() - started
+      assert.equal(result?.code, 0)
+      assert.match(result?.warning ?? '', /expires on its own/)
+      assert.ok(logs.some(line => line.includes('revoke aborted by signal')))
+      assert.ok(elapsed < 2_000)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

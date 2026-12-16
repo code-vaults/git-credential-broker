@@ -199,6 +199,117 @@ drop `--jq` there too.
 The exact command, flags and required values come from
 [`packages/core/src/actions.ts`](packages/core/src/actions.ts); `gcb gh --help` renders that catalog.
 
+### Read-only forge panel reads
+
+The forge panel's reads are ordinary catalogued `gcb gh` actions, not a separate protocol. They use
+the same allowlist, timeout and output caps as every other action; socket-routed actions keep the
+daemon's existing audit, while auditing host-channel actions is intentionally out of scope and is a
+separate follow-up (gcb#178). `--as-user=<login>` runs them through the host broker with the
+selected host `gh` account, bare `--as-user` uses the broker's authorized person token, and the
+repository actions still work with the default app identity. The container holds no `gh` and no
+token either way.
+
+```sh
+gcb gh pr inspect 7 --repo owner/name
+gcb gh pr inspect 7 --brief --repo owner/name
+gcb gh repo file --repo owner/name --ref <full commit> --path src/file.ts
+gcb gh repo compare --repo owner/name --base <full commit> --head <full commit>
+gcb gh auth status --hostname github.com --as-user
+# head-branch lookup and the diff reuse the existing read actions:
+gcb gh pr list --head feat/x --state open --limit 100 \
+  --json number,headRefName,headRefOid,isCrossRepository --repo owner/name
+gcb gh pr diff 7 --patch --repo owner/name
+```
+
+`pr inspect` runs one fixed GraphQL read (`packages/core/src/pr-inspect.ts`) and prints one JSON
+object on stdout, with GitHub's own values and enum spellings:
+
+- identity and state: `number`, `url`, `title`, `state`, `isDraft`, `headRefName`, `headRefOid`,
+  `baseRefName`, `baseRefOid`, `updatedAt`, `closedAt`;
+- GitHub's derived fields: `additions`, `deletions`, `mergeable`, `mergeStateStatus`, `mergeReady`,
+  `mergeMethods` (`MERGE`/`SQUASH`/`REBASE`, the signed-in user's usual default first),
+  `branchUpdates` (`merge`/`rebase`), `reviewDecision`, `author`, `reviewers` (with
+  `reviewersTruncated`), `canRequestReviews`, `canRerunChecks`;
+- checks: the first 100 head checks (`checksTruncated` when there are more), as
+  `{kind:"check_run",...}` or `{kind:"status",...}` entries, plus `checksSummary`
+  (`none`/`pending`/`success`/`failure`); a truncated or incomplete check list uses GitHub's
+  rollup state, as GitHub's own logic does. The rollup retains superseded check runs for the same
+  head, so check runs are keyed by their stable workflow identity (name, app, workflow, event) and
+  the highest check-run database id wins: an older cancelled or failed run is replaced by the
+  newer attempt and does not keep `checksSummary` red. Same-named checks from different workflows
+  or apps stay distinct. Jobs in the same workflow, app, event and display name are deliberately
+  treated as one check identity — duplicate job names within one workflow are not reported as
+  separate siblings. Status contexts keep only the newest per context name;
+- `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
+  marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
+  `closingIssues` is filtered to the PR's repository or an allowlisted repository; filtering an
+  entry also marks `closingIssuesTruncated`.
+
+`--brief` runs a lighter fixed query and prints only
+`{number,url,title,state,isDraft,headRefOid,mergeable,reviewDecision,checksSummary}`. The query,
+its variables and the output mapping are owned by the broker; no caller-supplied GraphQL or
+endpoint is accepted.
+
+`repo file` runs the fixed contents request
+`GET repos/{owner}/{repo}/contents/{path}?ref=<commit>` with the raw media type. `--ref` must be a
+full 40- or 64-character commit id and `--path` a clean repository-relative path, so a moving branch
+cannot change what is read. Stdout is the `gh` output for the file; a `gh` failure is printed on
+stderr and the command exits 1.
+
+`repo compare` runs the fixed compare request
+`GET repos/{owner}/{repo}/compare/{base}...{head}` with the unified-diff media type. `--base` and
+`--head` must each be a full 40- or 64-character commit id and are placeholders only, never
+forwarded as flags, so both sides of the diff are pinned rather than following a moving ref. Stdout
+is the unified diff; a `gh` failure is printed on stderr and the command exits 1.
+
+Both client routes map any nonzero action result to exit code 1; the original numeric `gh` exit
+code is not preserved, though stdout, stderr and any timeout or truncation warnings are printed.
+
+On the host route (`--as-user <login>`), stdout and stderr are each capped at 48,000 bytes, and
+`writeResult` also clamps a stream that would exceed the 60,000-byte escaped result envelope. For
+most actions, a cut stream ends with `[output truncated]` but the exit status can still be 0, so
+consumers must check that marker (and any truncation warning) before treating stdout as complete.
+`repo file` and `repo compare` treat a truncated result as an error on both routes: the command
+exits 1 with empty stdout and an explanation on stderr, and the host route applies the same refusal
+when either stream would exceed the escaped result-stream budget, so a partial file or diff is
+never returned as success.
+
+`repo file` and `repo compare` also return only valid UTF-8 text. Output that is not valid UTF-8
+is refused with exit code 1 and empty stdout on both routes, instead of being returned with
+replacement characters (`U+FFFD`) that are not in the file.
+
+`auth status` runs the fixed read-only `gh auth status --no-refresh --active --hostname <host>` and
+prints no token. `--active` limits the readiness exit status to the active (selected) account, so
+another saved account on the host cannot make a healthy selected account fail. `--no-refresh` is
+fixed in the catalog so `gh` reports its stored credential without
+refreshing or writing it; it needs GitHub CLI 2.103.0 or newer, and an older `gh` is refused before
+the command runs. On the app-broker person route (bare `--as-user`), the broker may renew its own
+authorized-person token before running `gh`, which rotates and writes the broker's person-token
+file; the host route (`--as-user <login>`) uses the selected host `gh` account without that broker
+renewal, and its named-account token lookup also passes `--no-refresh` when gh supports it
+(2.103.0+), falling back to the existing lookup on older gh and refusing the lookup if the gh
+version cannot be determined. A named host account must resolve from its own `gh-<login>`
+configuration; for `auth status`, an inherited token without that configuration is refused rather
+than reported as the named account. This is the only allowed `auth` command; every other `auth`
+command stays on the hard-deny list.
+
+It has no repository, so it requires `--as-user` (bare for the broker's authorized person, or
+`--as-user <login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host
+when `--host` is absent (if both are given they must name the same host). The host channel requires
+the named `<login>` form for this repository-less action; an omitted account is refused before
+dispatch. `--hostname` is required, must match the broker host policy case-insensitively — a
+mismatch is rejected before any policy check or `gh` call — and is lowercased before it reaches
+`gh`, so `GitHub.com` and `github.com` pass the same canonical spelling through both broker routes.
+
+The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
+the broker's output cap or would exceed the result envelope's escaped budget, the command fails with
+exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`.
+
+Audit records require a configured `auditPath`; the default `null` discards them. The socket daemon
+writes these records when it handles an action; that existing audit behavior is unchanged. Auditing
+host-channel actions is intentionally out of scope for this change and is a separate follow-up
+(gcb#178); the host broker therefore does not write to or rotate the daemon's audit file.
+
 ## Set up the GitHub App first
 
 1. **Settings → Developer settings → GitHub Apps → New GitHub App.**
@@ -897,6 +1008,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | Action                               | App permissions                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------- |
 | `pr view`                            | `pull_requests: read`, `contents: read`, `checks: read`, `statuses: read` |
+| `pr inspect`                         | `pull_requests: read`, `contents: read`, `checks: read`, `statuses: read` |
 | `pr list`                            | `pull_requests: read`                                                     |
 | `pr diff`                            | `pull_requests: read`, `contents: read`                                   |
 | `pr create`                          | `pull_requests: write`, `contents: read`                                  |
@@ -949,6 +1061,9 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `label delete`                       | `issues: write`                                                           |
 | `search issues`                      | `issues: read`                                                            |
 | `search prs`                         | `pull_requests: read`                                                     |
+| `repo file`                          | `contents: read`                                                          |
+| `repo compare`                       | `contents: read`                                                          |
+| `auth status`                        |                                                                           |
 
 <!-- action-permissions:end -->
 

@@ -465,3 +465,187 @@ describe('runGhAction proxy override', { skip: onWindows }, () => {
     )
   })
 })
+
+describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
+  it('shapes a successful pr:inspect brief response', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-inspect-'))
+    const fixture = path.join(dir, 'response.json')
+    const head = 'a'.repeat(40)
+    fs.writeFileSync(
+      fixture,
+      JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              number: 7,
+              url: 'https://github.com/acme/widget/pull/7',
+              title: 'A PR',
+              state: 'OPEN',
+              isDraft: false,
+              headRefOid: head,
+              mergeable: 'MERGEABLE',
+              reviewDecision: 'APPROVED',
+              commits: {
+                nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }],
+              },
+            },
+          },
+        },
+      }),
+    )
+    const gh = shim(`cat ${fixture}`)
+    try {
+      const result = await runGhAction({
+        action: 'pr:inspect',
+        values: { number: 7, brief: true },
+        repo: 'acme/widget',
+        token: 'app-token',
+        ghPath: gh,
+        env: { PATH: process.env.PATH },
+      })
+      assert.equal(result.code, 0)
+      assert.deepEqual(JSON.parse(result.stdout), {
+        number: 7,
+        url: 'https://github.com/acme/widget/pull/7',
+        title: 'A PR',
+        state: 'OPEN',
+        isDraft: false,
+        headRefOid: head,
+        mergeable: 'MERGEABLE',
+        reviewDecision: 'APPROVED',
+        checksSummary: 'success',
+      })
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails a truncated pr:inspect response instead of returning broken JSON', async () => {
+    const gh = shim('yes x | head -c 2000')
+    const result = await runGhAction({
+      action: 'pr:inspect',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      maxOutputBytes: 100,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.truncated, true)
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /truncated/u)
+  })
+
+  it('fails truncated repo file and compare results instead of forwarding a prefix', async () => {
+    const gh = shim('yes x | head -c 200')
+    const base = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const file = await runGhAction({
+      action: 'repo:file',
+      values: { ref: base, path: 'a.txt' },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      maxOutputBytes: 50,
+      env: { PATH: process.env.PATH },
+    })
+    const compare = await runGhAction({
+      action: 'repo:compare',
+      values: { base, head },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      maxOutputBytes: 50,
+      env: { PATH: process.env.PATH },
+    })
+    for (const result of [file, compare]) {
+      assert.equal(result.truncated, true)
+      assert.equal(result.code, 1)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, /output was truncated; refusing to return a partial result/u)
+    }
+  })
+
+  it('rejects non-UTF-8 repo file and compare output instead of replacing bytes', async () => {
+    const gh = shim("printf '\\377\\000A'")
+    const base = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const file = await runGhAction({
+      action: 'repo:file',
+      values: { ref: base, path: 'binary.bin' },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    const compare = await runGhAction({
+      action: 'repo:compare',
+      values: { base, head },
+      repo: 'acme/widget',
+      token: 't',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    for (const result of [file, compare]) {
+      assert.equal(result.code, 1)
+      assert.equal(result.stdout, '')
+      assert.equal(result.truncated, false)
+      assert.match(result.stderr, /not valid UTF-8; refusing to return changed content/u)
+    }
+  })
+
+  it('runs auth:status without a repository and without a --repo argument', async () => {
+    const gh = shim(
+      'if [ "$1" = "--version" ]; then echo "gh version 2.103.0 (2026-10-21)"; exit 0; fi\n' +
+        'printf "%s|%s\\n" "$*" "$GH_TOKEN"',
+    )
+    const result = await runGhAction({
+      action: 'auth:status',
+      values: { hostname: 'GitHub.com' },
+      token: 'app-token',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.equal(
+      result.stdout.trim(),
+      'auth status --no-refresh --active --hostname github.com|app-token',
+    )
+  })
+
+  it('refuses auth:status on a gh release older than --no-refresh', async () => {
+    const gh = shim(
+      'if [ "$1" = "--version" ]; then echo "gh version 2.102.9 (2026-01-01)"; exit 0; fi\n' +
+        'echo SHOULD_NOT_RUN',
+    )
+    const result = await runGhAction({
+      action: 'auth:status',
+      values: { hostname: 'github.com' },
+      token: 'app-token',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /auth:status requires gh 2\.103\.0 or newer/u)
+  })
+
+  it('preserves timedOut when the gh version probe exceeds the action deadline', async () => {
+    const gh = shim(`if [ "$1" = "--version" ]; then sleep 5; exit 0; fi
+echo SHOULD_NOT_RUN`)
+    const result = await runGhAction({
+      action: 'auth:status',
+      values: { hostname: 'github.com' },
+      token: 'app-token',
+      ghPath: gh,
+      timeoutMs: 150,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.equal(result.truncated, false)
+    assert.equal(result.timedOut, true)
+    assert.match(result.stderr, /gh --version timed out after \d+ms/u)
+  })
+})

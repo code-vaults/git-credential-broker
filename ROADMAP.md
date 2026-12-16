@@ -6,7 +6,9 @@ catalog, the `gcb gh` broker/client path and the host image with `gh` are implem
 delegation covers creation, review, replies, edits and catalogued actions; live reload, audit
 rotation/retention, the per-host action rate limit and `gcb doctor`'s config digest/last-reload
 report are implemented. The remaining large piece is config-defined actions; the plugin and skills
-are later phases.
+are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb gh repo file`,
+`gcb gh repo compare` and `gcb gh auth status`) are implemented in the same action catalog
+(gcb#176).
 
 ## Locked decisions
 
@@ -23,6 +25,25 @@ are later phases.
 - **Actions execute on the host.** The broker parses one allowed `gh` command, mints a token for that
   action, runs `gh` on the host, returns its output, and revokes the token. **No action token ever
   enters the container.**
+- **Forge panel reads are catalogued `gcb gh` actions, not a forge protocol.** `pr inspect` runs a
+  fixed GraphQL read and prints GitHub-native JSON (`--brief` selects a lighter query and subset);
+  `repo file` reads the contents API in raw form; `repo compare` reads a compare diff between two
+  pinned full commits; `auth status` runs the read-only
+  `gh auth status --no-refresh --active --hostname <host>` and prints no token. `--no-refresh` keeps `gh`
+  from refreshing or writing its stored credential; the app-broker person route may renew the
+  broker's own authorized-person token before running `gh`, while the host route uses the named
+  account as-is and uses `--no-refresh` for its account-token lookup when gh supports it; a named
+  account must have its own gh configuration for `auth status`. `pr inspect` filters
+  cross-repository closing issues to the PR repository or an allowlisted repository. They sit
+  in the one action
+  catalog alongside the existing `pr list` and `pr diff` reads and use the same
+  allowlist, caps, timeouts and identity routes; the socket daemon's existing action audit is
+  unchanged. Auditing host-channel actions is intentionally out of scope for this change and is a
+  separate follow-up (gcb#178). No caller-supplied query, endpoint or gh
+  argument is accepted, no DSH types live in gcb, and `auth` remains hard-denied except for that
+  read-only status. `auth status` requires gh 2.103.0 or newer (the `--no-refresh` release) and its
+  `--hostname` is bound to the broker host policy case-insensitively and lowercased before gh sees
+  it.
 - **Merge is not an agent action.** `pr:merge` is denied by default; a human merges. Action tokens
   therefore never carry `contents: write`.
 - **The host broker stays.** App-authored PRs are skipped by some automated reviewers (CodeRabbit),
@@ -45,7 +66,8 @@ are later phases.
   the container-facing skill.
 - **Tokens are minted per action and revoked in `finally`.** GitHub installation tokens have a fixed
   one-hour lifetime; a shorter expiry cannot be requested. Per-action execution timeouts are the
-  configurable control.
+  configurable control. The awaited revoke is capped at 5 seconds, inside the client's 30-second
+  response grace, so a slow revoke cannot hold a completed action past its response deadline.
 
 ## Brand and names (target)
 
@@ -228,8 +250,14 @@ host_broker:
       is refused.
 - [ ] Built-in hard denies (not configurable on): `api`, `auth`, `extension`, `alias`, `config`,
       `secret`, `repo delete`, `release create/edit/upload/download/delete`, `gist`, `ssh-key`, `gpg-key`, `codespace`,
-      `run download`, `workflow run`, `pr checkout`, `pr merge`; flags `--web`, `--hostname`,
-      `--input`, `--template-file`, `--body-file` (the client converts a body file to `--body`).
+      `run download`, `workflow run`, `pr checkout`, `pr merge`; flags `--web`, `--input`,
+      `--template-file`, `--body-file` (the client converts a body file to `--body`).
+      **Exception:** the fixed `auth:status` action is the only allowed `auth` command and its fixed
+      `--hostname` flag is its host selector; its fixed `--no-refresh` keeps `gh` from refreshing
+      its stored credential and requires gh 2.103.0 or newer, its host selector must match the
+      broker host policy case-insensitively, and the host channel requires a named host account.
+      No other action accepts `--hostname` (the common `--host` flag remains the broker host
+      selector).
 - [ ] Resolve the repository:
   - from the container checkout's remotes, or an explicit `-R`;
   - the broker validates it against the effective allowlist and injects `--repo`;
@@ -257,7 +285,8 @@ host_broker:
   - mint per action with only that action's permissions;
   - never cache;
   - `finally`-revoke on success, failure, and timeout;
-  - if revoke fails, log host-side and report that the token expires on its own.
+  - bound the awaited revoke so it fits inside the response grace;
+  - if revoke fails or times out, log host-side and report that the token expires on its own.
 - [ ] Single-source action catalog (table below): one declarative table drives the permission
       preflight, token mint, command table and docs; configured actions extend it under the Phase 1
       rules. A test rejects drift between catalog, preflight, mint and docs, and rejects any built-in
@@ -389,6 +418,8 @@ Account selection:
   - an App action on an uninstalled repository returns a clear error that names `--as-user`;
   - never silently fall back from App to person.
 - [ ] Audit the host-user action with `as_user`, repo, operation, and outcome; never the token.
+      Host-channel action auditing is intentionally out of scope for #177 and is a separate follow-up
+      (gcb#178).
 - [ ] Concurrency: the host broker serves one request per account at a time only if the underlying `gh`
       state requires it; per-account config directories make parallel accounts safe.
 - [ ] `pr create` head handling:
@@ -450,6 +481,39 @@ actionable error, and a failed `pr create` returns `pr-create-failed` without a 
   - pre-push hook;
   - Git proxy for ref-level enforcement;
   - `glab`/GitLab provider.
+
+## Forge panel read actions (gcb#176)
+
+The read-only data path for the DSH forge panel (idsh#166), implemented as ordinary `gcb gh`
+actions. The DSH mapping stays in idsh; gcb returns GitHub-native data and keeps only GitHub
+concepts.
+
+- [x] `gcb gh pr inspect <number> [--repo owner/name] [--brief]`: fixed GraphQL read (full and
+      lighter brief documents in `packages/core/src/pr-inspect.ts`), JSON output with GitHub's enum
+      spellings, derived `mergeReady`/`mergeMethods`/`branchUpdates`/`checksSummary`/review-thread
+      counts, check and reviewer truncation flags, and the `--brief` subset carrying `headRefOid`.
+      The rollup retains superseded check runs, so checks are keyed by stable workflow identity
+      (name, app, workflow, event) with the highest check-run database id winning; an old
+      cancelled/failed run is replaced by the newer attempt, while same-named checks from
+      different workflows/apps remain distinct. Duplicate job names inside one workflow/app/event
+      are treated as one check identity, not separate siblings.
+- [x] `gcb gh repo file [--repo owner/name] --ref <commit> --path <path>`: fixed raw contents read
+      with full-commit and repository-relative path validation.
+- [x] `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>`: fixed
+      compare diff between two pinned full commits with the unified-diff media type.
+- [x] `gcb gh auth status --hostname <host>`: fixed read-only readiness probe (`--no-refresh` and
+      `--active` for
+      gh, 2.103.0+), no repository and no token output; `--as-user` (person or host account)
+      required, with the host channel requiring a named account; `--hostname` bound to the policy
+      host and lowercased; the sole `auth` exception. The app-broker person route may renew the
+      broker's own authorized-person token before gh runs; the `gh` guard is non-refreshing, and
+      the host route's named-account token lookup also uses `--no-refresh` on supported gh.
+- [x] Reuse `gcb gh pr list --head <branch> --state open --limit 100 --json …` and
+      `gcb gh pr diff <number> --patch` for head lookup and diffs.
+- [x] Tests with a fake gh and recorded fixtures; README/AGENTS updates and a changeset.
+- [ ] Later, separate decisions: writes (`markReady`, `merge`, reviews/comments, `setViewed`,
+      `setAutoMerge`) and further reads (`commits`, `compare`, `mergeBase`, `readReview`, viewer
+      lists). Merge remains not an agent action by default.
 
 ## Handoff rules
 

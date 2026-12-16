@@ -82,7 +82,7 @@ async function exchange(
   }
   const { noun, needed } = KINDS[request.kind ?? 'pull-request']
   const gitDir = findGitDir(process.cwd())
-  if (gitDir === undefined && request.repo === undefined) {
+  if (gitDir === undefined && request.repo === undefined && request.kind !== 'action') {
     fail('--as-user needs --repo outside a git checkout')
   }
   const dir = gitDir === undefined ? globalChannelDir() : channelDir(gitDir)

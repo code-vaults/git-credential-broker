@@ -11,6 +11,7 @@
  * It has no other power than the catalogued actions: it cannot push or merge, and it never runs a
  * shell; the program it calls is configuration, and it is called with an argument list built here.
  */
+import { isUtf8 } from 'node:buffer'
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import {
   existsSync,
@@ -47,6 +48,9 @@ import {
   PACKAGE_VERSION,
   canonicalPath,
   apiBodyJson,
+  shapeGhActionOutput,
+  MAX_STREAM_JSON_BYTES,
+  resultStreamJsonBytes,
   HOST,
   REPOSITORY,
   ANSWER_TIMEOUT_MS,
@@ -54,8 +58,11 @@ import {
   type HostRequest,
   type HostResult,
   type HostPushRequest,
+  actionHostProblem,
   buildGhArgv,
   getGhAction,
+  parseGhVersion,
+  ghVersionAtLeast,
   type BrokerConfig,
   fail,
   listFlag,
@@ -68,6 +75,7 @@ import { parseDocument } from 'yaml'
 
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
+import { checkGhVersion } from '../gh-version.ts'
 import { applyProxyChoice, fetcherFor, parseProxy, type ProxyChoice } from '../http.ts'
 import { hostConfig, parseAllowEntry, repoAllowed } from '../policy.ts'
 import { isPublicRepository } from '../public-repo.ts'
@@ -103,6 +111,10 @@ export interface BoundedResult {
   readonly stdout: string
   readonly stderr: string
   readonly code: number
+  /** True when either stream was cut at the host's byte cap. */
+  readonly truncated?: boolean
+  /** True when `requireUtf8` asked for validation and stdout was not valid UTF-8. */
+  readonly invalidUtf8?: boolean
 }
 
 /**
@@ -115,7 +127,13 @@ export interface BoundedResult {
 export function runBounded(
   command: string,
   args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; writeCaveat?: boolean },
+  options: {
+    cwd: string
+    env: NodeJS.ProcessEnv
+    timeoutMs: number
+    writeCaveat?: boolean
+    requireUtf8?: boolean
+  },
 ): Promise<BoundedResult> {
   return new Promise(resolve => {
     let child
@@ -128,7 +146,7 @@ export function runBounded(
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (error) {
-      resolve({ stdout: '', stderr: (error as Error).message, code: 1 })
+      resolve({ stdout: '', stderr: (error as Error).message, code: 1, truncated: false })
       return
     }
 
@@ -147,6 +165,7 @@ export function runBounded(
     let errBytes = 0
     let outCut = false
     let errCut = false
+    const rawOut: Buffer[] = []
     let timedOut = false
     let settled = false
 
@@ -166,6 +185,9 @@ export function runBounded(
       if (stream === 'out') {
         out += text
         outBytes += piece.length
+        if (options.requireUtf8 === true) {
+          rawOut.push(Buffer.from(piece))
+        }
         if (piece.length < chunk.length) {
           outCut = true
         }
@@ -216,7 +238,15 @@ export function runBounded(
         }
         err += timeoutNote
       }
-      resolve({ ...result, stdout: out, stderr: err })
+      resolve({
+        ...result,
+        stdout: out,
+        stderr: err,
+        truncated: outCut || errCut,
+        ...(options.requireUtf8 === true
+          ? { invalidUtf8: !outCut && !isUtf8(Buffer.concat(rawOut)) }
+          : {}),
+      })
     }
 
     child.on('close', (code, signal) => {
@@ -611,7 +641,15 @@ async function sweep(
     }
 
     const problems = requestProblems(request)
-    if (dir === globalChannelDir() && request.repo === undefined) {
+    let repoLessAction = false
+    if (request.kind === 'action') {
+      try {
+        repoLessAction = getGhAction(request.action).noRepo === true
+      } catch {
+        // The action route reports an unknown action; this is only the channel check.
+      }
+    }
+    if (dir === globalChannelDir() && request.repo === undefined && !repoLessAction) {
       problems.push('the global channel needs an explicit repo')
     }
     if (problems.length > 0) {
@@ -714,6 +752,9 @@ function hasInheritedToken(env: NodeJS.ProcessEnv, host = 'github.com'): boolean
   return false
 }
 
+/** The gh release that introduced `--no-refresh` for `auth token`/`auth status`. */
+const GH_NO_REFRESH_VERSION = '2.103.0'
+
 /** Ask gh for one named account's token without switching the active account. */
 function accountToken(
   command: string,
@@ -721,24 +762,54 @@ function accountToken(
   dir: string,
   host: string,
   account: string,
+  noRefresh = false,
 ): string | undefined {
   const env: NodeJS.ProcessEnv = { ...process.env, GH_CONFIG_DIR: dir }
   clearInheritedTokens(env)
   delete env['GH_HOST']
+  const args = [...extra, 'auth', 'token', '--hostname', host, '--user', account]
+  if (noRefresh) {
+    const support = ghNoRefreshSupport(command, extra)
+    if (support === 'unknown') {
+      throw new Error(
+        'could not determine whether gh supports --no-refresh; refusing the account token lookup',
+      )
+    }
+    if (support === 'supported') {
+      args.push('--no-refresh')
+    }
+  }
   try {
-    const token = execFileSync(
-      command,
-      [...extra, 'auth', 'token', '--hostname', host, '--user', account],
-      {
-        env,
-        encoding: 'utf8',
-        timeout: 5_000,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      },
-    ).trim()
+    const token = execFileSync(command, args, {
+      env,
+      encoding: 'utf8',
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
     return token === '' ? undefined : token
   } catch {
     return undefined
+  }
+}
+
+/** Whether the configured gh supports `--no-refresh` for `auth token`, or cannot be determined. */
+function ghNoRefreshSupport(
+  command: string,
+  extra: readonly string[],
+): 'supported' | 'older' | 'unknown' {
+  try {
+    const output = execFileSync(command, [...extra, '--version'], {
+      encoding: 'utf8',
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return parseGhVersion(output) === undefined
+      ? 'unknown'
+      : ghVersionAtLeast(output, GH_NO_REFRESH_VERSION)
+        ? 'supported'
+        : 'older'
+  } catch {
+    return 'unknown'
   }
 }
 
@@ -749,8 +820,9 @@ function forkEnv(
   host: string,
   command = 'gh',
   extra: readonly string[] = [],
+  noRefreshToken = false,
 ): NodeJS.ProcessEnv {
-  const env = hostEnv(proxy, account, command, host, extra)
+  const env = hostEnv(proxy, account, command, host, extra, noRefreshToken)
   // gh chooses between GH_TOKEN and GH_ENTERPRISE_TOKEN by host; forcing GH_HOST is what keeps an
   // inherited token from selecting another instance. Named accounts already had their tokens removed.
   env['GH_HOST'] = host
@@ -763,6 +835,7 @@ function hostEnv(
   command = 'gh',
   host = 'github.com',
   extra: readonly string[] = [],
+  noRefreshToken = false,
 ): NodeJS.ProcessEnv {
   const env = { ...process.env }
   if (account !== undefined) {
@@ -774,12 +847,12 @@ function hostEnv(
         clearInheritedTokens(env)
         delete env['GH_HOST']
         env['GH_CONFIG_DIR'] = dir
-      } else if (hasInheritedToken(env, host)) {
+      } else if (!noRefreshToken && hasInheritedToken(env, host)) {
         // A token exported for this broker is the identity; keep it and use the directory for
         // settings only.
         env['GH_CONFIG_DIR'] = dir
       } else {
-        const token = accountToken(command, extra, dir, host, account)
+        const token = accountToken(command, extra, dir, host, account, noRefreshToken)
         if (token === undefined) {
           throw new Error(
             `gh config for account ${JSON.stringify(account)} is logged in as ${JSON.stringify(active)}, and gh auth token --user ${account} found no token`,
@@ -788,10 +861,15 @@ function hostEnv(
         setHostToken(env, host, token)
         env['GH_CONFIG_DIR'] = dir
       }
-    } else if (!hasInheritedToken(env, host)) {
-      throw new Error(
-        `no gh config for account ${JSON.stringify(account)} at ${dir}, and no inherited token for ${host}`,
-      )
+    } else {
+      const inherited = hasInheritedToken(env, host)
+      if (noRefreshToken || !inherited) {
+        throw new Error(
+          noRefreshToken && inherited
+            ? `no gh config for account ${JSON.stringify(account)} at ${dir}; an inherited token is not accepted for this action`
+            : `no gh config for account ${JSON.stringify(account)} at ${dir}, and no inherited token for ${host}`,
+        )
+      }
     }
     // Without an account directory the inherited token is the identity. gh gives GH_TOKEN priority
     // over GH_CONFIG_DIR, so leave it in place rather than inventing a directory for it.
@@ -1283,11 +1361,23 @@ async function openOne(
 
   if (request.kind === 'action') {
     const host = request.host ?? 'github.com'
+    const actionRepo = request.repo
     let action: ReturnType<typeof getGhAction>
     try {
       action = getGhAction(request.action)
     } catch (error) {
       return { error: (error as Error).message }
+    }
+    const noRefreshToken = action.fixedArgs?.includes('--no-refresh') === true
+    if (action.personOnly === true && request.account === undefined) {
+      return { error: `action ${request.action} needs --as-user <login> on the host route` }
+    }
+    if (action.noRepo !== true && actionRepo === undefined) {
+      return { error: `action ${request.action} needs a repository` }
+    }
+    const hostProblem = actionHostProblem(request.action, request.values, host)
+    if (hostProblem !== undefined) {
+      return { error: hostProblem }
     }
     try {
       if (actionDenied(host, request.action)) {
@@ -1313,11 +1403,29 @@ async function openOne(
       }
     }
 
-    const runAction = async (env: NodeJS.ProcessEnv): Promise<HostResult> => {
+    const runAction = async (
+      env: NodeJS.ProcessEnv,
+      allowRelatedRepository?: (repository: string) => boolean,
+    ): Promise<HostResult> => {
       const deadline = Date.now() + action.timeoutSeconds * 1_000
+      const repoArg = actionRepo
+      if (action.minimumGhVersion !== undefined) {
+        const version = await checkGhVersion({
+          action: action.name,
+          minimum: action.minimumGhVersion,
+          command,
+          args: extra,
+          cwd: repo,
+          env,
+          timeoutMs: Math.max(1, deadline - Date.now()),
+        })
+        if (version.problem !== undefined) {
+          return { stdout: '', stderr: `${version.problem}\n`, code: 1 }
+        }
+      }
       if (action.target === 'issue') {
         try {
-          buildGhArgv(request.action, request.values, request.repo)
+          buildGhArgv(request.action, request.values, repoArg)
         } catch (error) {
           return { error: (error as Error).message }
         }
@@ -1330,7 +1438,7 @@ async function openOne(
           [
             ...extra,
             'api',
-            `repos/${request.repo}/issues/${String(number)}`,
+            `repos/${repoArg ?? ''}/issues/${String(number)}`,
             '--jq',
             '.pull_request != null',
           ],
@@ -1349,13 +1457,105 @@ async function openOne(
       }
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
-        const argv = buildGhArgv(request.action, request.values, request.repo, bodyFile)
-        const result = await runBounded(command, [...extra, ...argv], {
+        const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
+        const bounded = await runBounded(command, [...extra, ...argv], {
           cwd: repo,
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
+          requireUtf8: action.requireUtf8 === true,
         })
+        const withDiagnosis = (message: string): string => {
+          const diagnosis = bounded.stderr
+          if (diagnosis === '') {
+            return message
+          }
+          const combine = (prefix: string): string =>
+            prefix === '' || prefix.endsWith('\n') ? `${prefix}${message}` : `${prefix}\n${message}`
+          const whole = combine(diagnosis)
+          if (resultStreamJsonBytes(whole) <= MAX_STREAM_JSON_BYTES) {
+            return whole
+          }
+          if (resultStreamJsonBytes(message) > MAX_STREAM_JSON_BYTES) {
+            return message
+          }
+          // Keep the refusal visible: trim the diagnosis prefix until it and the refusal fit the
+          // escaped envelope that writeResult would otherwise clamp.
+          const points = Array.from(diagnosis)
+          let low = 0
+          let high = points.length
+          let best = ''
+          while (low <= high) {
+            const middle = Math.floor((low + high) / 2)
+            const prefix = points.slice(0, middle).join('')
+            if (resultStreamJsonBytes(combine(prefix)) <= MAX_STREAM_JSON_BYTES) {
+              best = prefix
+              low = middle + 1
+            } else {
+              high = middle - 1
+            }
+          }
+          return combine(best)
+        }
+        if (action.failOnTruncation === true && bounded.truncated === true) {
+          return {
+            stdout: '',
+            stderr: withDiagnosis(
+              `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
+            ),
+            code: 1,
+          }
+        }
+        if (action.requireUtf8 === true && bounded.invalidUtf8 === true) {
+          return {
+            stdout: '',
+            stderr: withDiagnosis(
+              `the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
+            ),
+            code: 1,
+          }
+        }
+        let result: HostResult = {
+          stdout: bounded.stdout,
+          stderr: bounded.stderr,
+          code: bounded.code,
+        }
+        if (
+          action.failOnTruncation === true &&
+          (resultStreamJsonBytes(result.stdout ?? '') > MAX_STREAM_JSON_BYTES ||
+            resultStreamJsonBytes(result.stderr ?? '') > MAX_STREAM_JSON_BYTES)
+        ) {
+          return {
+            stdout: '',
+            stderr: withDiagnosis(
+              `the ${action.name} result would exceed the ${MAX_STREAM_JSON_BYTES}-byte escaped result-stream budget; refusing to return a partial result\n`,
+            ),
+            code: 1,
+          }
+        }
+        if (result.code === 0 && action.transform !== undefined) {
+          try {
+            const shaped = shapeGhActionOutput(
+              action.name,
+              request.values,
+              result.stdout ?? '',
+              allowRelatedRepository,
+            )
+            if (resultStreamJsonBytes(shaped) > MAX_STREAM_JSON_BYTES) {
+              return {
+                stdout: '',
+                stderr: `the shaped ${action.name} output exceeds the ${MAX_STREAM_JSON_BYTES}-byte escaped result-envelope budget\n`,
+                code: 1,
+              }
+            }
+            result = {
+              ...result,
+              stdout: shaped,
+            }
+          } catch (error) {
+            return { stdout: '', stderr: `${(error as Error).message}\n`, code: 1 }
+          }
+        }
         return result
       }
       if (body === undefined) {
@@ -1376,12 +1576,29 @@ async function openOne(
     if (hostBlock === null) {
       return { error: `no configuration for ${host}` }
     }
+    const allowRelatedRepository = (repository: string): boolean =>
+      (actionRepo !== undefined && repository.toLowerCase() === actionRepo.toLowerCase()) ||
+      repoAllowed(hostBlock.allow, repository)
+    if (action.noRepo === true) {
+      try {
+        return await runAction(
+          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+          allowRelatedRepository,
+        )
+      } catch (error) {
+        return { error: (error as Error).message }
+      }
+    }
+    const targetRepo = actionRepo
+    if (targetRepo === undefined) {
+      return { error: `action ${request.action} needs a repository` }
+    }
     let allowedByFork = false
-    if (!repoAllowed(hostBlock.allow, request.repo) && hostBlock.allowFork === true) {
+    if (!repoAllowed(hostBlock.allow, targetRepo) && hostBlock.allowFork === true) {
       allowedByFork = await forkAllows(
         host,
         hostBlock.allow,
-        request.repo,
+        targetRepo,
         request.proxy,
         command,
         extra,
@@ -1389,29 +1606,35 @@ async function openOne(
         repo,
       )
     }
-    if (!repoAllowed(hostBlock.allow, request.repo) && !allowedByFork) {
+    if (!repoAllowed(hostBlock.allow, targetRepo) && !allowedByFork) {
       const allowedPublic = action.readOnly === true && hostBlock.allowPublicRead === true
       if (!allowedPublic) {
-        return { error: `repository ${request.repo} is not in the allowlist for ${host}` }
+        return { error: `repository ${targetRepo} is not in the allowlist for ${host}` }
       }
       try {
         const apiBaseUrl = 'apiBaseUrl' in hostBlock ? hostBlock.apiBaseUrl : undefined
         const apiVersion = 'apiVersion' in hostBlock ? hostBlock.apiVersion : undefined
-        if (!(await repoIsPublic(host, request.repo, request.proxy, apiBaseUrl, apiVersion))) {
-          return { error: `repository ${request.repo} is not public` }
+        if (!(await repoIsPublic(host, targetRepo, request.proxy, apiBaseUrl, apiVersion))) {
+          return { error: `repository ${targetRepo} is not public` }
         }
       } catch (error) {
         return { error: (error as Error).message }
       }
       try {
-        return await runAction(forkEnv(request.proxy, request.account, host, command, extra))
+        return await runAction(
+          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+          allowRelatedRepository,
+        )
       } catch (error) {
         return { error: (error as Error).message }
       }
     }
 
-    return personRun(host, request.repo, allowedByFork ? () => true : allowed, async host =>
-      runAction(forkEnv(request.proxy, request.account, host, command, extra)),
+    return personRun(host, targetRepo, allowedByFork ? () => true : allowed, async host =>
+      runAction(
+        forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+        allowRelatedRepository,
+      ),
     )
   }
 

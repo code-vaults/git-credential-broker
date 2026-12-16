@@ -28,13 +28,19 @@ review, reply, edit and catalogued-action routes), using the `gh-<login>` config
 this machine. The catalogued-action route is what `gcb gh <action> --as-user <login>` uses; it is
 validated against the same action catalog and allowlist, never raw argv.
 
+The same route serves the read-only forge panel actions (`pr inspect`, `repo file`, `repo compare`
+and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`).
+Auditing host-channel actions is intentionally out of scope for this change and is a separate
+follow-up (gcb#178); the socket daemon remains the audit writer when `auditPath` is configured.
+
 See the [repository README](https://github.com/code-vaults/git-credential-broker#readme) for the
 configuration reference, allowlist rules and deployment shapes.
 
 ## Requirements
 
 - Node.js 24 or newer
-- `gh` for the host-broker person routes and catalogued execution
+- `gh` for the host-broker person routes and catalogued execution (`auth status` needs 2.103.0 or
+  newer for its fixed `--no-refresh`; `--active` needs 2.57.0+)
 - a GitHub App private key outside every directory the container can write
 
 ## License
