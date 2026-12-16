@@ -55,6 +55,9 @@ const DEFAULT_API = 'https://api.github.com'
 /** GitHub refuses a JWT whose `exp` is more than this many seconds after `iat`. */
 const MAX_JWT_LIFETIME_SECONDS = 600
 
+/** Cap on the awaited action-token revoke, inside the client's 30-second response grace. */
+const REVOKE_TIMEOUT_MS = 5_000
+
 /** Access levels, ordered, so a requested level can be compared against the granted one. */
 const ACCESS_LEVELS: Record<string, number> = { read: 1, write: 2, admin: 3 }
 
@@ -79,6 +82,8 @@ export interface GithubAppProviderOptions {
   readonly ghPath?: string
   /** Host-side diagnostics. */
   readonly log?: (message: string) => void
+  /** Cap on the awaited action-token revoke, so a slow revoke stays inside the response grace. */
+  readonly revokeTimeoutMs?: number
 }
 
 /** Options for {@link signAppJwt}. */
@@ -176,6 +181,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
     now = () => Date.now(),
     ghPath,
     log = () => {},
+    revokeTimeoutMs = REVOKE_TIMEOUT_MS,
   } = options
 
   const privateKeyPem = cfg.privateKeyPem
@@ -877,6 +883,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
                 'x-github-api-version': apiVersion,
                 'user-agent': 'gcb',
               },
+              signal: AbortSignal.timeout(revokeTimeoutMs),
             })
             if (!response.ok) {
               let detail = ''

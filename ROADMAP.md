@@ -58,7 +58,8 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
   the container-facing skill.
 - **Tokens are minted per action and revoked in `finally`.** GitHub installation tokens have a fixed
   one-hour lifetime; a shorter expiry cannot be requested. Per-action execution timeouts are the
-  configurable control.
+  configurable control. The awaited revoke is capped at 5 seconds, inside the client's 30-second
+  response grace, so a slow revoke cannot hold a completed action past its response deadline.
 
 ## Brand and names (target)
 
@@ -275,7 +276,8 @@ host_broker:
   - mint per action with only that action's permissions;
   - never cache;
   - `finally`-revoke on success, failure, and timeout;
-  - if revoke fails, log host-side and report that the token expires on its own.
+  - bound the awaited revoke so it fits inside the response grace;
+  - if revoke fails or times out, log host-side and report that the token expires on its own.
 - [ ] Single-source action catalog (table below): one declarative table drives the permission
       preflight, token mint, command table and docs; configured actions extend it under the Phase 1
       rules. A test rejects drift between catalog, preflight, mint and docs, and rejects any built-in
