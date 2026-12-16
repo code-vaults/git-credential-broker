@@ -1,9 +1,10 @@
 /**
  * Minimum gh release checks for fixed actions that need a newer flag.
  *
- * `gcb gh auth status` is read-only and must not refresh stored credentials, so it always passes
- * `--no-refresh`; that flag arrived in gh 2.103.0 with expiring credentials. The version is checked
- * before the action runs instead of falling back to a refreshing read on an older gh.
+ * `gcb gh auth status` is read-only and must not let `gh` refresh its stored credentials, so it
+ * always passes `--no-refresh`; that flag arrived in gh 2.103.0 with expiring credentials. The
+ * version is checked before the action runs instead of falling back to a refreshing read on an
+ * older gh.
  */
 
 /**

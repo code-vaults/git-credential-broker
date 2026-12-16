@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer'
 /**
  * `host` — the host broker for typed person actions: create, review, reply, edit, run catalogued
  * actions, and fork with the gh account each request names.
@@ -12,6 +11,7 @@ import { isUtf8 } from 'node:buffer'
  * It has no other power than the catalogued actions: it cannot push or merge, and it never runs a
  * shell; the program it calls is configuration, and it is called with an argument list built here.
  */
+import { isUtf8 } from 'node:buffer'
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import {
   existsSync,

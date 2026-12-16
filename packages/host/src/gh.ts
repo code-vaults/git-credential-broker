@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer'
 /**
  * Run one catalogued `gh` action as the App, with the action's short-lived token.
  *
@@ -6,6 +5,7 @@ import { isUtf8 } from 'node:buffer'
  * boundary: a temp HOME/GH_CONFIG_DIR, a minimal environment, no shell, a hard timeout and an
  * output ceiling. The host user's gh configuration and token are never read.
  */
+import { isUtf8 } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
