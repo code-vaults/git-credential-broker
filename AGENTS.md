@@ -122,10 +122,14 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
   reads also reject non-UTF-8 output instead of forwarding replacement characters.
   Action audit records are written by the socket daemon to `auditPath` when it is configured; the
-  host broker writes a separate single-writer file beside it, `host-<auditPath basename>`, with the
-  same action fields and retention settings. The host broker never writes the daemon's file and no
-  cross-process lock is used; host audit settings follow a host config reload, while the daemon's
-  audit settings require a restart.
+  host broker writes a separate host-resolved file, `hostAuditPath` or (when `auditPath` is set)
+  `<config directory>/log/host-audit.jsonl`, with the same common action fields and the same
+  `auditMaxBytes`/`auditKeep` retention settings. The two files have one writer each, must not
+  overlap each other or a rotation segment, and use no cross-process lock. Host audit settings are
+  fixed when the host first opens its audit file and require a restart, as do the daemon's; an unavailable host audit destination
+  refuses the action before dispatch. Only dispatched host actions are audited (pre-dispatch
+  refusals must not let a denied channel consume host retention), and free-form audit fields must
+  stay length-bounded.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.

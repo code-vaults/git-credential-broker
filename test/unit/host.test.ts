@@ -36,7 +36,7 @@ import {
   writeHostBroker,
   writeRequest,
 } from '../../packages/core/src/host-request.ts'
-import { hostAuditPath } from '../../packages/host/src/audit.ts'
+import { defaultHostAuditPath } from '../../packages/host/src/audit.ts'
 import {
   dropOwnMarker,
   hostStatusPath,
@@ -1672,7 +1672,7 @@ describe('the host action route', () => {
       assert.match(result?.error ?? '', /boom/u)
       assert.equal('auditReason' in (result ?? {}), false)
       assert.equal(existsSync(marker), false)
-      const records = readFileSync(hostAuditPath(auditFile), 'utf8')
+      const records = readFileSync(defaultHostAuditPath(config), 'utf8')
         .trim()
         .split('\n')
         .map(line => JSON.parse(line) as Record<string, unknown>)

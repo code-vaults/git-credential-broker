@@ -17,6 +17,7 @@ import type {
 import { GH_ACTION_NAMES, HOST } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
+import { auditPathsOverlap, defaultHostAuditPath } from './audit.ts'
 import { parseAllowEntry } from './policy.ts'
 
 /** The file every command looks for when no configuration path is given. */
@@ -423,6 +424,25 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
     errors.push('auditPath must be a string when present')
   }
 
+  const hostAuditRaw = raw['hostAuditPath']
+  if (hostAuditRaw !== undefined && hostAuditRaw !== null && typeof hostAuditRaw !== 'string') {
+    errors.push('hostAuditPath must be a string when present')
+  }
+  const effectiveHostAuditPath =
+    typeof hostAuditRaw === 'string' && hostAuditRaw !== ''
+      ? hostAuditRaw
+      : source !== '<config>' && !source.startsWith('<')
+        ? defaultHostAuditPath(source)
+        : undefined
+  if (
+    typeof auditRaw === 'string' &&
+    auditRaw !== '' &&
+    effectiveHostAuditPath !== undefined &&
+    auditPathsOverlap(path.resolve(auditRaw), path.resolve(effectiveHostAuditPath))
+  ) {
+    errors.push('auditPath must not overlap the host audit path or its rotation segments')
+  }
+
   const auditMaxRaw = raw['auditMaxBytes']
   if (
     auditMaxRaw !== undefined &&
@@ -562,6 +582,9 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
     socketPath: typeof socketPathRaw === 'string' ? socketPathRaw : '',
     socketMode: typeof socketModeRaw === 'number' ? socketModeRaw : 0o660,
     auditPath: typeof auditRaw === 'string' ? auditRaw : null,
+    ...(typeof hostAuditRaw === 'string' && hostAuditRaw !== ''
+      ? { hostAuditPath: hostAuditRaw }
+      : {}),
     auditMaxBytes: typeof auditMaxRaw === 'number' ? auditMaxRaw : undefined,
     auditKeep: typeof auditKeepRaw === 'number' ? auditKeepRaw : undefined,
     ...(actions === undefined ? {} : { actions }),

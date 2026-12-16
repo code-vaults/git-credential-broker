@@ -21,14 +21,28 @@ import {
   rmSync,
   statSync,
 } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 import type { AuditSink } from 'gcb-core'
 
-/** The host broker's single-writer audit file beside the daemon's audit file. */
-export function hostAuditPath(auditPath: string): string {
-  const file = basename(auditPath)
-  return join(dirname(auditPath), `host-${file === '' ? 'audit.jsonl' : file}`)
+/** The host-resolved default host audit file, outside the container's audit path. */
+export function defaultHostAuditPath(configPath: string): string {
+  return join(dirname(resolve(configPath)), 'log', 'host-audit.jsonl')
+}
+
+/** Whether two audit file names, or one's rotation segment, would share storage. */
+export function auditPathsOverlap(left: string, right: string): boolean {
+  if (left === right) {
+    return true
+  }
+  const rotationOf = (base: string, candidate: string): boolean => {
+    if (!candidate.startsWith(`${base}.`)) {
+      return false
+    }
+    const suffix = candidate.slice(base.length + 1)
+    return suffix !== '' && /^\d+$/u.test(suffix)
+  }
+  return rotationOf(left, right) || rotationOf(right, left)
 }
 
 /** The default audit segment size: 10 MiB. */
@@ -57,6 +71,8 @@ export interface AuditOptions {
   keep?: number
   /** Prefix for audit failure messages. */
   label?: string
+  /** Throw when this sink cannot write or rotate, instead of only reporting it. */
+  strict?: boolean
   /** Clock, injectable for tests. */
   now?: () => number
   /** Where write failures are reported. */
@@ -112,9 +128,17 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
     maxBytes = AUDIT_MAX_BYTES,
     keep = AUDIT_KEEP,
     label = 'gcb daemon',
+    strict = false,
     now = () => Date.now(),
     stderr = process.stderr,
   } = options
+
+  const fail = (message: string, error: unknown): void => {
+    if (strict) {
+      throw new Error(`${label}: ${message}: ${(error as Error).message}`, { cause: error })
+    }
+    stderr.write(`${label}: ${message}: ${(error as Error).message}\n`)
+  }
 
   let secured = false
   if (path) {
@@ -133,7 +157,7 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
           ensureAuditFile(path)
           secured = true
         } catch (error) {
-          stderr.write(`${label}: audit recreate failed: ${(error as Error).message}\n`)
+          fail('audit recreate failed', error)
           return
         }
       }
@@ -144,20 +168,20 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
           try {
             rotateAuditFile(path, keep)
           } catch (error) {
-            stderr.write(`${label}: audit rotation failed: ${(error as Error).message}\n`)
+            fail('audit rotation failed', error)
           }
           try {
             ensureAuditFile(path)
             secured = true
           } catch (error) {
             secured = false
-            stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
+            fail('audit recreate failed', error)
             return
           }
         }
         appendFileSync(path, line, { mode: 0o600 })
       } catch (error) {
-        stderr.write(`${label}: audit write failed: ${(error as Error).message}\n`)
+        fail('audit write failed', error)
       }
     },
     close(): Promise<void> {

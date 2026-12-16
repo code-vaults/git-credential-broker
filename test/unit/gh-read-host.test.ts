@@ -18,7 +18,7 @@ import {
   type HostResult,
 } from '../../packages/core/src/host-request.ts'
 import { shapePrInspectOutput } from '../../packages/core/src/pr-inspect.ts'
-import { hostAuditPath } from '../../packages/host/src/audit.ts'
+import { defaultHostAuditPath } from '../../packages/host/src/audit.ts'
 import { runHostBroker } from '../../packages/host/src/commands/host.ts'
 
 const HEAD_A = 'a'.repeat(40)
@@ -202,8 +202,8 @@ function makeFixture(allowed: readonly string[] = ['acme/widget']): Fixture {
   const script = join(root, 'fake-gh.cjs')
   writeFileSync(script, FAKE_GH, 'utf8')
   const auditFile = join(root, 'audit.jsonl')
-  const hostAuditFile = hostAuditPath(auditFile)
   const config = join(root, 'broker.config.yml')
+  const hostAuditFile = defaultHostAuditPath(config)
   writeFileSync(
     config,
     `socketPath: ${join(root, 'broker.sock')}
@@ -423,6 +423,31 @@ describe('host broker read-only gh actions', () => {
       assert.equal(hostAudit[0]?.['event'], 'action')
       assert.equal(hostAudit[0]?.['action'], 'repo:file')
       assert.equal(hostAudit[0]?.['repo'], 'acme/widget')
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses an action when its configured host audit destination is unavailable', async () => {
+    const fixture = makeFixture()
+    try {
+      writeFileSync(join(fixture.root, 'blocked'), 'not a directory', 'utf8')
+      writeFileSync(
+        fixture.config,
+        readFileSync(fixture.config, 'utf8') +
+          `hostAuditPath: ${join(fixture.root, 'blocked', 'host-audit.jsonl')}\n`,
+        'utf8',
+      )
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.match(result?.error ?? '', /host audit unavailable/u)
+      assert.deepEqual(fixture.calls(), [])
     } finally {
       fixture.cleanup()
     }
@@ -959,11 +984,7 @@ describe('host broker read-only gh actions', () => {
         /auth:status needs --as-user <login> on the host route/u,
       )
       assert.deepEqual(fixture.calls(), [])
-      const hostAudit = fixture.hostAudit()
-      assert.equal(hostAudit.length, 1)
-      assert.equal(hostAudit[0]?.['decision'], 'deny')
-      assert.equal(hostAudit[0]?.['action'], 'auth:status')
-      assert.match(String(hostAudit[0]?.['reason']), /needs --as-user <login>/u)
+      assert.deepEqual(fixture.hostAudit(), [])
     } finally {
       fixture.cleanup()
     }

@@ -2,4 +2,4 @@
 "gcb-host": patch
 ---
 
-Write host-channel action audit records to a separate `host-<basename>` file beside the daemon's `auditPath`, using the same action fields and retention settings without a cross-process lock.
+Write host-channel action audit records to a separate host-resolved audit file (`hostAuditPath`, defaulting beside the host config), with the same common action fields and retention settings, bounded fields, pre-dispatch refusals excluded and no cross-process lock.
