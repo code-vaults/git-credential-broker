@@ -58,8 +58,6 @@ import {
   type HostRequest,
   type HostResult,
   type HostPushRequest,
-  type HostActionRequest,
-  type AuditSink,
   actionHostProblem,
   buildGhArgv,
   getGhAction,
@@ -75,7 +73,6 @@ import {
 } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
-import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
@@ -455,49 +452,6 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     const block = blockFor(host)
     return block !== null && repoAllowed(block.allow, repo)
   }
-  let auditSink: AuditSink | undefined
-  /** Audit one host-broker action without its output: account, action, repo and outcome only. */
-  const auditAction = (
-    request: HostActionRequest,
-    result: HostResult,
-    durationMs: number,
-  ): void => {
-    try {
-      const loaded = configFor()
-      auditSink ??= createAudit({
-        path: loaded.auditPath,
-        maxBytes: loaded.auditMaxBytes,
-        keep: loaded.auditKeep,
-      })
-      let spec: ReturnType<typeof getGhAction> | undefined
-      try {
-        spec = getGhAction(request.action)
-      } catch {
-        // An unknown action is audited without its catalog metadata.
-      }
-      auditSink.record({
-        event: 'action',
-        decision: result.error === undefined ? 'allow' : 'deny',
-        host: request.host ?? 'github.com',
-        repo: request.repo ?? null,
-        session: typeof request.session === 'string' ? request.session.slice(0, 128) : null,
-        helper_pid:
-          typeof request.pid === 'number' && Number.isInteger(request.pid) ? request.pid : null,
-        action: request.action,
-        command: spec?.command.join(' ') ?? null,
-        permissions: spec?.permissions ?? null,
-        identity: 'user',
-        as_user: request.account ?? null,
-        duration_ms: durationMs,
-        exit_code: result.code ?? null,
-        ...(result.error === undefined
-          ? {}
-          : { code: 'provider-error', reason: result.error.slice(0, 300) }),
-      })
-    } catch (error) {
-      warn(`could not audit the action: ${(error as Error).message}`)
-    }
-  }
   const extra = listFlag(args, 'arg')
   const interval = Number(args.value('interval') ?? '5')
   if (!Number.isFinite(interval) || interval < 1) {
@@ -611,17 +565,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       // must not stop the host broker serving every other root, under Restart=always least of all.
       try {
         advertise(dir)
-        await sweep(
-          dir,
-          repo,
-          command,
-          extra,
-          allowed,
-          blockFor,
-          actionDenied,
-          actionRateLimited,
-          auditAction,
-        )
+        await sweep(dir, repo, command, extra, allowed, blockFor, actionDenied, actionRateLimited)
       } catch (error) {
         warn(`could not serve ${repo}: ${(error as Error).message}`)
       }
@@ -664,7 +608,6 @@ async function sweep(
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
-  auditAction: (request: HostActionRequest, result: HostResult, durationMs: number) => void,
 ): Promise<number> {
   let answered = 0
   const reclaimed = reclaimAbandoned(dir)
@@ -725,7 +668,6 @@ async function sweep(
       answered += 1
       continue
     }
-    const startedAt = Date.now()
     const result = await openOne(
       repo,
       command,
@@ -736,9 +678,6 @@ async function sweep(
       actionDenied,
       actionRateLimited,
     )
-    if (request.kind === 'action') {
-      auditAction(request, result, Date.now() - startedAt)
-    }
     writeResult(dir, id, result)
     removeRequest(dir, id)
     if (result.error === undefined) {

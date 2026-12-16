@@ -29,9 +29,9 @@ this machine. The catalogued-action route is what `gcb gh <action> --as-user <lo
 validated against the same action catalog and allowlist, never raw argv.
 
 The same route serves the read-only forge panel actions (`pr inspect`, `repo file`, `repo compare`
-and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`), and the host
-broker audits host-executed actions through its configured `auditPath` without writing their
-output.
+and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`).
+Auditing host-channel actions is intentionally out of scope for this change and is a separate
+follow-up (gcb#178); the socket daemon remains the audit writer when `auditPath` is configured.
 
 See the [repository README](https://github.com/code-vaults/git-credential-broker#readme) for the
 configuration reference, allowlist rules and deployment shapes.

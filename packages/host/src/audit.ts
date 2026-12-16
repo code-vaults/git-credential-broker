@@ -7,9 +7,8 @@
  * stays broker-owned.
  *
  * The file rotates before a write would exceed the configured size; older files are kept up to the
- * configured count. Writes and rotation are synchronous and serialized across processes with a lock
- * beside the active file, so two brokers sharing one audit path cannot discard each other's rotated
- * segments.
+ * configured count. Rotation is deliberately synchronous: a request that is being audited should
+ * not race a rotate that is moving its own log file.
  */
 import {
   appendFileSync,
@@ -25,8 +24,6 @@ import {
 import { dirname } from 'node:path'
 
 import type { AuditSink } from 'gcb-core'
-
-import { withFileLock } from './file-lock.ts'
 
 /** The default audit segment size: 10 MiB. */
 export const AUDIT_MAX_BYTES = 10 * 1024 * 1024
@@ -52,8 +49,6 @@ export interface AuditOptions {
   maxBytes?: number
   /** How many rotated files to retain, excluding the active file. */
   keep?: number
-  /** How long a record waits for another process's audit write or rotation. */
-  lockWaitMs?: number
   /** Clock, injectable for tests. */
   now?: () => number
   /** Where write failures are reported. */
@@ -108,7 +103,6 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
     path = null,
     maxBytes = AUDIT_MAX_BYTES,
     keep = AUDIT_KEEP,
-    lockWaitMs,
     now = () => Date.now(),
     stderr = process.stderr,
   } = options
@@ -125,46 +119,34 @@ export function createAudit(options: AuditOptions = {}): AuditSink {
       if (path === null) {
         return
       }
-      try {
-        mkdirSync(dirname(path), { recursive: true })
-      } catch (error) {
-        stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
-        return
+      if (!secured || !existsSync(path)) {
+        try {
+          ensureAuditFile(path)
+          secured = true
+        } catch (error) {
+          stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
+          return
+        }
       }
       const line = `${JSON.stringify({ ts: new Date(now()).toISOString(), ...redact(event) })}\n`
       try {
-        withFileLock(
-          path,
-          () => {
-            if (!secured || !existsSync(path)) {
-              try {
-                ensureAuditFile(path)
-                secured = true
-              } catch (error) {
-                stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
-                return
-              }
-            }
-            const size = statSync(path).size
-            if (size > 0 && size + Buffer.byteLength(line) > maxBytes) {
-              try {
-                rotateAuditFile(path, keep)
-              } catch (error) {
-                stderr.write(`gcb daemon: audit rotation failed: ${(error as Error).message}\n`)
-              }
-              try {
-                ensureAuditFile(path)
-                secured = true
-              } catch (error) {
-                secured = false
-                stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
-                return
-              }
-            }
-            appendFileSync(path, line, { mode: 0o600 })
-          },
-          lockWaitMs,
-        )
+        const size = statSync(path).size
+        if (size > 0 && size + Buffer.byteLength(line) > maxBytes) {
+          try {
+            rotateAuditFile(path, keep)
+          } catch (error) {
+            stderr.write(`gcb daemon: audit rotation failed: ${(error as Error).message}\n`)
+          }
+          try {
+            ensureAuditFile(path)
+            secured = true
+          } catch (error) {
+            secured = false
+            stderr.write(`gcb daemon: audit recreate failed: ${(error as Error).message}\n`)
+            return
+          }
+        }
+        appendFileSync(path, line, { mode: 0o600 })
       } catch (error) {
         stderr.write(`gcb daemon: audit write failed: ${(error as Error).message}\n`)
       }

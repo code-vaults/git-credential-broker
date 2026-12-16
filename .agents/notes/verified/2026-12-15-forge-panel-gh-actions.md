@@ -93,10 +93,9 @@ because there is no installation repository to mint a token for.
   gh, and `buildGhArgv` lowercases it.
 - A repository-less action is flagged `noRepo`: the app broker skips the repository allowlist and
   path requirement, the host broker skips repository allowlist/fork checks, and the client omits
-  `--repo` and the channel `path`. When an `auditPath` is configured, the host broker audits
-  host-executed actions (without their stdout/stderr) through it, alongside the app broker's
-  existing action audit; the default `auditPath` is `null` (discard), and the host route refuses
-  some malformed or invalid requests before its audit call.
+  `--repo` and the channel `path`. The socket daemon's existing action audit is unchanged; auditing
+  host-channel actions is intentionally out of scope for this change and is a separate follow-up
+  (gcb#178), so the host broker does not write the daemon's audit file.
 
 ## Verification
 
@@ -106,8 +105,8 @@ because there is no installation repository to mint a token for.
   status dedupe and truncation), hostname normalization/binding and gh version comparison.
 - `test/unit/gh-read-host.test.ts`: the host-broker route with a fake gh serving recorded fixtures,
   allowlist refusal before gh, raw file and compare diffs, host-account selection, hostname
-  binding, the gh minimum-version refusal, the escaped result-envelope budget and the host audit
-  record.
+  binding, the gh minimum-version refusal, the escaped result-envelope budget and that host
+  actions leave the daemon audit file untouched.
 - `test/unit/gh-read-client.test.ts`: both `--as-user` routes, no-repository requests, `--hostname`
   host selection and refusals, repo compare commit validation, and a direct-socket hostname
   mismatch.

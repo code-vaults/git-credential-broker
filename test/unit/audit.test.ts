@@ -1,6 +1,6 @@
 /** Audit rotation, retention and redaction. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -83,40 +83,6 @@ describe('the audit log', () => {
       sink.record({ event: 'second' })
       await sink.close()
       assert.match(readFileSync(path, 'utf8'), /second/u)
-      rmSync(root, { recursive: true, force: true })
-      sink.record({ event: 'third' })
-      assert.match(readFileSync(path, 'utf8'), /third/u)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  it('serializes writes with the audit lock', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'gcb-audit-lock-'))
-    const path = join(root, 'audit.jsonl')
-    const lock = `${path}.lock`
-    try {
-      const errors: string[] = []
-      const sink = createAudit({
-        path,
-        maxBytes: 120,
-        keep: 2,
-        lockWaitMs: 80,
-        stderr: {
-          write(message: string) {
-            errors.push(message)
-            return true
-          },
-        } as NodeJS.WritableStream,
-      })
-      writeFileSync(lock, String(process.pid), { mode: 0o600 })
-      sink.record({ event: 1 })
-      assert.equal(readFileSync(path, 'utf8'), '')
-      assert.match(errors.join(''), /timed out waiting for the lock/u)
-      rmSync(lock)
-      sink.record({ event: 2 })
-      assert.match(readFileSync(path, 'utf8'), /"event":2/u)
-      assert.equal(existsSync(lock), false)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

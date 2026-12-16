@@ -1,6 +1,6 @@
 /**
  * The read-only gh actions through the host broker: fixed argv, shaped output, allowlist before gh,
- * host-account selection and the host-side audit record.
+ * host-account selection and that host actions do not write the daemon audit log.
  */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -346,7 +346,7 @@ async function withHome<T>(home: string, work: () => Promise<T>): Promise<T> {
 }
 
 describe('host broker read-only gh actions', () => {
-  it('shapes pr:inspect into one JSON object and audits the action', async () => {
+  it('shapes pr:inspect into one JSON object without writing the daemon audit log', async () => {
     const fixture = makeFixture()
     try {
       const stdout = fullResponse()
@@ -364,15 +364,7 @@ describe('host broker read-only gh actions', () => {
       assert.ok(args.includes('name=widget'))
       assert.ok(args.includes('number=7'))
       assert.equal(args.includes('--repo'), false)
-      const audit = fixture.audit()
-      assert.equal(audit.length, 1)
-      assert.equal(audit[0]?.['event'], 'action')
-      assert.equal(audit[0]?.['action'], 'pr:inspect')
-      assert.equal(audit[0]?.['repo'], 'acme/widget')
-      assert.equal(audit[0]?.['identity'], 'user')
-      assert.equal(audit[0]?.['decision'], 'allow')
-      assert.equal(audit[0]?.['exit_code'], 0)
-      assert.equal(JSON.stringify(audit[0]).includes('A PR'), false)
+      assert.deepEqual(fixture.audit(), [])
     } finally {
       fixture.cleanup()
     }
@@ -490,7 +482,7 @@ describe('host broker read-only gh actions', () => {
         '-H',
         'Accept: application/vnd.github.diff',
       ])
-      assert.equal(fixture.audit()[0]?.['action'], 'repo:compare')
+      assert.deepEqual(fixture.audit(), [])
     } finally {
       fixture.cleanup()
     }
@@ -665,9 +657,7 @@ describe('host broker read-only gh actions', () => {
           '--hostname',
           'github.com',
         ])
-        const audit = fixture.audit()
-        assert.equal(audit[0]?.['action'], 'auth:status')
-        assert.equal(audit[0]?.['repo'], null)
+        assert.deepEqual(fixture.audit(), [])
 
         fixture.write('auth', { stderr: 'not logged in\n', exitCode: 1 })
         const failId = fixture.request(
@@ -698,7 +688,7 @@ describe('host broker read-only gh actions', () => {
       const call = fixture.calls().find(candidate => candidate.args[0] === 'auth')
       assert.equal(call?.env['GH_CONFIG_DIR'], join(fixture.root, '.config', 'gh-alice'))
       assert.equal(call?.env['GH_HOST'], 'github.com')
-      assert.equal(fixture.audit()[0]?.['as_user'], 'alice')
+      assert.deepEqual(fixture.audit(), [])
     } finally {
       fixture.cleanup()
     }
@@ -920,10 +910,7 @@ describe('host broker read-only gh actions', () => {
       assert.match(fixture.result(inspect)?.error ?? '', /not in the allowlist/u)
       assert.match(fixture.result(file)?.error ?? '', /not in the allowlist/u)
       assert.deepEqual(fixture.calls(), [])
-      assert.equal(
-        fixture.audit().every(record => record['decision'] === 'deny'),
-        true,
-      )
+      assert.deepEqual(fixture.audit(), [])
     } finally {
       fixture.cleanup()
     }

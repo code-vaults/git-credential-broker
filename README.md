@@ -303,12 +303,10 @@ The JSON commands print only the JSON result on stdout. If a transformed JSON re
 the broker's output cap or would exceed the result envelope's escaped budget, the command fails with
 exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`.
 
-Audit records require a configured `auditPath`; the default `null` discards them. When configured,
-an action is recorded as an `action` event once it reaches the broker's audit path, including
-host-broker actions when a host account is selected (without stdout/stderr). The host route refuses
-some malformed or invalid requests before its audit call, so those early refusals are not recorded.
-Audit writes and rotation are serialized across processes with a lock beside the active file
-(`<auditPath>.lock`); a stale lock is reported and must be removed by the operator.
+Audit records require a configured `auditPath`; the default `null` discards them. The socket daemon
+writes these records when it handles an action; that existing audit behavior is unchanged. Auditing
+host-channel actions is intentionally out of scope for this change and is a separate follow-up
+(gcb#178); the host broker therefore does not write to or rotate the daemon's audit file.
 
 ## Set up the GitHub App first
 

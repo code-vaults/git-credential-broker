@@ -123,6 +123,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   partial success; the app route refuses a cut result the same way, and the host route also
   refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
   reads also reject non-UTF-8 output instead of forwarding replacement characters.
+  Action audit records are written by the socket daemon when `auditPath` is configured; auditing
+  host-channel actions is intentionally out of scope for this change and is a separate follow-up
+  (gcb#178), so the host broker does not write the daemon's audit file.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.
