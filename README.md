@@ -240,6 +240,8 @@ object on stdout, with GitHub's own values and enum spellings:
   separate siblings. Status contexts keep only the newest per context name;
 - `reviewThreads` with `total`, `unresolved` and `truncated` (counted up to 100; `truncated`
   marks both counts as lower bounds), and `closingIssues` with `closingIssuesTruncated`.
+  `closingIssues` is filtered to the PR's repository or an allowlisted repository; filtering an
+  entry also marks `closingIssuesTruncated`.
 
 `--brief` runs a lighter fixed query and prints only
 `{number,url,title,state,isDraft,headRefOid,mergeable,reviewDecision,checksSummary}`. The query,
@@ -274,16 +276,20 @@ never returned as success.
 is refused with exit code 1 and empty stdout on both routes, instead of being returned with
 replacement characters (`U+FFFD`) that are not in the file.
 
-`auth status` runs the fixed read-only `gh auth status --no-refresh --hostname <host>` and prints
-no token. `--no-refresh` is fixed in the catalog so `gh` reports its stored credential without
+`auth status` runs the fixed read-only `gh auth status --no-refresh --active --hostname <host>` and
+prints no token. `--active` limits the readiness exit status to the active (selected) account, so
+another saved account on the host cannot make a healthy selected account fail. `--no-refresh` is
+fixed in the catalog so `gh` reports its stored credential without
 refreshing or writing it; it needs GitHub CLI 2.103.0 or newer, and an older `gh` is refused before
 the command runs. On the app-broker person route (bare `--as-user`), the broker may renew its own
 authorized-person token before running `gh`, which rotates and writes the broker's person-token
 file; the host route (`--as-user <login>`) uses the selected host `gh` account without that broker
 renewal, and its named-account token lookup also passes `--no-refresh` when gh supports it
 (2.103.0+), falling back to the existing lookup on older gh and refusing the lookup if the gh
-version cannot be determined. This is the only allowed `auth` command; every other `auth` command
-stays on the hard-deny list.
+version cannot be determined. A named host account must resolve from its own `gh-<login>`
+configuration; for `auth status`, an inherited token without that configuration is refused rather
+than reported as the named account. This is the only allowed `auth` command; every other `auth`
+command stays on the hard-deny list.
 
 It has no repository, so it requires `--as-user` (bare for the broker's authorized person, or
 `--as-user <login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host
@@ -301,6 +307,8 @@ Audit records require a configured `auditPath`; the default `null` discards them
 an action is recorded as an `action` event once it reaches the broker's audit path, including
 host-broker actions when a host account is selected (without stdout/stderr). The host route refuses
 some malformed or invalid requests before its audit call, so those early refusals are not recorded.
+Audit writes and rotation are serialized across processes with a lock beside the active file
+(`<auditPath>.lock`); a stale lock is reported and must be removed by the operator.
 
 ## Set up the GitHub App first
 

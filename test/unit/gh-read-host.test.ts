@@ -378,6 +378,52 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('filters cross-repository closing issues by the host allowlist', async () => {
+    const fixture = makeFixture()
+    try {
+      const response = JSON.parse(fullResponse()) as {
+        data: { repository: { pullRequest: { closingIssuesReferences: unknown } } }
+      }
+      response.data.repository.pullRequest.closingIssuesReferences = {
+        totalCount: 2,
+        nodes: [
+          {
+            number: 5,
+            title: 'An issue',
+            state: 'OPEN',
+            url: 'https://github.com/acme/widget/issues/5',
+            repository: { name: 'widget', owner: { login: 'acme' } },
+          },
+          {
+            number: 9,
+            title: 'Another issue',
+            state: 'OPEN',
+            url: 'https://github.com/elsewhere/other/issues/9',
+            repository: { name: 'other', owner: { login: 'elsewhere' } },
+          },
+        ],
+      }
+      fixture.write('full', { stdout: JSON.stringify(response) })
+      const id = fixture.request('pr:inspect', { number: 7 }, { repo: 'acme/widget' })
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.equal(result?.code, 0)
+      const parsed = JSON.parse(result?.stdout ?? '{}') as {
+        closingIssues: { repository: { owner: string; name: string }; number: number }[]
+        closingIssuesTruncated: boolean
+      }
+      assert.deepEqual(
+        parsed.closingIssues.map(
+          issue => `${issue.repository.owner}/${issue.repository.name}#${issue.number}`,
+        ),
+        ['acme/widget#5'],
+      )
+      assert.equal(parsed.closingIssuesTruncated, true)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('uses the lighter query and shape for pr:inspect --brief', async () => {
     const fixture = makeFixture()
     try {
@@ -615,6 +661,7 @@ describe('host broker read-only gh actions', () => {
           'auth',
           'status',
           '--no-refresh',
+          '--active',
           '--hostname',
           'github.com',
         ])
@@ -679,7 +726,7 @@ describe('host broker read-only gh actions', () => {
       )
       assert.deepEqual(
         calls.find(call => call.args[0] === 'auth' && call.args[1] === 'status')?.args,
-        ['auth', 'status', '--no-refresh', '--hostname', 'github.com'],
+        ['auth', 'status', '--no-refresh', '--active', '--hostname', 'github.com'],
       )
     } finally {
       fixture.cleanup()
@@ -742,6 +789,66 @@ describe('host broker read-only gh actions', () => {
         ['--version'],
       )
     } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses auth:status for a named account when only an inherited token exists', async () => {
+    const fixture = makeFixture()
+    const previous = process.env['GH_TOKEN']
+    process.env['GH_TOKEN'] = 'ghp_inherited'
+    try {
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { account: 'alice' })
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
+      assert.match(
+        fixture.result(id)?.error ?? '',
+        /no gh config for account "alice".*inherited token is not accepted/u,
+      )
+      assert.deepEqual(fixture.calls(), [])
+    } finally {
+      if (previous === undefined) {
+        delete process.env['GH_TOKEN']
+      } else {
+        process.env['GH_TOKEN'] = previous
+      }
+      fixture.cleanup()
+    }
+  })
+
+  it('ignores an inherited token and fetches the named account token for auth:status', async () => {
+    const fixture = makeFixture()
+    const previous = process.env['GH_TOKEN']
+    process.env['GH_TOKEN'] = 'ghp_inherited'
+    try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      writeFileSync(
+        join(fixture.root, '.config', 'gh-alice', 'hosts.yml'),
+        'github.com:\n  user: bob\n',
+        'utf8',
+      )
+      fixture.write('auth', { stdout: 'ghs_alice\n' })
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { account: 'alice' })
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
+      assert.equal(fixture.result(id)?.code, 0)
+      const calls = fixture.calls()
+      assert.deepEqual(
+        calls.find(call => call.args[0] === 'auth' && call.args[1] === 'token')?.args,
+        ['auth', 'token', '--hostname', 'github.com', '--user', 'alice', '--no-refresh'],
+      )
+      assert.equal(
+        calls.find(call => call.args[0] === 'auth' && call.args[1] === 'status')?.env['GH_TOKEN'],
+        'ghs_alice',
+      )
+    } finally {
+      if (previous === undefined) {
+        delete process.env['GH_TOKEN']
+      } else {
+        process.env['GH_TOKEN'] = previous
+      }
       fixture.cleanup()
     }
   })

@@ -29,7 +29,7 @@ this machine. The catalogued-action route is what `gcb gh <action> --as-user <lo
 validated against the same action catalog and allowlist, never raw argv.
 
 The same route serves the read-only forge panel actions (`pr inspect`, `repo file`, `repo compare`
-and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh`), and the host
+and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`), and the host
 broker audits host-executed actions through its configured `auditPath` without writing their
 output.
 
@@ -40,7 +40,7 @@ configuration reference, allowlist rules and deployment shapes.
 
 - Node.js 24 or newer
 - `gh` for the host-broker person routes and catalogued execution (`auth status` needs 2.103.0 or
-  newer for its fixed `--no-refresh`)
+  newer for its fixed `--no-refresh`; `--active` needs 2.57.0+)
 - a GitHub App private key outside every directory the container can write
 
 ## License

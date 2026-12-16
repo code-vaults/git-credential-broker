@@ -39,7 +39,7 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   are endpoint placeholders only (`inputOnly`), so both sides of the diff are pinned; stdout is
   the unified diff and a gh failure keeps its diagnostics (the client maps a nonzero exit to 1).
 - `gcb gh auth status --hostname <host>` runs the fixed read-only
-  `gh auth status --no-refresh --hostname <host>` with no token in its output. It is the narrow
+  `gh auth status --no-refresh --active --hostname <host>` with no token in its output. It is the narrow
   read-only exception to the `auth` hard deny. `--no-refresh` arrived in gh 2.103.0, so the action
   carries `minimumGhVersion: '2.103.0'`; both executors check `gh --version` before running and
   refuse an older gh rather than falling back to a refreshing read. `--no-refresh` keeps `gh`
@@ -47,7 +47,8 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   broker may renew its own authorized-person token before running `gh` (rotating and writing the
   broker's person-token file), while the host route uses the named host account as-is and passes
   `--no-refresh` for its account-token lookup when gh supports it (2.103.0+), refusing that lookup
-  if the version cannot be determined. It has no
+  if the version cannot be determined, and the named account must resolve from its own
+  `gh-<login>` configuration rather than an inherited token. It has no
   repository (`noRepo`) and requires a person identity (`personOnly`): bare `--as-user` uses the
   broker's authorized person, `--as-user <login>` uses the host `gh` account, and the app identity
   is refused. The host channel refuses an omitted account for this action before dispatch.

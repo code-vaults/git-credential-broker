@@ -914,15 +914,29 @@ function parseBriefResult(stdout: string): PrInspectBriefResult {
  *
  * @param stdout - What `gh api graphql` printed.
  * @param brief - Whether the lighter `--brief` shape was asked for.
+ * @param allowRelatedRepository - Policy predicate for closing-issue repositories.
  * @returns The GitHub-native result object.
  * @throws When the response is missing the fields the fixed query asked for.
  */
 export function readPrInspect(
   stdout: string,
   brief: boolean,
+  allowRelatedRepository?: (repository: string) => boolean,
 ): PrInspectResult | PrInspectBriefResult {
   try {
-    return brief ? parseBriefResult(stdout) : parseFullResult(stdout)
+    if (brief) {
+      return parseBriefResult(stdout)
+    }
+    const result = parseFullResult(stdout)
+    if (allowRelatedRepository === undefined) {
+      return result
+    }
+    const closingIssues = result.closingIssues.filter(issue =>
+      allowRelatedRepository(`${issue.repository.owner}/${issue.repository.name}`),
+    )
+    return closingIssues.length === result.closingIssues.length
+      ? result
+      : { ...result, closingIssues, closingIssuesTruncated: true }
   } catch (error) {
     if (error instanceof ShapeError) {
       throw new Error(`pr inspect: ${error.message}`, { cause: error })
@@ -936,8 +950,13 @@ export function readPrInspect(
  *
  * @param stdout - What `gh api graphql` printed.
  * @param brief - Whether the lighter `--brief` shape was asked for.
+ * @param allowRelatedRepository - Policy predicate for closing-issue repositories.
  * @returns One JSON object followed by a newline.
  */
-export function shapePrInspectOutput(stdout: string, brief: boolean): string {
-  return `${JSON.stringify(readPrInspect(stdout, brief))}\n`
+export function shapePrInspectOutput(
+  stdout: string,
+  brief: boolean,
+  allowRelatedRepository?: (repository: string) => boolean,
+): string {
+  return `${JSON.stringify(readPrInspect(stdout, brief, allowRelatedRepository))}\n`
 }

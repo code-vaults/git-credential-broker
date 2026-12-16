@@ -29,10 +29,12 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
   fixed GraphQL read and prints GitHub-native JSON (`--brief` selects a lighter query and subset);
   `repo file` reads the contents API in raw form; `repo compare` reads a compare diff between two
   pinned full commits; `auth status` runs the read-only
-  `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` keeps `gh`
+  `gh auth status --no-refresh --active --hostname <host>` and prints no token. `--no-refresh` keeps `gh`
   from refreshing or writing its stored credential; the app-broker person route may renew the
   broker's own authorized-person token before running `gh`, while the host route uses the named
-  account as-is and uses `--no-refresh` for its account-token lookup when gh supports it. They sit
+  account as-is and uses `--no-refresh` for its account-token lookup when gh supports it; a named
+  account must have its own gh configuration for `auth status`. `pr inspect` filters
+  cross-repository closing issues to the PR repository or an allowlisted repository. They sit
   in the one action
   catalog alongside the existing `pr list` and `pr diff` reads and use the same
   allowlist, audit, caps, timeouts and identity routes. No caller-supplied query, endpoint or gh
@@ -495,7 +497,8 @@ concepts.
       with full-commit and repository-relative path validation.
 - [x] `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>`: fixed
       compare diff between two pinned full commits with the unified-diff media type.
-- [x] `gcb gh auth status --hostname <host>`: fixed read-only readiness probe (`--no-refresh` for
+- [x] `gcb gh auth status --hostname <host>`: fixed read-only readiness probe (`--no-refresh` and
+      `--active` for
       gh, 2.103.0+), no repository and no token output; `--as-user` (person or host account)
       required, with the host channel requiring a named account; `--hostname` bound to the policy
       host and lowercased; the sole `auth` exception. The app-broker person route may renew the

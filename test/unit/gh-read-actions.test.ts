@@ -307,7 +307,7 @@ describe('the read-only action catalog entries', () => {
     assert.equal(auth.noRepo, true)
     assert.equal(auth.personOnly, true)
     assert.equal(auth.hostFlag, 'hostname')
-    assert.deepEqual(auth.fixedArgs, ['--no-refresh'])
+    assert.deepEqual(auth.fixedArgs, ['--no-refresh', '--active'])
     assert.equal(auth.minimumGhVersion, '2.103.0')
     assert.deepEqual(auth.permissions, {})
     assert.deepEqual(
@@ -401,6 +401,7 @@ describe('the read-only action catalog entries', () => {
       'auth',
       'status',
       '--no-refresh',
+      '--active',
       '--hostname',
       'github.com',
     ])
@@ -676,6 +677,50 @@ describe('pr inspect output shaping', () => {
     assert.equal(result.checks[0]?.['name'], 'ci/legacy')
     assert.equal(result.checks[0]?.['state'], 'SUCCESS')
     assert.equal(result.checksSummary, 'success')
+  })
+
+  it('filters closing issues whose repository policy is not allowed', () => {
+    const response = fullResponse(
+      pullRequest({
+        closingIssuesReferences: {
+          totalCount: 2,
+          nodes: [
+            {
+              number: 5,
+              title: 'An issue',
+              state: 'OPEN',
+              url: 'https://github.com/acme/widget/issues/5',
+              repository: { name: 'widget', owner: { login: 'acme' } },
+            },
+            {
+              number: 9,
+              title: 'Another issue',
+              state: 'OPEN',
+              url: 'https://github.com/elsewhere/other/issues/9',
+              repository: { name: 'other', owner: { login: 'elsewhere' } },
+            },
+          ],
+        },
+      }),
+    )
+    const result = JSON.parse(
+      shapeGhActionOutput(
+        'pr:inspect',
+        { number: 7 },
+        response,
+        repository => repository === 'acme/widget',
+      ),
+    ) as {
+      closingIssues: { repository: { owner: string; name: string }; number: number }[]
+      closingIssuesTruncated: boolean
+    }
+    assert.deepEqual(
+      result.closingIssues.map(
+        issue => `${issue.repository.owner}/${issue.repository.name}#${issue.number}`,
+      ),
+      ['acme/widget#5'],
+    )
+    assert.equal(result.closingIssuesTruncated, true)
   })
 
   it('refuses an upstream response that does not have the queried shape', () => {

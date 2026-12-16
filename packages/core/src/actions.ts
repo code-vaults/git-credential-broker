@@ -468,7 +468,7 @@ const REPO_COMPARE: GhAction = {
 const AUTH_STATUS: GhAction = {
   name: 'auth:status',
   command: ['auth', 'status'],
-  fixedArgs: ['--no-refresh'],
+  fixedArgs: ['--no-refresh', '--active'],
   minimumGhVersion: '2.103.0',
   positionals: [],
   flags: [{ name: 'hostname', type: 'string', required: true, format: 'host' }],

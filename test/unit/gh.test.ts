@@ -608,7 +608,10 @@ describe('runGhAction read-only forge actions', { skip: onWindows }, () => {
       env: { PATH: process.env.PATH },
     })
     assert.equal(result.code, 0)
-    assert.equal(result.stdout.trim(), 'auth status --no-refresh --hostname github.com|app-token')
+    assert.equal(
+      result.stdout.trim(),
+      'auth status --no-refresh --active --hostname github.com|app-token',
+    )
   })
 
   it('refuses auth:status on a gh release older than --no-refresh', async () => {

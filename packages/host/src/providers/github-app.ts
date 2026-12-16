@@ -859,6 +859,9 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       }
       let result: ActionRunResult
       let warning: string | undefined
+      const allowRelatedRepository = (repository: string): boolean =>
+        repository.toLowerCase() === request.full.toLowerCase() ||
+        repoAllowed(cfg.allow, repository)
       try {
         result = await runGhAction({
           action: request.action,
@@ -869,6 +872,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           ghPath,
           env: process.env,
           proxy: request.proxy,
+          allowRelatedRepository,
         })
       } catch (error) {
         result = { ...NO_RUN, error: error instanceof Error ? error.message : String(error) }

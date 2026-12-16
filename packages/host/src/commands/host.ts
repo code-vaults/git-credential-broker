@@ -908,7 +908,7 @@ function hostEnv(
         clearInheritedTokens(env)
         delete env['GH_HOST']
         env['GH_CONFIG_DIR'] = dir
-      } else if (hasInheritedToken(env, host)) {
+      } else if (!noRefreshToken && hasInheritedToken(env, host)) {
         // A token exported for this broker is the identity; keep it and use the directory for
         // settings only.
         env['GH_CONFIG_DIR'] = dir
@@ -922,10 +922,15 @@ function hostEnv(
         setHostToken(env, host, token)
         env['GH_CONFIG_DIR'] = dir
       }
-    } else if (!hasInheritedToken(env, host)) {
-      throw new Error(
-        `no gh config for account ${JSON.stringify(account)} at ${dir}, and no inherited token for ${host}`,
-      )
+    } else {
+      const inherited = hasInheritedToken(env, host)
+      if (noRefreshToken || !inherited) {
+        throw new Error(
+          noRefreshToken && inherited
+            ? `no gh config for account ${JSON.stringify(account)} at ${dir}; an inherited token is not accepted for this action`
+            : `no gh config for account ${JSON.stringify(account)} at ${dir}, and no inherited token for ${host}`,
+        )
+      }
     }
     // Without an account directory the inherited token is the identity. gh gives GH_TOKEN priority
     // over GH_CONFIG_DIR, so leave it in place rather than inventing a directory for it.
@@ -1459,7 +1464,10 @@ async function openOne(
       }
     }
 
-    const runAction = async (env: NodeJS.ProcessEnv): Promise<HostResult> => {
+    const runAction = async (
+      env: NodeJS.ProcessEnv,
+      allowRelatedRepository?: (repository: string) => boolean,
+    ): Promise<HostResult> => {
       const deadline = Date.now() + action.timeoutSeconds * 1_000
       const repoArg = actionRepo
       if (action.minimumGhVersion !== undefined) {
@@ -1588,7 +1596,12 @@ async function openOne(
         }
         if (result.code === 0 && action.transform !== undefined) {
           try {
-            const shaped = shapeGhActionOutput(action.name, request.values, result.stdout ?? '')
+            const shaped = shapeGhActionOutput(
+              action.name,
+              request.values,
+              result.stdout ?? '',
+              allowRelatedRepository,
+            )
             if (resultStreamJsonBytes(shaped) > MAX_STREAM_JSON_BYTES) {
               return {
                 stdout: '',
@@ -1624,10 +1637,14 @@ async function openOne(
     if (hostBlock === null) {
       return { error: `no configuration for ${host}` }
     }
+    const allowRelatedRepository = (repository: string): boolean =>
+      (actionRepo !== undefined && repository.toLowerCase() === actionRepo.toLowerCase()) ||
+      repoAllowed(hostBlock.allow, repository)
     if (action.noRepo === true) {
       try {
         return await runAction(
           forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+          allowRelatedRepository,
         )
       } catch (error) {
         return { error: (error as Error).message }
@@ -1667,6 +1684,7 @@ async function openOne(
       try {
         return await runAction(
           forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+          allowRelatedRepository,
         )
       } catch (error) {
         return { error: (error as Error).message }
@@ -1674,7 +1692,10 @@ async function openOne(
     }
 
     return personRun(host, targetRepo, allowedByFork ? () => true : allowed, async host =>
-      runAction(forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken)),
+      runAction(
+        forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+        allowRelatedRepository,
+      ),
     )
   }
 

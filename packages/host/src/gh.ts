@@ -52,6 +52,8 @@ export interface GhRunOptions {
   readonly ghPath?: string
   readonly timeoutMs?: number
   readonly maxOutputBytes?: number
+  /** Policy predicate for repositories referenced by a transformed read. */
+  readonly allowRelatedRepository?: (repository: string) => boolean
   /** Environment to copy only the proxy and PATH values from. */
   readonly env?: NodeJS.ProcessEnv
   /** Per-command proxy: absent = copy env, null = direct, string = this proxy. */
@@ -472,7 +474,12 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         try {
           return {
             ...result,
-            stdout: shapeGhActionOutput(action.name, options.values, result.stdout),
+            stdout: shapeGhActionOutput(
+              action.name,
+              options.values,
+              result.stdout,
+              options.allowRelatedRepository,
+            ),
           }
         } catch (error) {
           return {

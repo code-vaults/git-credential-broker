@@ -13,15 +13,21 @@ import { shapePrInspectOutput } from './pr-inspect.ts'
  * @param name - The action name, e.g. `pr:inspect`.
  * @param values - The validated action values, which choose the output variant.
  * @param stdout - What gh printed on stdout.
+ * @param allowRelatedRepository - Policy predicate for repositories referenced by the result.
  * @returns The documented output, or stdout unchanged for an action without a transform.
  * @throws {Error} When the upstream answer does not have the shape the action documents.
  */
-export function shapeGhActionOutput(name: string, values: ActionValues, stdout: string): string {
+export function shapeGhActionOutput(
+  name: string,
+  values: ActionValues,
+  stdout: string,
+  allowRelatedRepository?: (repository: string) => boolean,
+): string {
   const action = getGhAction(name)
   switch (action.transform) {
     case undefined:
       return stdout
     case 'pr-inspect':
-      return shapePrInspectOutput(stdout, values['brief'] === true)
+      return shapePrInspectOutput(stdout, values['brief'] === true, allowRelatedRepository)
   }
 }
