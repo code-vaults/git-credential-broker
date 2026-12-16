@@ -202,10 +202,12 @@ The exact command, flags and required values come from
 ### Read-only forge panel reads
 
 The forge panel's reads are ordinary catalogued `gcb gh` actions, not a separate protocol. They use
-the same allowlist, audit, timeout and output caps as every other action. `--as-user=<login>` runs
-them through the host broker with the selected host `gh` account, bare `--as-user` uses the broker's
-authorized person token, and the repository actions still work with the default app identity. The
-container holds no `gh` and no token either way.
+the same allowlist, timeout and output caps as every other action; socket-routed actions keep the
+daemon's existing audit, while auditing host-channel actions is intentionally out of scope and is a
+separate follow-up (gcb#178). `--as-user=<login>` runs them through the host broker with the
+selected host `gh` account, bare `--as-user` uses the broker's authorized person token, and the
+repository actions still work with the default app identity. The container holds no `gh` and no
+token either way.
 
 ```sh
 gcb gh pr inspect 7 --repo owner/name

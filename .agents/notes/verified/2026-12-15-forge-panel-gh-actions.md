@@ -59,8 +59,9 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   number,headRefName,headRefOid,isCrossRepository` and `gcb gh pr diff <number> --patch` remain the
   head lookup and the diff.
 
-All four additions are ordinary actions for allowlist, audit, rate limit, caps, timeouts and
-identity. The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
+All four additions are ordinary actions for allowlist, rate limit, caps, timeouts and identity.
+Socket-routed actions keep the daemon's existing audit, while auditing host-channel actions is
+intentionally out of scope and is a separate follow-up (gcb#178). The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
 <login>`; for `auth status`, bare `--as-user` goes through the app-broker person route and
 `--as-user <login>` goes through the host broker with that named account, while the host channel
 refuses a `personOnly` action without an account. `auth status` cannot go through the app identity
@@ -87,7 +88,7 @@ because there is no installation repository to mint a token for.
   than being returned with replacement characters. Those host-route refusals keep an existing
   stderr diagnosis (such as a timeout note), trimming a long diagnosis prefix so the refusal
   reason itself stays within the escaped stream budget.
-- The catalog owns fixed arguments (`fixedArgs`, such as `--no-refresh`) and the minimum gh release
+- The catalog owns fixed arguments (`fixedArgs`, such as `--no-refresh` and `--active`) and the minimum gh release
   (`minimumGhVersion`); no caller value reaches either. A host selector (`hostFlag`) is rejected
   when it disagrees with the selected policy host in `actionHostProblem`, before policy checks and
   gh, and `buildGhArgv` lowercases it.

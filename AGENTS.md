@@ -102,16 +102,14 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   never forwarded to gh. An action without a repository sets `noRepo`; `auth:status` is the one
   read-only exception to the `auth` hard deny and also sets `personOnly`, while every other `auth`
   command stays denied. `auth:status` also carries fixed `--no-refresh` and `--active` (so the
-  probe cannot
-  refresh or write `gh`'s stored credential; the app-broker person route may still renew the
+  probe cannot refresh or write `gh`'s stored credential; the app-broker person route may still renew the
   broker's own authorized-person token) and `minimumGhVersion: '2.103.0'`; the executors check
   `gh --version` before the action and refuse an older gh instead of falling back to a refreshing
   read. On the host route, the named-account token lookup also uses `--no-refresh` when the
   installed gh supports it and is refused when the version cannot be determined; for `auth:status`
   a named account must resolve from its own `gh-<login>` configuration, not an inherited token.
   `pr inspect` filters cross-repository closing issues to the PR repository or an allowlisted
-  repository. The host channel
-  requires a named host account for a `personOnly` action and refuses an
+  repository. The host channel requires a named host account for a `personOnly` action and refuses an
   omitted account before dispatch. An action with a `hostFlag` must have that value match the broker host policy
   case-insensitively in both broker routes before any policy check, and the value is lowercased
   before it reaches gh. Successful stdout may be shaped by a `transform` implemented once in
@@ -129,8 +127,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.
-  Adding an action means adding its fixed
-  query/endpoint, validation, mapping, tests and docs together.
+  Adding an action means adding its fixed query/endpoint, validation, mapping, tests and docs
+  together.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;
   `gcb-host` owns `yaml`. npm installs them; there is no esbuild/bundle step. `stage` is export-only
   and does not install or build, so a commit deployment must install its production dependencies in

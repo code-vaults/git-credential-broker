@@ -417,7 +417,7 @@ const PR_REVIEW_BY_ID: GhAction = {
   },
 }
 
-// GitHub: GET /repos/{owner}/{repo}/contents/{path}?ref={commit_q} with the raw media type. The
+// GitHub: GET /repos/{owner}/{repo}/contents/{path}?ref={ref} with the raw media type. The
 // ref is a full commit object name, so a moving branch cannot change what is read.
 const REPO_FILE: GhAction = {
   name: 'repo:file',
@@ -463,8 +463,8 @@ const REPO_COMPARE: GhAction = {
   },
 }
 
-// GitHub: `gh auth status --hostname <host>`, no repository. This is the one read-only exception to
-// the `auth` hard deny; it prints no token and is for readiness checks only.
+// GitHub: `gh auth status --no-refresh --active --hostname <host>`, no repository. This is the one
+// read-only exception to the `auth` hard deny; it prints no token and is for readiness checks only.
 const AUTH_STATUS: GhAction = {
   name: 'auth:status',
   command: ['auth', 'status'],
