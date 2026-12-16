@@ -75,7 +75,9 @@ identity because there is no installation repository to mint a token for.
   result would otherwise be returned as success on either route; the host route also refuses such
   a text read when either stream would exceed the 60,000-byte escaped result-stream budget. Text
   reads are also marked `requireUtf8`, so invalid UTF-8 output is refused on both routes rather
-  than being returned with replacement characters.
+  than being returned with replacement characters. Those host-route refusals keep an existing
+  stderr diagnosis (such as a timeout note), trimming a long diagnosis prefix so the refusal
+  reason itself stays within the escaped stream budget.
 - The catalog owns fixed arguments (`fixedArgs`, such as `--no-refresh`) and the minimum gh release
   (`minimumGhVersion`); no caller value reaches either. A host selector (`hostFlag`) is rejected
   when it disagrees with the selected policy host in `actionHostProblem`, before policy checks and

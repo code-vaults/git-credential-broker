@@ -1479,9 +1479,35 @@ async function openOne(
         })
         const withDiagnosis = (message: string): string => {
           const diagnosis = bounded.stderr
-          return diagnosis === '' || diagnosis.endsWith('\n')
-            ? `${diagnosis}${message}`
-            : `${diagnosis}\n${message}`
+          if (diagnosis === '') {
+            return message
+          }
+          const combine = (prefix: string): string =>
+            prefix === '' || prefix.endsWith('\n') ? `${prefix}${message}` : `${prefix}\n${message}`
+          const whole = combine(diagnosis)
+          if (resultStreamJsonBytes(whole) <= MAX_STREAM_JSON_BYTES) {
+            return whole
+          }
+          if (resultStreamJsonBytes(message) > MAX_STREAM_JSON_BYTES) {
+            return message
+          }
+          // Keep the refusal visible: trim the diagnosis prefix until it and the refusal fit the
+          // escaped envelope that writeResult would otherwise clamp.
+          const points = Array.from(diagnosis)
+          let low = 0
+          let high = points.length
+          let best = ''
+          while (low <= high) {
+            const middle = Math.floor((low + high) / 2)
+            const prefix = points.slice(0, middle).join('')
+            if (resultStreamJsonBytes(combine(prefix)) <= MAX_STREAM_JSON_BYTES) {
+              best = prefix
+              low = middle + 1
+            } else {
+              high = middle - 1
+            }
+          }
+          return combine(best)
         }
         if (action.failOnTruncation === true && bounded.truncated === true) {
           return {

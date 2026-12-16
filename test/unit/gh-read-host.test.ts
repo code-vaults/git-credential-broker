@@ -574,6 +574,27 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('reserves room for the refusal before a long diagnosis prefix', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('file', { stdout: 'ok', stderr: '"'.repeat(40_000) })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.equal(result?.code, 1)
+      assert.equal(result?.stdout, '')
+      assert.match(result?.stderr ?? '', /escaped result-stream budget/u)
+      assert.ok(resultStreamJsonBytes(result?.stderr ?? '') <= MAX_STREAM_JSON_BYTES)
+      assert.ok((result?.stderr ?? '').length < 40_000)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('runs auth status without a repository and propagates its exit code', async () => {
     const fixture = makeFixture()
     try {
