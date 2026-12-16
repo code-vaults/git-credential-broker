@@ -324,7 +324,8 @@ common action fields as socket-routed records (`event`, `decision`, `host`, `rep
 `bytes`) plus `as_user`; no record contains stdout, stderr or a token. If the configured host
 audit file cannot be opened when first needed, the action is refused. After it is open, audit
 writes and rotations are best-effort: a failed write drops that record without changing the action
-result; monitor host stderr for `audit write failed` messages. The host path is
+result; monitor host stderr for `audit recreate failed`, `audit rotation failed` and
+`audit write failed` messages. The host path is
 host-resolved, so a sidecar config's container `auditPath` is never reused. An older host that
 predates `hostAuditPath` ignores it and writes no host audit records; upgrade the host before
 relying on them. Inspect both files and their `.1`, `.2`, … rotations when reviewing history.
