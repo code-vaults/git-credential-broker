@@ -212,6 +212,8 @@ export interface HostResult {
   readonly stderr?: string
   readonly code?: number | null
   readonly error?: string
+  /** Host-side refusal reason for the action audit; never written to the result file. */
+  readonly auditReason?: string
 }
 
 /** The running host broker, as it advertises itself. */
@@ -923,10 +925,16 @@ function clampJsonStream(text: string): string {
  * @param result - What happened.
  */
 export function writeResult(dir: string, id: string, result: HostResult): void {
+  const { auditReason, ...clientResult } = result
+  void auditReason
   const bounded: HostResult = {
-    ...result,
-    ...(typeof result.stdout === 'string' ? { stdout: clampJsonStream(result.stdout) } : {}),
-    ...(typeof result.stderr === 'string' ? { stderr: clampJsonStream(result.stderr) } : {}),
+    ...clientResult,
+    ...(typeof clientResult.stdout === 'string'
+      ? { stdout: clampJsonStream(clientResult.stdout) }
+      : {}),
+    ...(typeof clientResult.stderr === 'string'
+      ? { stderr: clampJsonStream(clientResult.stderr) }
+      : {}),
   }
   writeJsonAtomic(join(dir, `${id}.result.json`), { v: 1, id, ...bounded })
 }
@@ -1135,7 +1143,9 @@ export function reclaimAbandoned(dir: string): ReclaimedRequests {
 function writeResultIfAbsent(dir: string, id: string, result: HostResult): boolean {
   const path = join(dir, `${id}.result.json`)
   mkdirSync(dir, { recursive: true })
-  const payload = `${JSON.stringify({ v: 1, id, ...result }, null, 2)}\n`
+  const { auditReason, ...clientResult } = result
+  void auditReason
+  const payload = `${JSON.stringify({ v: 1, id, ...clientResult }, null, 2)}\n`
   const temporary = `${path}.${String(process.pid)}.${randomUUID()}.tmp`
   try {
     writeFileSync(temporary, payload, { encoding: 'utf8', flag: 'wx', mode: 0o600 })

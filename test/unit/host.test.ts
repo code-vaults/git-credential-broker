@@ -36,6 +36,7 @@ import {
   writeHostBroker,
   writeRequest,
 } from '../../packages/core/src/host-request.ts'
+import { hostAuditPath } from '../../packages/host/src/audit.ts'
 import {
   dropOwnMarker,
   hostStatusPath,
@@ -1643,6 +1644,8 @@ describe('the host action route', () => {
     mkdirSync(join(repo, '.git'), { recursive: true })
     writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
     const config = forkConfig(root, 'acme/widget')
+    const auditFile = join(root, 'audit.jsonl')
+    writeFileSync(config, readFileSync(config, 'utf8') + `auditPath: ${auditFile}\n`, 'utf8')
     const dir = channelDir(join(repo, '.git'))
     const marker = join(root, 'ran')
     const command = join(root, 'not-gh')
@@ -1665,8 +1668,18 @@ describe('the host action route', () => {
         await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
         0,
       )
-      assert.match(readResult(dir, id)?.error ?? '', /boom/u)
+      const result = readResult(dir, id)
+      assert.match(result?.error ?? '', /boom/u)
+      assert.equal('auditReason' in (result ?? {}), false)
       assert.equal(existsSync(marker), false)
+      const records = readFileSync(hostAuditPath(auditFile), 'utf8')
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line) as Record<string, unknown>)
+      assert.equal(records.length, 1)
+      assert.equal(records[0]?.['decision'], 'deny')
+      assert.equal(records[0]?.['reason'], 'could not verify the issue target')
+      assert.equal(JSON.stringify(records[0]).includes('boom'), false)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

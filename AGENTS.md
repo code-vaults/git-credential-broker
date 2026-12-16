@@ -51,12 +51,12 @@ container git → helper → unix socket → broker (outside the container) → 
 ## Commands
 
 ```sh
-corepack yarn install    # Yarn 4 via corepack; packageManager pins it
+yarn install    # Yarn 4; packageManager pins it
 
-corepack yarn typecheck  # tsc, no emit
-corepack yarn build      # to lib/, then makes the CLI entry points executable
-corepack yarn check      # typecheck + build + all tests  ← run this before claiming success
-corepack yarn pack:check # build, then show exactly what npm would publish
+yarn typecheck  # tsc, no emit
+yarn build      # to lib/, then makes the CLI entry points executable
+yarn check      # typecheck + build + all tests  ← run this before claiming success
+yarn pack:check # build, then show exactly what npm would publish
 ```
 
 The CLI runs from source too, so there is no need to build to try a command:

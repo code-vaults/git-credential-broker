@@ -455,6 +455,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       }
       const pid = request.pid
       const session = request.session
+      const auditReason = result.auditReason ?? result.error
       sink.record({
         event: 'action',
         decision: result.error === undefined ? 'allow' : 'deny',
@@ -470,9 +471,9 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         duration_ms: Math.max(0, durationMs),
         exit_code: result.code ?? null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
-        ...(result.error === undefined
+        ...(auditReason === undefined
           ? {}
-          : { code: 'provider-error', reason: result.error.slice(0, 300) }),
+          : { code: 'provider-error', reason: auditReason.slice(0, 300) }),
       })
     } catch (error) {
       warn(`could not audit the host action: ${(error as Error).message}`)
@@ -1530,7 +1531,11 @@ async function openOne(
           },
         )
         if (probe.code !== 0) {
-          return { error: probe.stderr.trim() || 'could not verify the issue target' }
+          // The diagnostic stays in the client result; the audit gets a fixed, output-free reason.
+          return {
+            error: probe.stderr.trim() || 'could not verify the issue target',
+            auditReason: 'could not verify the issue target',
+          }
         }
         if (probe.stdout.trim() === 'true') {
           return { error: `#${String(number)} is a pull request, not an issue` }
