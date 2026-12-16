@@ -234,7 +234,7 @@ export interface BrokerConfig {
   readonly socketPath: string
   readonly socketMode: number
   readonly auditPath: string | null
-  /** Optional host-resolved audit file; defaults beside the host config when auditing is on. */
+  /** Optional explicit host-resolved audit file; omitted disables host auditing. */
   readonly hostAuditPath?: string | null
   /** Rotate the audit file before it grows beyond this many bytes. */
   readonly auditMaxBytes?: number

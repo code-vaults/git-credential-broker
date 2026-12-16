@@ -318,7 +318,8 @@ once opened and require restarting `gcb host` to change. Host records cover disp
 their outcome (including gh failures), not pre-dispatch/provider refusals, and carry the same
 common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`,
 `helper_pid`, `action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`,
-`bytes`) plus `as_user`; no record contains stdout, stderr or a token. If the configured host audit file cannot be opened, the action is refused. The host path is
+`bytes`) plus `as_user`; no record contains stdout, stderr or a token. If the configured host
+audit file cannot be opened when first needed, the action is refused. The host path is
 host-resolved, so a sidecar config's container `auditPath` is never reused. An older host that
 predates `hostAuditPath` ignores it and writes no host audit records; upgrade the host before
 relying on them. Inspect both files and their `.1`, `.2`, … rotations when reviewing history.

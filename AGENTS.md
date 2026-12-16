@@ -127,9 +127,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   mounts. Host records cover dispatched actions only (pre-dispatch and provider-check refusals are
   not written), use the same common action fields and `auditMaxBytes`/`auditKeep` settings as the
   daemon, and are written with no cross-process lock; host audit settings are fixed once opened and
-  require a restart. Do not add locks, owner markers, or physical-path/canonical checks for host
-  audit paths: the host config is host-owned, one host broker per path is the documented deployment
-  rule, and those mechanisms were deliberately removed from this change.
+  require a restart. Host audit paths are host-owned configuration: one host broker per path and a
+  path outside sidecar writable mounts are deployment rules, not cross-process ownership or
+  canonical-path machinery.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.
