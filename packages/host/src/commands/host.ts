@@ -1387,6 +1387,9 @@ async function openOne(
     } catch (error) {
       return { error: (error as Error).message }
     }
+    if (action.personOnly === true && request.account === undefined) {
+      return { error: `action ${request.action} needs --as-user <login> on the host route` }
+    }
     if (action.noRepo !== true && actionRepo === undefined) {
       return { error: `action ${request.action} needs a repository` }
     }

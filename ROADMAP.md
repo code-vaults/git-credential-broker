@@ -28,8 +28,11 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
 - **Forge panel reads are catalogued `gcb gh` actions, not a forge protocol.** `pr inspect` runs a
   fixed GraphQL read and prints GitHub-native JSON (`--brief` selects a lighter query and subset);
   `repo file` reads the contents API in raw form; `repo compare` reads a compare diff between two
-  pinned full commits; `auth status` runs the read-only non-refreshing
-  `gh auth status --no-refresh --hostname <host>` and prints no token. They sit in the one action
+  pinned full commits; `auth status` runs the read-only
+  `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` keeps `gh`
+  from refreshing or writing its stored credential; the app-broker person route may renew the
+  broker's own authorized-person token before running `gh`, while the host route uses the named
+  account as-is. They sit in the one action
   catalog alongside the existing `pr list` and `pr diff` reads and use the same
   allowlist, audit, caps, timeouts and identity routes. No caller-supplied query, endpoint or gh
   argument is accepted, no DSH types live in gcb, and `auth` remains hard-denied except for that
@@ -245,10 +248,11 @@ host_broker:
       `run download`, `workflow run`, `pr checkout`, `pr merge`; flags `--web`, `--input`,
       `--template-file`, `--body-file` (the client converts a body file to `--body`).
       **Exception:** the fixed `auth:status` action is the only allowed `auth` command and its fixed
-      `--hostname` flag is its host selector; its fixed `--no-refresh` makes the read non-refreshing
-      and requires gh 2.103.0 or newer, and the host selector must match the broker host policy
-      case-insensitively. No other action accepts `--hostname` (the common `--host` flag remains the
-      broker host selector).
+      `--hostname` flag is its host selector; its fixed `--no-refresh` keeps `gh` from refreshing
+      its stored credential and requires gh 2.103.0 or newer, its host selector must match the
+      broker host policy case-insensitively, and the host channel requires a named host account.
+      No other action accepts `--hostname` (the common `--host` flag remains the broker host
+      selector).
 - [ ] Resolve the repository:
   - from the container checkout's remotes, or an explicit `-R`;
   - the broker validates it against the effective allowlist and injects `--repo`;
@@ -490,10 +494,11 @@ concepts.
       with full-commit and repository-relative path validation.
 - [x] `gcb gh repo compare [--repo owner/name] --base <full commit> --head <full commit>`: fixed
       compare diff between two pinned full commits with the unified-diff media type.
-- [x] `gcb gh auth status --hostname <host>`: fixed read-only, non-refreshing readiness probe
-      (`--no-refresh`, gh 2.103.0+), no repository and no token output; `--as-user` (person or host
-      account) required; `--hostname` bound to the policy host and lowercased; the sole `auth`
-      exception.
+- [x] `gcb gh auth status --hostname <host>`: fixed read-only readiness probe (`--no-refresh` for
+      gh, 2.103.0+), no repository and no token output; `--as-user` (person or host account)
+      required, with the host channel requiring a named account; `--hostname` bound to the policy
+      host and lowercased; the sole `auth` exception. The app-broker person route may renew the
+      broker's own authorized-person token before gh runs; the `gh` guard itself is non-refreshing.
 - [x] Reuse `gcb gh pr list --head <branch> --state open --limit 100 --json …` and
       `gcb gh pr diff <number> --patch` for head lookup and diffs.
 - [x] Tests with a fake gh and recorded fixtures; README/AGENTS updates and a changeset.

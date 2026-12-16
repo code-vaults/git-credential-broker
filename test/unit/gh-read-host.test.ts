@@ -598,30 +598,41 @@ describe('host broker read-only gh actions', () => {
   it('runs auth status without a repository and propagates its exit code', async () => {
     const fixture = makeFixture()
     try {
-      fixture.write('auth', { stdout: 'Login: ok\n', exitCode: 0 })
-      const okId = fixture.request('auth:status', { hostname: 'GitHub.com' })
-      assert.equal(await fixture.run(), 0)
-      const ok = fixture.result(okId)
-      assert.equal(ok?.code, 0)
-      assert.equal(ok?.stdout, 'Login: ok\n')
-      assert.deepEqual(fixture.calls()[0]?.args, ['--version'])
-      assert.deepEqual(fixture.calls().find(call => call.args[0] === 'auth')?.args, [
-        'auth',
-        'status',
-        '--no-refresh',
-        '--hostname',
-        'github.com',
-      ])
-      const audit = fixture.audit()
-      assert.equal(audit[0]?.['action'], 'auth:status')
-      assert.equal(audit[0]?.['repo'], null)
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      await withHome(fixture.root, async () => {
+        fixture.write('auth', { stdout: 'Login: ok\n', exitCode: 0 })
+        const okId = fixture.request(
+          'auth:status',
+          { hostname: 'GitHub.com' },
+          { account: 'alice' },
+        )
+        assert.equal(await fixture.run(), 0)
+        const ok = fixture.result(okId)
+        assert.equal(ok?.code, 0)
+        assert.equal(ok?.stdout, 'Login: ok\n')
+        assert.deepEqual(fixture.calls()[0]?.args, ['--version'])
+        assert.deepEqual(fixture.calls().find(call => call.args[0] === 'auth')?.args, [
+          'auth',
+          'status',
+          '--no-refresh',
+          '--hostname',
+          'github.com',
+        ])
+        const audit = fixture.audit()
+        assert.equal(audit[0]?.['action'], 'auth:status')
+        assert.equal(audit[0]?.['repo'], null)
 
-      fixture.write('auth', { stderr: 'not logged in\n', exitCode: 1 })
-      const failId = fixture.request('auth:status', { hostname: 'github.com' })
-      assert.equal(await fixture.run(), 0)
-      const failed = fixture.result(failId)
-      assert.equal(failed?.code, 1)
-      assert.equal(failed?.stderr, 'not logged in\n')
+        fixture.write('auth', { stderr: 'not logged in\n', exitCode: 1 })
+        const failId = fixture.request(
+          'auth:status',
+          { hostname: 'github.com' },
+          { account: 'alice' },
+        )
+        assert.equal(await fixture.run(), 0)
+        const failed = fixture.result(failId)
+        assert.equal(failed?.code, 1)
+        assert.equal(failed?.stderr, 'not logged in\n')
+      })
     } finally {
       fixture.cleanup()
     }
@@ -649,10 +660,13 @@ describe('host broker read-only gh actions', () => {
   it('refuses auth status on a gh release older than --no-refresh', async () => {
     const fixture = makeFixture()
     try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
       fixture.write('version', { stdout: 'gh version 2.102.9 (2026-01-01)\n' })
       fixture.write('auth', { stdout: 'SHOULD NOT RUN\n' })
-      const id = fixture.request('auth:status', { hostname: 'github.com' })
-      assert.equal(await fixture.run(), 0)
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { account: 'alice' })
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
       const result = fixture.result(id)
       assert.equal(result?.code, 1)
       assert.equal(result?.stdout, '')
@@ -672,10 +686,25 @@ describe('host broker read-only gh actions', () => {
       const id = fixture.request(
         'auth:status',
         { hostname: 'other.example' },
-        { host: 'github.com' },
+        { host: 'github.com', account: 'alice' },
       )
       assert.equal(await fixture.run(), 0)
       assert.match(fixture.result(id)?.error ?? '', /does not match host github\.com/u)
+      assert.deepEqual(fixture.calls(), [])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses auth status without a host account on the direct channel', async () => {
+    const fixture = makeFixture()
+    try {
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { host: 'github.com' })
+      assert.equal(await fixture.run(), 0)
+      assert.match(
+        fixture.result(id)?.error ?? '',
+        /auth:status needs --as-user <login> on the host route/u,
+      )
       assert.deepEqual(fixture.calls(), [])
     } finally {
       fixture.cleanup()

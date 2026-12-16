@@ -274,18 +274,22 @@ never returned as success.
 is refused with exit code 1 and empty stdout on both routes, instead of being returned with
 replacement characters (`U+FFFD`) that are not in the file.
 
-`auth status` runs the fixed read-only, non-refreshing
-`gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` is fixed in the
-catalog so an expiring credential is reported, never refreshed and written by this read-only route.
-It needs GitHub CLI 2.103.0 or newer; an older `gh` is refused before the command runs. This is the
-only allowed `auth` command; every other `auth` command stays on the hard-deny list.
+`auth status` runs the fixed read-only `gh auth status --no-refresh --hostname <host>` and prints
+no token. `--no-refresh` is fixed in the catalog so `gh` reports its stored credential without
+refreshing or writing it; it needs GitHub CLI 2.103.0 or newer, and an older `gh` is refused before
+the command runs. On the app-broker person route (bare `--as-user`), the broker may renew its own
+authorized-person token before running `gh`, which rotates and writes the broker's person-token
+file; the host route (`--as-user <login>`) uses the selected host `gh` account without that broker
+renewal. This is the only allowed `auth` command; every other `auth` command stays on the hard-deny
+list.
 
 It has no repository, so it requires `--as-user` (bare for the broker's authorized person, or
 `--as-user <login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host
-when `--host` is absent (if both are given they must name the same host). `--hostname` is required,
-must match the broker host policy case-insensitively — a mismatch is rejected before any policy
-check or `gh` call — and is lowercased before it reaches `gh`, so `GitHub.com` and `github.com` pass
-the same canonical spelling through both broker routes.
+when `--host` is absent (if both are given they must name the same host). The host channel requires
+the named `<login>` form for this repository-less action; an omitted account is refused before
+dispatch. `--hostname` is required, must match the broker host policy case-insensitively — a
+mismatch is rejected before any policy check or `gh` call — and is lowercased before it reaches
+`gh`, so `GitHub.com` and `github.com` pass the same canonical spelling through both broker routes.
 
 The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
 the broker's output cap or would exceed the result envelope's escaped budget, the command fails with

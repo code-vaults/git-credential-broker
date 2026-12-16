@@ -102,9 +102,11 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   never forwarded to gh. An action without a repository sets `noRepo`; `auth:status` is the one
   read-only exception to the `auth` hard deny and also sets `personOnly`, while every other `auth`
   command stays denied. `auth:status` also carries fixed `--no-refresh` (so the probe cannot
-  refresh or write a stored credential) and `minimumGhVersion: '2.103.0'`; the executors check
+  refresh or write `gh`'s stored credential; the app-broker person route may still renew the
+  broker's own authorized-person token) and `minimumGhVersion: '2.103.0'`; the executors check
   `gh --version` before the action and refuse an older gh instead of falling back to a refreshing
-  read. An action with a `hostFlag` must have that value match the broker host policy
+  read. The host channel requires a named host account for a `personOnly` action and refuses an
+  omitted account before dispatch. An action with a `hostFlag` must have that value match the broker host policy
   case-insensitively in both broker routes before any policy check, and the value is lowercased
   before it reaches gh. Successful stdout may be shaped by a `transform` implemented once in
   `gcb-core` so the app route and the host route return the same output; a truncated transformed

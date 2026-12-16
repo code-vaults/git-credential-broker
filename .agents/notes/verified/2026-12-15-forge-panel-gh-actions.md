@@ -38,13 +38,17 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   fixed compare request with the unified-diff media type. Both commits must be full 40/64 hex and
   are endpoint placeholders only (`inputOnly`), so both sides of the diff are pinned; stdout is
   the unified diff and a gh failure keeps its diagnostics (the client maps a nonzero exit to 1).
-- `gcb gh auth status --hostname <host>` runs the fixed, non-refreshing
+- `gcb gh auth status --hostname <host>` runs the fixed read-only
   `gh auth status --no-refresh --hostname <host>` with no token in its output. It is the narrow
   read-only exception to the `auth` hard deny. `--no-refresh` arrived in gh 2.103.0, so the action
   carries `minimumGhVersion: '2.103.0'`; both executors check `gh --version` before running and
-  refuse an older gh rather than falling back to a refreshing read. It has no repository (`noRepo`)
-  and requires a person identity (`personOnly`): bare `--as-user` uses the broker's authorized
-  person, `--as-user <login>` uses the host `gh` account, and the app identity is refused.
+  refuse an older gh rather than falling back to a refreshing read. `--no-refresh` keeps `gh`
+  itself from refreshing or writing its stored credential; on the app-broker person route the
+  broker may renew its own authorized-person token before running `gh` (rotating and writing the
+  broker's person-token file), while the host route uses the named host account as-is. It has no
+  repository (`noRepo`) and requires a person identity (`personOnly`): bare `--as-user` uses the
+  broker's authorized person, `--as-user <login>` uses the host `gh` account, and the app identity
+  is refused. The host channel refuses an omitted account for this action before dispatch.
   `--hostname` is the host when `--host` is absent; when both are given they must agree. It is
   bound to the broker host policy case-insensitively before policy checks on both broker routes
   and lowercased before it reaches gh, so `GitHub.com` and `github.com` are one canonical spelling.
@@ -54,8 +58,10 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
 
 All four additions are ordinary actions for allowlist, audit, rate limit, caps, timeouts and
 identity. The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
-<login>` and `auth status` with either `--as-user` form; `auth status` cannot go through the app
-identity because there is no installation repository to mint a token for.
+<login>`; for `auth status`, bare `--as-user` goes through the app-broker person route and
+`--as-user <login>` goes through the host broker with that named account, while the host channel
+refuses a `personOnly` action without an account. `auth status` cannot go through the app identity
+because there is no installation repository to mint a token for.
 
 ## Mechanics that keep the boundary
 
