@@ -63,6 +63,7 @@ import {
   actionHostProblem,
   buildGhArgv,
   getGhAction,
+  parseGhVersion,
   ghVersionAtLeast,
   type BrokerConfig,
   fail,
@@ -827,11 +828,19 @@ function accountToken(
   const env: NodeJS.ProcessEnv = { ...process.env, GH_CONFIG_DIR: dir }
   clearInheritedTokens(env)
   delete env['GH_HOST']
-  try {
-    const args = [...extra, 'auth', 'token', '--hostname', host, '--user', account]
-    if (noRefresh && ghSupportsNoRefresh(command, extra)) {
+  const args = [...extra, 'auth', 'token', '--hostname', host, '--user', account]
+  if (noRefresh) {
+    const support = ghNoRefreshSupport(command, extra)
+    if (support === 'unknown') {
+      throw new Error(
+        'could not determine whether gh supports --no-refresh; refusing the account token lookup',
+      )
+    }
+    if (support === 'supported') {
       args.push('--no-refresh')
     }
+  }
+  try {
     const token = execFileSync(command, args, {
       env,
       encoding: 'utf8',
@@ -844,17 +853,24 @@ function accountToken(
   }
 }
 
-/** Whether the configured gh supports `--no-refresh` for `auth token`. */
-function ghSupportsNoRefresh(command: string, extra: readonly string[]): boolean {
+/** Whether the configured gh supports `--no-refresh` for `auth token`, or cannot be determined. */
+function ghNoRefreshSupport(
+  command: string,
+  extra: readonly string[],
+): 'supported' | 'older' | 'unknown' {
   try {
     const output = execFileSync(command, [...extra, '--version'], {
       encoding: 'utf8',
       timeout: 5_000,
       stdio: ['ignore', 'pipe', 'ignore'],
     })
-    return ghVersionAtLeast(output, GH_NO_REFRESH_VERSION)
+    return parseGhVersion(output) === undefined
+      ? 'unknown'
+      : ghVersionAtLeast(output, GH_NO_REFRESH_VERSION)
+        ? 'supported'
+        : 'older'
   } catch {
-    return false
+    return 'unknown'
   }
 }
 

@@ -106,7 +106,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   broker's own authorized-person token) and `minimumGhVersion: '2.103.0'`; the executors check
   `gh --version` before the action and refuse an older gh instead of falling back to a refreshing
   read. On the host route, the named-account token lookup also uses `--no-refresh` when the
-  installed gh supports it. The host channel requires a named host account for a `personOnly` action and refuses an
+  installed gh supports it and is refused when the version cannot be determined. The host channel
+  requires a named host account for a `personOnly` action and refuses an
   omitted account before dispatch. An action with a `hostFlag` must have that value match the broker host policy
   case-insensitively in both broker routes before any policy check, and the value is lowercased
   before it reaches gh. Successful stdout may be shaped by a `transform` implemented once in

@@ -718,6 +718,34 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('refuses the host-account token lookup when the gh version probe is inconclusive', async () => {
+    const fixture = makeFixture()
+    try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      writeFileSync(
+        join(fixture.root, '.config', 'gh-alice', 'hosts.yml'),
+        'github.com:\n  user: bob\n',
+        'utf8',
+      )
+      fixture.write('version', { stdout: 'not a gh version\n' })
+      fixture.write('auth', { stdout: 'SHOULD NOT RUN\n' })
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { account: 'alice' })
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
+      assert.match(
+        fixture.result(id)?.error ?? '',
+        /could not determine whether gh supports --no-refresh/u,
+      )
+      assert.deepEqual(
+        fixture.calls().map(call => call.args[0]),
+        ['--version'],
+      )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('refuses auth status on a gh release older than --no-refresh', async () => {
     const fixture = makeFixture()
     try {

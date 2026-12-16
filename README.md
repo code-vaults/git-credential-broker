@@ -281,8 +281,9 @@ the command runs. On the app-broker person route (bare `--as-user`), the broker 
 authorized-person token before running `gh`, which rotates and writes the broker's person-token
 file; the host route (`--as-user <login>`) uses the selected host `gh` account without that broker
 renewal, and its named-account token lookup also passes `--no-refresh` when gh supports it
-(2.103.0+), falling back to the existing lookup on older gh. This is the only allowed `auth`
-command; every other `auth` command stays on the hard-deny list.
+(2.103.0+), falling back to the existing lookup on older gh and refusing the lookup if the gh
+version cannot be determined. This is the only allowed `auth` command; every other `auth` command
+stays on the hard-deny list.
 
 It has no repository, so it requires `--as-user` (bare for the broker's authorized person, or
 `--as-user <login>` for a host `gh` account), refuses `--repo`, and uses `--hostname` as the host
