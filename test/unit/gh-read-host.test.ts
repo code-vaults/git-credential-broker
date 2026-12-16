@@ -535,6 +535,45 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('keeps an existing stderr diagnosis on read-refusal paths', async () => {
+    const fixture = makeFixture()
+    try {
+      const invalid = Buffer.from([0xff, 0x00, 0x41]).toString('base64')
+      fixture.write('file', { stderr: 'diagnosis without newline', stdoutBase64: invalid })
+      fixture.write('compare', {
+        stderr: 'diagnosis without newline',
+        stdout: 'd'.repeat(60_000),
+      })
+      const utfId = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'binary.bin' },
+        { repo: 'acme/widget' },
+      )
+      const truncatedId = fixture.request(
+        'repo:compare',
+        { base: HEAD_A, head: HEAD_B },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      const utf = fixture.result(utfId)
+      assert.equal(utf?.code, 1)
+      assert.equal(utf?.stdout, '')
+      assert.match(
+        utf?.stderr ?? '',
+        /^diagnosis without newline\nthe repo:file output is not valid UTF-8/u,
+      )
+      const truncated = fixture.result(truncatedId)
+      assert.equal(truncated?.code, 1)
+      assert.equal(truncated?.stdout, '')
+      assert.match(
+        truncated?.stderr ?? '',
+        /^diagnosis without newline\nthe repo:compare output was truncated at the 48000-byte/u,
+      )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('runs auth status without a repository and propagates its exit code', async () => {
     const fixture = makeFixture()
     try {

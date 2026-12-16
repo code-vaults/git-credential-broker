@@ -1477,17 +1477,27 @@ async function openOne(
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
           requireUtf8: action.requireUtf8 === true,
         })
+        const withDiagnosis = (message: string): string => {
+          const diagnosis = bounded.stderr
+          return diagnosis === '' || diagnosis.endsWith('\n')
+            ? `${diagnosis}${message}`
+            : `${diagnosis}\n${message}`
+        }
         if (action.failOnTruncation === true && bounded.truncated === true) {
           return {
             stdout: '',
-            stderr: `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
+            stderr: withDiagnosis(
+              `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
+            ),
             code: 1,
           }
         }
         if (action.requireUtf8 === true && bounded.invalidUtf8 === true) {
           return {
             stdout: '',
-            stderr: `the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
+            stderr: withDiagnosis(
+              `the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
+            ),
             code: 1,
           }
         }
@@ -1503,7 +1513,9 @@ async function openOne(
         ) {
           return {
             stdout: '',
-            stderr: `the ${action.name} result would exceed the ${MAX_STREAM_JSON_BYTES}-byte escaped result-stream budget; refusing to return a partial result\n`,
+            stderr: withDiagnosis(
+              `the ${action.name} result would exceed the ${MAX_STREAM_JSON_BYTES}-byte escaped result-stream budget; refusing to return a partial result\n`,
+            ),
             code: 1,
           }
         }
