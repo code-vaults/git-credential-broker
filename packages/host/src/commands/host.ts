@@ -63,6 +63,7 @@ import {
   actionHostProblem,
   buildGhArgv,
   getGhAction,
+  ghVersionAtLeast,
   type BrokerConfig,
   fail,
   listFlag,
@@ -811,6 +812,9 @@ function hasInheritedToken(env: NodeJS.ProcessEnv, host = 'github.com'): boolean
   return false
 }
 
+/** The gh release that introduced `--no-refresh` for `auth token`/`auth status`. */
+const GH_NO_REFRESH_VERSION = '2.103.0'
+
 /** Ask gh for one named account's token without switching the active account. */
 function accountToken(
   command: string,
@@ -818,24 +822,39 @@ function accountToken(
   dir: string,
   host: string,
   account: string,
+  noRefresh = false,
 ): string | undefined {
   const env: NodeJS.ProcessEnv = { ...process.env, GH_CONFIG_DIR: dir }
   clearInheritedTokens(env)
   delete env['GH_HOST']
   try {
-    const token = execFileSync(
-      command,
-      [...extra, 'auth', 'token', '--hostname', host, '--user', account],
-      {
-        env,
-        encoding: 'utf8',
-        timeout: 5_000,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      },
-    ).trim()
+    const args = [...extra, 'auth', 'token', '--hostname', host, '--user', account]
+    if (noRefresh && ghSupportsNoRefresh(command, extra)) {
+      args.push('--no-refresh')
+    }
+    const token = execFileSync(command, args, {
+      env,
+      encoding: 'utf8',
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
     return token === '' ? undefined : token
   } catch {
     return undefined
+  }
+}
+
+/** Whether the configured gh supports `--no-refresh` for `auth token`. */
+function ghSupportsNoRefresh(command: string, extra: readonly string[]): boolean {
+  try {
+    const output = execFileSync(command, [...extra, '--version'], {
+      encoding: 'utf8',
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return ghVersionAtLeast(output, GH_NO_REFRESH_VERSION)
+  } catch {
+    return false
   }
 }
 
@@ -846,8 +865,9 @@ function forkEnv(
   host: string,
   command = 'gh',
   extra: readonly string[] = [],
+  noRefreshToken = false,
 ): NodeJS.ProcessEnv {
-  const env = hostEnv(proxy, account, command, host, extra)
+  const env = hostEnv(proxy, account, command, host, extra, noRefreshToken)
   // gh chooses between GH_TOKEN and GH_ENTERPRISE_TOKEN by host; forcing GH_HOST is what keeps an
   // inherited token from selecting another instance. Named accounts already had their tokens removed.
   env['GH_HOST'] = host
@@ -860,6 +880,7 @@ function hostEnv(
   command = 'gh',
   host = 'github.com',
   extra: readonly string[] = [],
+  noRefreshToken = false,
 ): NodeJS.ProcessEnv {
   const env = { ...process.env }
   if (account !== undefined) {
@@ -876,7 +897,7 @@ function hostEnv(
         // settings only.
         env['GH_CONFIG_DIR'] = dir
       } else {
-        const token = accountToken(command, extra, dir, host, account)
+        const token = accountToken(command, extra, dir, host, account, noRefreshToken)
         if (token === undefined) {
           throw new Error(
             `gh config for account ${JSON.stringify(account)} is logged in as ${JSON.stringify(active)}, and gh auth token --user ${account} found no token`,
@@ -1387,6 +1408,7 @@ async function openOne(
     } catch (error) {
       return { error: (error as Error).message }
     }
+    const noRefreshToken = action.fixedArgs?.includes('--no-refresh') === true
     if (action.personOnly === true && request.account === undefined) {
       return { error: `action ${request.action} needs --as-user <login> on the host route` }
     }
@@ -1588,7 +1610,9 @@ async function openOne(
     }
     if (action.noRepo === true) {
       try {
-        return await runAction(forkEnv(request.proxy, request.account, host, command, extra))
+        return await runAction(
+          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+        )
       } catch (error) {
         return { error: (error as Error).message }
       }
@@ -1625,14 +1649,16 @@ async function openOne(
         return { error: (error as Error).message }
       }
       try {
-        return await runAction(forkEnv(request.proxy, request.account, host, command, extra))
+        return await runAction(
+          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+        )
       } catch (error) {
         return { error: (error as Error).message }
       }
     }
 
     return personRun(host, targetRepo, allowedByFork ? () => true : allowed, async host =>
-      runAction(forkEnv(request.proxy, request.account, host, command, extra)),
+      runAction(forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken)),
     )
   }
 

@@ -32,7 +32,8 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
   `gh auth status --no-refresh --hostname <host>` and prints no token. `--no-refresh` keeps `gh`
   from refreshing or writing its stored credential; the app-broker person route may renew the
   broker's own authorized-person token before running `gh`, while the host route uses the named
-  account as-is. They sit in the one action
+  account as-is and uses `--no-refresh` for its account-token lookup when gh supports it. They sit
+  in the one action
   catalog alongside the existing `pr list` and `pr diff` reads and use the same
   allowlist, audit, caps, timeouts and identity routes. No caller-supplied query, endpoint or gh
   argument is accepted, no DSH types live in gcb, and `auth` remains hard-denied except for that
@@ -498,7 +499,8 @@ concepts.
       gh, 2.103.0+), no repository and no token output; `--as-user` (person or host account)
       required, with the host channel requiring a named account; `--hostname` bound to the policy
       host and lowercased; the sole `auth` exception. The app-broker person route may renew the
-      broker's own authorized-person token before gh runs; the `gh` guard itself is non-refreshing.
+      broker's own authorized-person token before gh runs; the `gh` guard is non-refreshing, and
+      the host route's named-account token lookup also uses `--no-refresh` on supported gh.
 - [x] Reuse `gcb gh pr list --head <branch> --state open --limit 100 --json …` and
       `gcb gh pr diff <number> --patch` for head lookup and diffs.
 - [x] Tests with a fake gh and recorded fixtures; README/AGENTS updates and a changeset.

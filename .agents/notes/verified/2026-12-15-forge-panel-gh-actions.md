@@ -45,7 +45,8 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   refuse an older gh rather than falling back to a refreshing read. `--no-refresh` keeps `gh`
   itself from refreshing or writing its stored credential; on the app-broker person route the
   broker may renew its own authorized-person token before running `gh` (rotating and writing the
-  broker's person-token file), while the host route uses the named host account as-is. It has no
+  broker's person-token file), while the host route uses the named host account as-is and passes
+  `--no-refresh` for its account-token lookup when gh supports it (2.103.0+). It has no
   repository (`noRepo`) and requires a person identity (`personOnly`): bare `--as-user` uses the
   broker's authorized person, `--as-user <login>` uses the host `gh` account, and the app identity
   is refused. The host channel refuses an omitted account for this action before dispatch.

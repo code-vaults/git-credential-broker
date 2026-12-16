@@ -657,6 +657,67 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('uses --no-refresh for the host-account token lookup on auth:status', async () => {
+    const fixture = makeFixture()
+    try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      writeFileSync(
+        join(fixture.root, '.config', 'gh-alice', 'hosts.yml'),
+        'github.com:\n  user: bob\n',
+        'utf8',
+      )
+      fixture.write('auth', { stdout: 'ghs_token\n' })
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { account: 'alice' })
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
+      assert.equal(fixture.result(id)?.code, 0)
+      const calls = fixture.calls()
+      assert.deepEqual(
+        calls.find(call => call.args[0] === 'auth' && call.args[1] === 'token')?.args,
+        ['auth', 'token', '--hostname', 'github.com', '--user', 'alice', '--no-refresh'],
+      )
+      assert.deepEqual(
+        calls.find(call => call.args[0] === 'auth' && call.args[1] === 'status')?.args,
+        ['auth', 'status', '--no-refresh', '--hostname', 'github.com'],
+      )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('omits --no-refresh from the host-account token lookup on an older gh', async () => {
+    const fixture = makeFixture()
+    try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      writeFileSync(
+        join(fixture.root, '.config', 'gh-alice', 'hosts.yml'),
+        'github.com:\n  user: bob\n',
+        'utf8',
+      )
+      fixture.write('version', { stdout: 'gh version 2.102.9 (2026-01-01)\n' })
+      fixture.write('auth', { stdout: 'ghs_token\n' })
+      const id = fixture.request('auth:status', { hostname: 'github.com' }, { account: 'alice' })
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
+      const result = fixture.result(id)
+      assert.equal(result?.code, 1)
+      assert.match(result?.stderr ?? '', /auth:status requires gh 2\.103\.0 or newer/u)
+      const calls = fixture.calls()
+      assert.deepEqual(
+        calls.find(call => call.args[0] === 'auth' && call.args[1] === 'token')?.args,
+        ['auth', 'token', '--hostname', 'github.com', '--user', 'alice'],
+      )
+      assert.equal(
+        calls.some(call => call.args[0] === 'auth' && call.args[1] === 'status'),
+        false,
+      )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('refuses auth status on a gh release older than --no-refresh', async () => {
     const fixture = makeFixture()
     try {
