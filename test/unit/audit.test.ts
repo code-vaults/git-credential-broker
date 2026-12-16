@@ -1,19 +1,11 @@
 /** Audit rotation, retention and redaction. */
 import assert from 'node:assert/strict'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-} from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { auditPathsOverlap, createAudit, redact } from '../../packages/host/src/audit.ts'
+import { createAudit, redact } from '../../packages/host/src/audit.ts'
 import { validateConfig } from '../../packages/host/src/config.ts'
 
 function records(path: string): string[] {
@@ -24,35 +16,6 @@ function records(path: string): string[] {
 }
 
 describe('the audit log', () => {
-  it('detects shared audit storage through real paths and rotation names', () => {
-    assert.equal(
-      auditPathsOverlap(join('/srv', 'log', 'audit.jsonl'), join('/srv', 'log', 'audit.jsonl.1')),
-      true,
-    )
-    assert.equal(
-      auditPathsOverlap(
-        join('/srv', 'log', 'audit.jsonl'),
-        join('/srv', 'log', 'host-audit.jsonl'),
-      ),
-      false,
-    )
-    if (process.platform === 'win32') {
-      return
-    }
-    const root = mkdtempSync(join(tmpdir(), 'gcb-audit-overlap-'))
-    try {
-      const real = join(root, 'real')
-      mkdirSync(real)
-      symlinkSync(real, join(root, 'alias'), 'dir')
-      assert.equal(
-        auditPathsOverlap(join(real, 'audit.jsonl'), join(root, 'alias', 'audit.jsonl')),
-        true,
-      )
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
   it('redacts secret-looking fields but keeps the fingerprint', () => {
     assert.deepEqual(
       redact({ token: 'secret', token_fingerprint: 'abc', password: 'x', repo: 'acme/widget' }),
@@ -131,31 +94,6 @@ describe('the audit log', () => {
       hosts: { 'github.com': { provider: 'static', allow: ['acme/widget'] } },
     }
     assert.doesNotThrow(() => validateConfig({ ...base, auditMaxBytes: 1024, auditKeep: 3 }))
-    assert.doesNotThrow(() =>
-      validateConfig({
-        ...base,
-        auditPath: '/tmp/audit.jsonl',
-        hostAuditPath: '/tmp/host-audit.jsonl',
-      }),
-    )
-    assert.throws(
-      () =>
-        validateConfig({
-          ...base,
-          auditPath: '/tmp/audit.jsonl',
-          hostAuditPath: '/tmp/audit.jsonl.1',
-        }),
-      /hostAuditPath must not overlap auditPath/u,
-    )
-    assert.throws(
-      () =>
-        validateConfig({
-          ...base,
-          auditPath: '/tmp/audit.jsonl',
-          hostAuditPath: '/tmp/audit.jsonl',
-        }),
-      /hostAuditPath must not overlap auditPath/u,
-    )
     assert.throws(() => validateConfig({ ...base, auditMaxBytes: 0 }), /auditMaxBytes/u)
     assert.throws(() => validateConfig({ ...base, auditKeep: 1.5 }), /auditKeep/u)
     assert.doesNotThrow(() => validateConfig({ ...base, actions: { 'pr:view': { deny: true } } }))

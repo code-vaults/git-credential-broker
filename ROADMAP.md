@@ -419,7 +419,7 @@ Account selection:
   - never silently fall back from App to person.
 - [x] Audit the host-user action with `as_user`, repo, operation, and outcome; never the token.
       Dispatched catalogued host actions write an explicitly configured host-resolved audit file
-      with bounded fields and independent rotation (gcb#178); pre-dispatch refusals are not audited.
+      with independent rotation (gcb#178); pre-dispatch refusals are not audited.
 - [ ] Concurrency: the host broker serves one request per account at a time only if the underlying `gh`
       state requires it; per-account config directories make parallel accounts safe.
 - [ ] `pr create` head handling:

@@ -17,8 +17,9 @@ socketMode: 432
 # never credentials.
 auditPath: /var/log/git-cred-broker/audit.jsonl
 # Host-channel action audit file, resolved on the host. Omit to disable host auditing;
-# keep it outside the sidecar's writable mounts (log/ and the socket directory).
-# hostAuditPath: /var/lib/gcb-host/host-audit.jsonl
+# keep it outside the sidecar's writable mounts (log/ and the socket directory) and distinct
+# from auditPath. The deployment directory is readable by the sidecar, so prefer a host-only path.
+# hostAuditPath: /srv/git-cred-broker/host-audit.jsonl
 # Rotate before 10 MiB and keep five older segments.
 auditMaxBytes: 10485760
 auditKeep: 5

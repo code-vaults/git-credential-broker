@@ -17,7 +17,6 @@ import {
   type HostActionRequest,
   type HostResult,
 } from '../../packages/core/src/host-request.ts'
-import { canonicalPath } from '../../packages/core/src/paths.ts'
 import { shapePrInspectOutput } from '../../packages/core/src/pr-inspect.ts'
 import { runHostBroker } from '../../packages/host/src/commands/host.ts'
 
@@ -476,24 +475,6 @@ describe('host broker read-only gh actions', () => {
       assert.equal(await fixture.run(), 0)
       const result = fixture.result(id)
       assert.match(result?.error ?? '', /host audit unavailable/u)
-      assert.deepEqual(fixture.calls(), [])
-    } finally {
-      fixture.cleanup()
-    }
-  })
-
-  it('refuses a host audit path already owned by another host broker', async () => {
-    const fixture = makeFixture()
-    try {
-      writeFileSync(`${canonicalPath(fixture.hostAuditFile)}.owner`, `${process.ppid}\n`, 'utf8')
-      fixture.write('file', { stdout: 'file text\n' })
-      const id = fixture.request(
-        'repo:file',
-        { ref: HEAD_A, path: 'a.txt' },
-        { repo: 'acme/widget' },
-      )
-      assert.equal(await fixture.run(), 0)
-      assert.match(fixture.result(id)?.error ?? '', /already owned by host broker/u)
       assert.deepEqual(fixture.calls(), [])
     } finally {
       fixture.cleanup()

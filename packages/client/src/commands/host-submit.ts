@@ -182,11 +182,6 @@ export async function submitToHostBroker(
   if (answer.error !== undefined) {
     fail(`the host broker could not do it: ${answer.error}`)
   }
-  if (answer.auditError !== undefined) {
-    process.stderr.write(
-      `warning: ${answer.auditError}; the action may have run; verify the outcome before retrying\n`,
-    )
-  }
   say(success(answer))
   return 0
 }
@@ -202,11 +197,6 @@ export async function submitActionToHostBroker(request: HostActionRequest): Prom
   const answer = await exchange(request, ANSWER_TIMEOUT_MS, action.timeoutSeconds * 1_000 + 30_000)
   if (answer.error !== undefined) {
     fail(`the host broker could not do it: ${answer.error}`)
-  }
-  if (answer.auditError !== undefined) {
-    process.stderr.write(
-      `warning: ${answer.auditError}; the action may have run; verify the outcome before retrying\n`,
-    )
   }
   if (answer.stdout !== undefined && answer.stdout !== '') {
     process.stdout.write(answer.stdout)

@@ -305,29 +305,21 @@ the broker's output cap or would exceed the result envelope's escaped budget, th
 exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`.
 
 Audit records require a configured audit path; the default `null` discards them. The socket daemon
-writes `auditPath`. Host-channel action auditing is separately enabled by setting
-`hostAuditPath` to a host-resolved JSONL file; `auditPath` alone does not create a host writer. Set
-it outside the sidecar's writable mounts (the Compose layout mounts `log/` and the socket directory
-writable), for example under a host-only directory such as `/var/lib/gcb-host/host-audit.jsonl`.
-`hostAuditPath` must not overlap `auditPath` or its rotation segments, and the host refuses an
-action if the effective destination overlaps the current daemon path. Each file rotates
-independently with the same `auditMaxBytes` and `auditKeep` settings, with no cross-process lock.
-A host broker claims `<hostAuditPath>.owner`; a second host broker for the same path is refused
-until the owner exits (a stale owner file is not reclaimed automatically; remove it after checking),
-and host audit settings are fixed once opened (changing them requires
-restarting `gcb host`, just as the daemon requires a restart for its audit settings). Host records
-cover dispatched actions and their outcome (including gh failures) and carry the same common action
-fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`,
-`action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus
-`as_user`; free-form fields are length-bounded and no record contains stdout, stderr or a token.
-Pre-dispatch refusals are not written to the host audit, so a denied channel cannot rotate away
-legitimate host history. If host auditing is configured but its destination cannot be prepared,
-the action is refused rather than returning success without a record; if a later audit write fails
-after an action ran, the caller receives the execution result with a warning to verify its outcome
-before retrying. The host path is host-resolved, so a sidecar config's container `auditPath` is
-never reused; inspect both files and their `.1`, `.2`, … rotations when reviewing history.
-Upgrading either process is additive; an older daemon does not know the host file, and the new host
-broker does not touch the daemon's file.
+writes `auditPath`. Host-channel action auditing is separately opt-in through `hostAuditPath`, a
+host-resolved JSONL file; `auditPath` alone does not create a host writer. Set it outside the
+sidecar's writable mounts (the Compose layout mounts `log/` and the socket directory writable) and
+distinct from `auditPath` and its rotation segments, for example
+`/srv/git-cred-broker/host-audit.jsonl`. Run one host broker per host audit path; the host broker
+opens that file before its first dispatched action. Each file rotates independently with the same
+`auditMaxBytes` and `auditKeep` settings, with no cross-process lock; host audit settings are fixed
+once opened and require restarting `gcb host` to change. Host records cover dispatched actions and
+their outcome (including gh failures), not pre-dispatch/provider refusals, and carry the same
+common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`,
+`helper_pid`, `action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`,
+`bytes`) plus `as_user`; no record contains stdout, stderr or a token. If the configured host audit file cannot be opened, the action is refused. The host path is
+host-resolved, so a sidecar config's container `auditPath` is never reused. An older host that
+predates `hostAuditPath` ignores it and writes no host audit records; upgrade the host before
+relying on them. Inspect both files and their `.1`, `.2`, … rotations when reviewing history.
 
 ## Set up the GitHub App first
 
@@ -838,17 +830,17 @@ mount.
 
 Top level:
 
-| Key                     | Default      | Meaning                                                                                                                                      |
-| ----------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                                                                           |
-| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid.                                                            |
-| `auditPath`             | `null`       | Append-only JSONL for the socket daemon; keep outside the container's mounts.                                                                |
-| `hostAuditPath`         | —            | Host-resolved host-action audit JSONL; omitted disables host auditing. Must not overlap `auditPath`; put it outside sidecar writable mounts. |
-| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.                                                                          |
-| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                                                                                     |
-| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.                                                                 |
-| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.                                                                |
-| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                                                                                     |
+| Key                     | Default      | Meaning                                                                                                                                       |
+| ----------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                                                                            |
+| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid.                                                             |
+| `auditPath`             | `null`       | Append-only JSONL for the socket daemon; keep outside the container's mounts.                                                                 |
+| `hostAuditPath`         | —            | Host-resolved host-action audit JSONL; omitted disables host auditing. Use a path outside sidecar writable mounts, distinct from `auditPath`. |
+| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.                                                                           |
+| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                                                                                      |
+| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.                                                                  |
+| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.                                                                 |
+| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                                                                                      |
 
 Per host, keyed exactly as git reports it (`github.com`, or `host:port` for other ports):
 

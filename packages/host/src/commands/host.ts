@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { promisify } from 'node:util'
 
@@ -74,7 +74,7 @@ import {
 } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
-import { auditPathsOverlap, createAudit } from '../audit.ts'
+import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
@@ -418,200 +418,57 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     })
     configWatcher.start()
   }
-  interface HostAuditState {
-    readonly sink: AuditSink
-    readonly path: string
-    readonly maxBytes: number | undefined
-    readonly keep: number | undefined
-  }
-  let hostAudit: HostAuditState | undefined
-  let hostAuditOwner: string | undefined
-  const processAlive = (pid: number): boolean => {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code !== 'ESRCH'
-    }
-  }
-  /** Claim the one-writer marker beside a host audit destination. */
-  const claimHostAuditOwner = (path: string): { owner: string } | { error: string } => {
-    const owner = `${canonicalPath(path)}.owner`
-    try {
-      mkdirSync(dirname(owner), { recursive: true })
-    } catch (error) {
-      return { error: `could not create the host audit directory: ${(error as Error).message}` }
-    }
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        writeFileSync(owner, `${process.pid}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-        return { owner }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
-          return { error: `could not claim the host audit path: ${(error as Error).message}` }
-        }
-      }
-      let pid: number
-      try {
-        pid = Number(readFileSync(owner, 'utf8').trim())
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-          continue
-        }
-        return { error: `could not read the host audit owner file: ${(error as Error).message}` }
-      }
-      if (pid === process.pid) {
-        return { owner }
-      }
-      if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) {
-        return {
-          error: `host audit owner file ${owner} is invalid; remove it after checking for a running host broker`,
-        }
-      }
-      if (processAlive(pid)) {
-        return { error: `host audit path ${path} is already owned by host broker pid ${pid}` }
-      }
-      return {
-        error: `host audit owner file ${owner} is stale (pid ${pid}); remove it if no host broker is using ${path}`,
-      }
-    }
-    return { error: `could not claim the host audit path ${path}` }
-  }
-  const releaseHostAuditOwner = (): void => {
-    if (hostAuditOwner === undefined) {
-      return
-    }
-    try {
-      if (Number(readFileSync(hostAuditOwner, 'utf8').trim()) === process.pid) {
-        rmSync(hostAuditOwner, { force: true })
-      }
-    } catch {
-      // The owner file was already gone; nothing useful is left to do while exiting.
-    }
-    hostAuditOwner = undefined
-  }
-  /** Effective host audit file and settings, or undefined when host auditing is disabled. */
-  const hostAuditConfig = (
-    loaded: BrokerConfig,
-  ): { path: string; maxBytes: number | undefined; keep: number | undefined } | undefined => {
-    const explicit = loaded.hostAuditPath
-    if (explicit === undefined || explicit === null || explicit === '') {
-      return undefined
-    }
-    if (
-      loaded.auditPath !== null &&
-      loaded.auditPath !== '' &&
-      auditPathsOverlap(explicit, loaded.auditPath)
-    ) {
-      throw new Error(
-        `host audit path ${explicit} overlaps the daemon audit path ${loaded.auditPath}`,
-      )
-    }
-    return { path: explicit, maxBytes: loaded.auditMaxBytes, keep: loaded.auditKeep }
-  }
-  /**
-   * Verify the host audit destination before dispatch. Returning a message refuses the action; a
-   * configured host audit may not silently succeed without its record.
-   */
+  let hostAudit: AuditSink | undefined
+  /** Create the host audit sink when explicitly configured; refuse an unusable destination. */
   const prepareHostAudit = (): string | undefined => {
     try {
       const loaded = configFor()
-      const settings = hostAuditConfig(loaded)
-      if (settings === undefined) {
-        return hostAudit === undefined
-          ? undefined
-          : 'host audit settings changed; restart gcb host to use them'
+      const path = loaded.hostAuditPath
+      if (path === undefined || path === null || path === '') {
+        return undefined
       }
-      if (
-        hostAudit !== undefined &&
-        (hostAudit.path !== settings.path ||
-          hostAudit.maxBytes !== settings.maxBytes ||
-          hostAudit.keep !== settings.keep)
-      ) {
-        return 'host audit settings changed; restart gcb host to use them'
-      }
-      if (hostAudit === undefined) {
-        const claimed = claimHostAuditOwner(settings.path)
-        if ('error' in claimed) {
-          return `host audit unavailable: ${claimed.error}`
-        }
-        hostAuditOwner = claimed.owner
-      }
-      const sink = createAudit({
-        path: settings.path,
-        maxBytes: settings.maxBytes,
-        keep: settings.keep,
-        label: 'gcb host',
-        strict: true,
+      hostAudit ??= createAudit({
+        path,
+        maxBytes: loaded.auditMaxBytes,
+        keep: loaded.auditKeep,
       })
-      hostAudit = { sink, ...settings }
       return undefined
     } catch (error) {
-      if (hostAudit === undefined) {
-        releaseHostAuditOwner()
-      }
       return `host audit unavailable: ${(error as Error).message}`
     }
   }
-  /**
-   * Record a dispatched host action in its own audit file. Pre-dispatch refusals are deliberately
-   * not written: a denied channel must not be able to advance the shared host audit retention.
-   */
-  const auditHostAction = (
-    request: HostRequest,
-    result: HostResult,
-    durationMs: number,
-  ): string | undefined => {
-    if (request.kind !== 'action') {
-      return undefined
-    }
-    if (result.error !== undefined && result.auditReason === undefined) {
-      return undefined
+  /** Record one dispatched host action in the separate host audit file. */
+  const auditHostAction = (request: HostRequest, result: HostResult, durationMs: number): void => {
+    if (request.kind !== 'action' || result.error !== undefined || hostAudit === undefined) {
+      return
     }
     try {
-      if (hostAudit === undefined) {
-        const problem = prepareHostAudit()
-        if (problem !== undefined) {
-          return problem
-        }
-        if (hostAudit === undefined) {
-          return undefined
-        }
-      }
-      const clip = (value: unknown, max: number): string | null =>
-        typeof value === 'string' ? value.slice(0, max) : null
       let spec: ReturnType<typeof getGhAction> | undefined
-      if (typeof request.action === 'string') {
-        try {
-          spec = getGhAction(request.action)
-        } catch {
-          // Keep the raw action name so an invalid request is still auditable.
-        }
+      try {
+        spec = getGhAction(request.action)
+      } catch {
+        // The dispatcher already validated the action; keep the raw name if a caller bypassed it.
       }
-      const auditReason = result.auditReason ?? result.error
-      hostAudit.sink.record({
+      const session = request.session
+      hostAudit.record({
         event: 'action',
-        decision: result.error === undefined ? 'allow' : 'deny',
-        host: clip(request.host ?? 'github.com', 253),
-        repo: clip(request.repo, 200),
-        session: clip(request.session, 128),
+        decision: 'allow',
+        host: request.host ?? 'github.com',
+        repo: request.repo ?? null,
+        session: typeof session === 'string' ? session.slice(0, 128) : null,
         helper_pid:
           typeof request.pid === 'number' && Number.isInteger(request.pid) ? request.pid : null,
-        action: clip(request.action, 128),
+        action: request.action,
         command: spec?.command.join(' ') ?? null,
         permissions: spec?.permissions ?? null,
         identity: 'user',
-        as_user: clip(request.account, 100),
+        as_user: request.account ?? null,
         duration_ms: Math.max(0, durationMs),
         exit_code: result.code ?? null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
-        ...(auditReason === undefined
-          ? {}
-          : { code: 'provider-error', reason: auditReason.slice(0, 300) }),
       })
-      return undefined
     } catch (error) {
-      return `host audit write failed: ${(error as Error).message}`
+      warn(`could not audit the host action: ${(error as Error).message}`)
     }
   }
   /** Resolve one host block from the loaded configuration. */
@@ -725,7 +582,6 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   // coming.
   process.on('exit', () => {
     configWatcher?.stop()
-    releaseHostAuditOwner()
     removeOwnStatus()
     for (const dir of advertised) {
       try {
@@ -819,7 +675,7 @@ async function sweep(
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
-  auditAction: (request: HostRequest, result: HostResult, durationMs: number) => string | undefined,
+  auditAction: (request: HostRequest, result: HostResult, durationMs: number) => void,
 ): Promise<number> {
   let answered = 0
   const reclaimed = reclaimAbandoned(dir)
@@ -902,11 +758,10 @@ async function sweep(
       actionDenied,
       actionRateLimited,
     )
-    const auditFailure = auditAction(request, result, Date.now() - startedAt)
-    const answer = auditFailure === undefined ? result : { ...result, auditError: auditFailure }
-    writeResult(dir, id, answer)
+    auditAction(request, result, Date.now() - startedAt)
+    writeResult(dir, id, result)
     removeRequest(dir, id)
-    if (answer.error === undefined) {
+    if (result.error === undefined) {
       say(
         request.kind === 'fork'
           ? `forked ${request.repo} as ${request.account ?? 'this user'}: ${result.url}`
@@ -938,7 +793,7 @@ async function sweep(
                     : request.kind === 'push'
                       ? request.branch
                       : request.head
-        }: ${answer.error}`,
+        }: ${result.error}`,
       )
     }
     answered += 1
@@ -1675,11 +1530,7 @@ async function openOne(
           },
         )
         if (probe.code !== 0) {
-          // The diagnostic stays in the client result; the audit gets a fixed, output-free reason.
-          return {
-            error: probe.stderr.trim() || 'could not verify the issue target',
-            auditReason: 'could not verify the issue target',
-          }
+          return { error: probe.stderr.trim() || 'could not verify the issue target' }
         }
         if (probe.stdout.trim() === 'true') {
           return { error: `#${String(number)} is a pull request, not an issue` }
