@@ -20,7 +20,7 @@ import type {
   StaticHostConfig,
 } from '../../packages/core/src/types.ts'
 import { startBroker } from '../../packages/host/src/broker.ts'
-import { tryRunAsync, type RunResult } from '../common/run.ts'
+import { clientEnv, tryRunAsync, type RunResult } from '../common/run.ts'
 
 /** Run the client from source, next to this file rather than from the cwd. */
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
@@ -29,7 +29,7 @@ const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', imp
 function runClient(args: readonly string[], cwd?: string, input?: string): Promise<RunResult> {
   return tryRunAsync(process.execPath, ['--conditions=development', CLIENT_BIN, ...args], {
     cwd,
-    env: process.env,
+    env: clientEnv(),
     input,
     timeoutMs: 5000,
   })
@@ -43,7 +43,7 @@ function runGhCli(args: readonly string[], cwd?: string, input?: string): Promis
 function runClientWithOpenStdin(args: readonly string[]): Promise<RunResult> {
   return new Promise(resolve => {
     const child = spawn(process.execPath, ['--conditions=development', CLIENT_BIN, ...args], {
-      env: process.env,
+      env: clientEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     let stdout = ''
@@ -498,7 +498,7 @@ describe('gcb gh', () => {
         ],
         {
           cwd: root,
-          env: { ...process.env, GCB_HOST_TIMEOUT_MS: '3000' },
+          env: clientEnv({ GCB_HOST_TIMEOUT_MS: '3000' }),
           timeoutMs: 10_000,
         },
       )

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { runClient } from '../../packages/client/src/index.ts'
 import { primaryFromEnv, type Primary } from '../../packages/client/src/primary.ts'
-import { tryRunAsync } from '../common/run.ts'
+import { clientEnv, tryRunAsync } from '../common/run.ts'
 
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
 
@@ -73,7 +73,7 @@ describe('the primary dispatch seam', () => {
       const result = await tryRunAsync(
         process.execPath,
         ['--conditions=development', CLIENT_BIN, ...args],
-        { env: { ...process.env, GCB_PRIMARY: 'glab' }, timeoutMs: 5_000 },
+        { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
       )
       assert.equal(result.status, 0, args.join(' '))
     }
@@ -93,7 +93,7 @@ describe('the primary dispatch seam', () => {
         '--repo',
         'acme/widget',
       ],
-      { env: { ...process.env, GCB_PRIMARY: 'glab' }, timeoutMs: 5_000 },
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
     )
     assert.match(result.stderr, /unsupported primary/u)
   })
@@ -119,7 +119,7 @@ describe('the primary dispatch seam', () => {
       const result = await tryRunAsync(
         process.execPath,
         ['--conditions=development', CLIENT_BIN, ...args],
-        { env: { ...process.env, GCB_PRIMARY: 'glab' }, timeoutMs: 5_000 },
+        { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
       )
       assert.doesNotMatch(result.stderr, /unsupported primary/u, args.join(' '))
     }
@@ -129,7 +129,7 @@ describe('the primary dispatch seam', () => {
     const unknown = await tryRunAsync(
       process.execPath,
       ['--conditions=development', CLIENT_BIN, 'run', 'foo'],
-      { env: { ...process.env, GCB_PRIMARY: 'gh' }, timeoutMs: 5_000 },
+      { env: clientEnv({ GCB_PRIMARY: 'gh' }), timeoutMs: 5_000 },
     )
     assert.equal(unknown.status, 1)
     assert.match(unknown.stderr, /unknown gh action "run:foo"/u)
@@ -138,7 +138,7 @@ describe('the primary dispatch seam', () => {
     const help = await tryRunAsync(
       process.execPath,
       ['--conditions=development', CLIENT_BIN, 'run', 'foo', '--help'],
-      { env: { ...process.env, GCB_PRIMARY: 'gh' }, timeoutMs: 5_000 },
+      { env: clientEnv({ GCB_PRIMARY: 'gh' }), timeoutMs: 5_000 },
     )
     assert.equal(help.status, 0)
     assert.match(help.stdout, /Usage: gcb gh/u)
@@ -159,7 +159,7 @@ describe('the primary dispatch seam', () => {
         '--repo',
         'acme/widget',
       ],
-      { env: { ...process.env, GCB_PRIMARY: 'glab' }, timeoutMs: 5_000 },
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
     )
     assert.equal(result.status, 1)
     assert.match(result.stderr, /unsupported primary "glab"/u)
@@ -182,7 +182,7 @@ describe('the primary dispatch seam', () => {
         '--repo',
         'acme/widget',
       ],
-      { env: { ...process.env, GCB_PRIMARY: 'glab' }, timeoutMs: 5_000 },
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
     )
     assert.equal(result.status, 1)
     assert.match(result.stderr, /unsupported primary "glab"/u)
@@ -192,7 +192,7 @@ describe('the primary dispatch seam', () => {
     const result = await tryRunAsync(
       process.execPath,
       ['--conditions=development', CLIENT_BIN, 'pr', 'view', '1', '--repo', 'acme/widget'],
-      { env: { ...process.env, GCB_PRIMARY: 'glab' }, timeoutMs: 5_000 },
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
     )
     assert.equal(result.status, 1)
     assert.match(result.stderr, /unsupported primary "glab"/u)

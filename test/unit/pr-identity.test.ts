@@ -15,7 +15,7 @@ import {
   writeHostBroker,
   writeResult,
 } from '../../packages/core/src/host-request.ts'
-import { sleep, tryRunAsync } from '../common/run.ts'
+import { clientEnv, sleep, tryRunAsync } from '../common/run.ts'
 
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
 
@@ -74,7 +74,7 @@ describe('gcb pr identity flags', () => {
             't',
             ...spelling,
           ],
-          { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+          { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         assert.equal(result.status, 1, spelling.join(' '))
         assert.match(result.stderr, /cannot be both bare and given a login/u)
@@ -116,7 +116,7 @@ describe('gcb pr identity flags', () => {
             socketPath,
             ...extra,
           ],
-          { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+          { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         await new Promise<void>(resolve => server.close(() => resolve()))
         assert.equal(result.status, 0, extra.join(' ') + '\n' + result.stderr)
@@ -146,7 +146,7 @@ describe('gcb pr identity flags', () => {
             '--title',
             't',
           ],
-          { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+          { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         assert.equal(result.status, 1, spelling)
         assert.match(result.stderr, /no host broker is watching/, spelling)
@@ -177,7 +177,7 @@ describe('gcb pr identity flags', () => {
           '--title',
           't',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       assert.equal(result.status, 1)
       assert.match(result.stderr, /only targets github\.com/)
@@ -218,7 +218,7 @@ describe('gcb pr identity flags', () => {
           '--socket',
           socketPath,
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)
@@ -263,7 +263,7 @@ describe('gcb pr identity flags', () => {
             socketPath,
             ...extra,
           ],
-          { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+          { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         await new Promise<void>(resolve => server.close(() => resolve()))
         assert.equal(result.status, 0, extra.join(' '))
@@ -310,7 +310,7 @@ describe('gcb pr identity flags', () => {
           '--repo',
           'acme/widget',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       let request
       for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
@@ -361,7 +361,7 @@ describe('gcb pr identity flags', () => {
           '--title',
           'a title',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       let id: string | undefined
       let request
@@ -405,7 +405,7 @@ describe('gcb pr identity flags', () => {
           '--title',
           'a title',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       let id: string | undefined
       let request
@@ -447,7 +447,7 @@ describe('gcb pr identity flags', () => {
           '--repo',
           'acme/widget',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       let id: string | undefined
       let request
@@ -495,7 +495,7 @@ describe('gcb pr identity flags', () => {
           '--repo',
           'acme/widget',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       let id: string | undefined
       let request
@@ -537,7 +537,7 @@ describe('gcb pr identity flags', () => {
             '--repo',
             'acme/widget',
           ],
-          { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+          { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         assert.equal(result.status, 0, flag)
         assert.match(result.stdout, /Usage: gcb pr/u)
@@ -564,7 +564,7 @@ describe('gcb pr identity flags', () => {
           '--repo',
           'acme/widget',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       assert.equal(result.status, 1)
       assert.match(result.stderr, /--body needs a value/u)
@@ -585,7 +585,7 @@ describe('gcb pr identity flags', () => {
           '--repo',
           'acme/widget',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       assert.equal(base.status, 1)
       assert.match(base.stderr, /--base needs a value/u)
@@ -610,7 +610,7 @@ describe('gcb pr identity flags', () => {
           '--repo',
           'acme/widget',
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       assert.equal(result.status, 1)
       assert.match(result.stderr, /review-comment needs --body or --body-file/u)
@@ -644,7 +644,7 @@ describe('gcb pr identity flags', () => {
           '--socket',
           socketPath,
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)
@@ -680,7 +680,7 @@ describe('gcb pr identity flags', () => {
           '--socket',
           socketPath,
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)
@@ -715,7 +715,7 @@ describe('gcb pr identity flags', () => {
           '--socket',
           socketPath,
         ],
-        { cwd: repo.root, env: process.env, timeoutMs: 5_000 },
+        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)

@@ -7,14 +7,14 @@ import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { tryRunAsync, type RunResult } from '../common/run.ts'
+import { clientEnv, tryRunAsync, type RunResult } from '../common/run.ts'
 
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
 
 function runClient(args: readonly string[], cwd: string): Promise<RunResult> {
   return tryRunAsync(process.execPath, ['--conditions=development', CLIENT_BIN, ...args], {
     cwd,
-    env: process.env,
+    env: clientEnv(),
     timeoutMs: 5_000,
   })
 }

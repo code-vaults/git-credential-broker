@@ -21,14 +21,14 @@ import type {
   StaticHostConfig,
 } from '../../packages/core/src/types.ts'
 import { startBroker } from '../../packages/host/src/broker.ts'
-import { sleep, tryRunAsync, type RunResult } from '../common/run.ts'
+import { clientEnv, sleep, tryRunAsync, type RunResult } from '../common/run.ts'
 
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
 
 function runClient(args: readonly string[], cwd?: string): Promise<RunResult> {
   return tryRunAsync(process.execPath, ['--conditions=development', CLIENT_BIN, ...args], {
     cwd,
-    env: process.env,
+    env: clientEnv(),
     timeoutMs: 5_000,
   })
 }
