@@ -85,6 +85,9 @@ import { ConfigWatcher } from '../reload.ts'
 
 const run = promisify(execFile)
 
+/** Host-action results whose GitHub command was actually invoked. */
+const dispatchedResults = new WeakSet<HostResult>()
+
 /** How long one create, review, reply, edit or fork program may take. */
 const CREATE_TIMEOUT_MS = 120_000
 
@@ -439,7 +442,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   }
   /** Record one dispatched host action in the separate host audit file. */
   const auditHostAction = (request: HostRequest, result: HostResult, durationMs: number): void => {
-    if (request.kind !== 'action' || result.error !== undefined || hostAudit === undefined) {
+    if (request.kind !== 'action' || hostAudit === undefined || !dispatchedResults.has(result)) {
       return
     }
     try {
@@ -1093,7 +1096,11 @@ async function withBodyFile(
     writeFileSync(bodyFile, body, 'utf8')
     return await work(bodyFile)
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    try {
+      rmSync(scratch, { recursive: true, force: true })
+    } catch (error) {
+      warn(`could not remove the action body file: ${(error as Error).message}`)
+    }
   }
 }
 
@@ -1639,13 +1646,18 @@ async function openOne(
         }
         return result
       }
+      const invoked = async (work: () => Promise<HostResult>): Promise<HostResult> => {
+        const result = await work()
+        dispatchedResults.add(result)
+        return result
+      }
       if (body === undefined) {
-        return invoke()
+        return invoked(invoke)
       }
       if (action.api?.jsonBody === true) {
-        return withBodyFile(apiBodyJson(body), invoke, 'body.json')
+        return invoked(() => withBodyFile(apiBodyJson(body), invoke, 'body.json'))
       }
-      return withBodyFile(body, invoke)
+      return invoked(() => withBodyFile(body, invoke))
     }
 
     let hostBlock: ReturnType<typeof blockFor>

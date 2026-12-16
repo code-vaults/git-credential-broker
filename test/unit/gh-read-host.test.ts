@@ -981,6 +981,7 @@ describe('host broker read-only gh actions', () => {
         fixture.calls().map(call => call.args[0]),
         ['--version'],
       )
+      assert.deepEqual(fixture.hostAudit(), [])
     } finally {
       fixture.cleanup()
     }
