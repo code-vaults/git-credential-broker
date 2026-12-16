@@ -308,8 +308,11 @@ Audit records require a configured audit path; the default `null` discards them.
 writes `auditPath`. Host-channel action auditing is separately opt-in through `hostAuditPath`, a
 host-resolved JSONL file; `auditPath` alone does not create a host writer. Set it outside the
 sidecar's writable mounts (the Compose layout mounts `log/` and the socket directory writable) and
-distinct from `auditPath` and its rotation segments, for example
-`/srv/git-cred-broker/host-audit.jsonl`. The host service user must own that directory (or be able
+distinct from `auditPath` and the rotation segments of either file: neither `hostAuditPath` nor a
+numbered `.1`/`.2` suffix of it may collide with `auditPath` or one of its rotation segments, and
+vice versa. For example, `/srv/git-cred-broker/host-audit.jsonl` is distinct from
+`/srv/git-cred-broker/audit.jsonl`, while `audit.jsonl.1` would collide with the daemon's first
+rotation. The host service user must own that directory (or be able
 to create it and the file) before relying on the example path; otherwise every host action is
 refused with `host audit unavailable`. Run one host broker per host audit path; the host broker
 opens that file before its first dispatched action. Each file rotates independently with the same
@@ -319,7 +322,9 @@ their outcome (including gh failures), not pre-dispatch/provider refusals, and c
 common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`,
 `helper_pid`, `action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`,
 `bytes`) plus `as_user`; no record contains stdout, stderr or a token. If the configured host
-audit file cannot be opened when first needed, the action is refused. The host path is
+audit file cannot be opened when first needed, the action is refused. After it is open, audit
+writes and rotations are best-effort: a failed write drops that record without changing the action
+result; monitor host stderr for `audit write failed` messages. The host path is
 host-resolved, so a sidecar config's container `auditPath` is never reused. An older host that
 predates `hostAuditPath` ignores it and writes no host audit records; upgrade the host before
 relying on them. Inspect both files and their `.1`, `.2`, … rotations when reviewing history.

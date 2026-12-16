@@ -124,8 +124,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   Action audit records are written by the socket daemon to `auditPath` when it is configured. Host
   auditing is separately opt-in through an explicitly configured, host-resolved `hostAuditPath`;
   `auditPath` alone creates no host writer, and the host path must live outside sidecar writable
-  mounts. Host records cover dispatched actions only (pre-dispatch and provider-check refusals are
-  not written), use the same common action fields and `auditMaxBytes`/`auditKeep` settings as the
+  mounts; keep both files and their rotation segments from overlapping. Host records cover
+  dispatched actions only (pre-dispatch and provider-check refusals are not written), use the same common action fields and `auditMaxBytes`/`auditKeep` settings as the
   daemon, and are written with no cross-process lock; host audit settings are fixed once opened and
   require a restart. Host audit paths are host-owned configuration: one host broker per path and a
   path outside sidecar writable mounts are deployment rules, not cross-process ownership or
