@@ -60,8 +60,8 @@ Add four fixed, read-only actions to the existing catalog and reuse two existing
   head lookup and the diff.
 
 All four additions are ordinary actions for allowlist, rate limit, caps, timeouts and identity.
-Socket-routed actions keep the daemon's existing audit, while auditing host-channel actions is
-intentionally out of scope and is a separate follow-up (gcb#178). The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
+Socket-routed actions keep the daemon's existing audit; host-channel actions write an explicitly configured
+host-resolved audit file (`hostAuditPath`) with the same common action fields and retention settings (gcb#178). The host broker may serve `pr inspect`/`repo file`/`repo compare` with `--as-user
 <login>`; for `auth status`, bare `--as-user` goes through the app-broker person route and
 `--as-user <login>` goes through the host broker with that named account, while the host channel
 refuses a `personOnly` action without an account. `auth status` cannot go through the app identity
@@ -94,9 +94,8 @@ because there is no installation repository to mint a token for.
   gh, and `buildGhArgv` lowercases it.
 - A repository-less action is flagged `noRepo`: the app broker skips the repository allowlist and
   path requirement, the host broker skips repository allowlist/fork checks, and the client omits
-  `--repo` and the channel `path`. The socket daemon's existing action audit is unchanged; auditing
-  host-channel actions is intentionally out of scope for this change and is a separate follow-up
-  (gcb#178), so the host broker does not write the daemon's audit file.
+  `--repo` and the channel `path`. The socket daemon's existing action audit is unchanged; the host
+  broker writes an explicitly configured host-resolved `hostAuditPath` file and never writes the daemon's file (gcb#178).
 
 ## Verification
 
@@ -107,7 +106,8 @@ because there is no installation repository to mint a token for.
 - `test/unit/gh-read-host.test.ts`: the host-broker route with a fake gh serving recorded fixtures,
   allowlist refusal before gh, raw file and compare diffs, host-account selection, hostname
   binding, the gh minimum-version refusal, the escaped result-envelope budget and that host
-  actions leave the daemon audit file untouched.
+  actions leave the daemon audit file untouched and write the separate explicit host audit file;
+  pre-dispatch and provider-check refusals are not audited.
 - `test/unit/gh-read-client.test.ts`: both `--as-user` routes, no-repository requests, `--hostname`
   host selection and refusals, repo compare commit validation, and a direct-socket hostname
   mismatch.

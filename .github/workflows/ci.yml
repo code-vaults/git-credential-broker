@@ -39,9 +39,9 @@ jobs:
         with:
           node-version: '26'
       - run: corepack enable
-      - run: corepack yarn install --immutable
+      - run: yarn install --immutable
       # typecheck + build + unit + the end-to-end push against a local git-http-backend.
-      - run: corepack yarn check
+      - run: yarn check
 
   # The third platform, and not a formality: /tmp is a symlink to /private/tmp here, chmod means less and
   # the shell is older, all of which the suite is supposed to be indifferent to. If it fails, that is a
@@ -56,9 +56,9 @@ jobs:
         with:
           node-version: '26'
       - run: corepack enable
-      - run: corepack yarn install --immutable
+      - run: yarn install --immutable
       # typecheck + build + unit + the end-to-end push against a local git-http-backend.
-      - run: corepack yarn check
+      - run: yarn check
 
   windows:
     timeout-minutes: 15
@@ -69,7 +69,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-
+      # The Windows image puts Yarn Classic first on PATH, so invoke the pinned Yarn through
+      # Corepack here instead of relying on the `yarn` shim.
       # Workspace links are needed even for the refusal checks, because the bins import their
       # packages by name. The parser is moved aside afterwards so a refusal that accidentally
       # imports config.ts still fails on the missing yaml, as the dependency-free check intended.
@@ -224,7 +225,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $log = Join-Path $env:RUNNER_TEMP 'suite.txt'
-          wsl -d $env:DISTRO -u root -- bash -lc 'cd /opt/ci && corepack enable && corepack yarn install --immutable && corepack yarn check' *> $log
+          wsl -d $env:DISTRO -u root -- bash -lc 'cd /opt/ci && corepack enable && yarn install --immutable && yarn check' *> $log
           $code = $LASTEXITCODE
           $out = Get-Content $log -Raw
           Write-Host $out

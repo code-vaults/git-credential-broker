@@ -58,6 +58,7 @@ import {
   type HostRequest,
   type HostResult,
   type HostPushRequest,
+  type AuditSink,
   actionHostProblem,
   buildGhArgv,
   getGhAction,
@@ -73,6 +74,7 @@ import {
 } from 'gcb-core'
 import { parseDocument } from 'yaml'
 
+import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
@@ -82,6 +84,9 @@ import { isPublicRepository } from '../public-repo.ts'
 import { ConfigWatcher } from '../reload.ts'
 
 const run = promisify(execFile)
+
+/** Actual gh exit codes for host-action results that reached dispatch. */
+const dispatchedExitCodes = new WeakMap<HostResult, number>()
 
 /** How long one create, review, reply, edit or fork program may take. */
 const CREATE_TIMEOUT_MS = 120_000
@@ -416,6 +421,66 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     })
     configWatcher.start()
   }
+  let hostAudit: AuditSink | undefined
+  /** Create the host audit sink when explicitly configured; refuse an unusable destination. */
+  const prepareHostAudit = (): string | undefined => {
+    try {
+      const loaded = configFor()
+      const path = loaded.hostAuditPath
+      if (path === undefined || path === null || path === '') {
+        return undefined
+      }
+      hostAudit ??= createAudit({
+        path,
+        maxBytes: loaded.auditMaxBytes,
+        keep: loaded.auditKeep,
+      })
+      return undefined
+    } catch (error) {
+      return `host audit unavailable: ${(error as Error).message}`
+    }
+  }
+  /** Record one dispatched host action in the separate host audit file. */
+  const auditHostAction = (
+    request: HostRequest,
+    result: HostResult,
+    durationMs: number,
+    delivered: boolean,
+  ): void => {
+    const exitCode = dispatchedExitCodes.get(result)
+    if (request.kind !== 'action' || hostAudit === undefined || exitCode === undefined) {
+      return
+    }
+    try {
+      let spec: ReturnType<typeof getGhAction> | undefined
+      try {
+        spec = getGhAction(request.action)
+      } catch {
+        // The dispatcher already validated the action; keep the raw name if a caller bypassed it.
+      }
+      const session = request.session
+      hostAudit.record({
+        event: 'action',
+        decision: 'allow',
+        host: request.host ?? 'github.com',
+        repo: request.repo ?? null,
+        session: typeof session === 'string' ? session.slice(0, 128) : null,
+        helper_pid:
+          typeof request.pid === 'number' && Number.isInteger(request.pid) ? request.pid : null,
+        action: request.action,
+        command: spec?.command.join(' ') ?? null,
+        permissions: spec?.permissions ?? null,
+        identity: 'user',
+        as_user: request.account ?? null,
+        duration_ms: Math.max(0, durationMs),
+        exit_code: exitCode,
+        returned_code: delivered ? (result.code ?? null) : null,
+        bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
+      })
+    } catch (error) {
+      warn(`could not audit the host action: ${(error as Error).message}`)
+    }
+  }
   /** Resolve one host block from the loaded configuration. */
   const blockFor = (host: string) => hostConfig(configFor(), host)
   /** Whether the configuration denies this catalogued action for a host. */
@@ -565,7 +630,18 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       // must not stop the host broker serving every other root, under Restart=always least of all.
       try {
         advertise(dir)
-        await sweep(dir, repo, command, extra, allowed, blockFor, actionDenied, actionRateLimited)
+        await sweep(
+          dir,
+          repo,
+          command,
+          extra,
+          allowed,
+          blockFor,
+          actionDenied,
+          actionRateLimited,
+          prepareHostAudit,
+          auditHostAction,
+        )
       } catch (error) {
         warn(`could not serve ${repo}: ${(error as Error).message}`)
       }
@@ -608,6 +684,13 @@ async function sweep(
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
+  prepareAudit: () => string | undefined,
+  auditAction: (
+    request: HostRequest,
+    result: HostResult,
+    durationMs: number,
+    delivered: boolean,
+  ) => void,
 ): Promise<number> {
   let answered = 0
   const reclaimed = reclaimAbandoned(dir)
@@ -633,8 +716,10 @@ async function sweep(
       warn(`skipped ${id}: unreadable, or another host broker has it`)
       continue
     }
+    const startedAt = Date.now()
     if (requestAge > ANSWER_TIMEOUT_MS) {
-      writeResult(dir, id, { error: `request ${id} expired before the host claimed it` })
+      const error = `request ${id} expired before the host claimed it`
+      writeResult(dir, id, { error })
       removeRequest(dir, id)
       warn(`refused ${id}: it expired before the host claimed it`)
       continue
@@ -653,16 +738,18 @@ async function sweep(
       problems.push('the global channel needs an explicit repo')
     }
     if (problems.length > 0) {
-      writeResult(dir, id, { error: problems.join('; ') })
+      const error = problems.join('; ')
+      writeResult(dir, id, { error })
       removeRequest(dir, id)
-      warn(`refused ${id}: ${problems.join('; ')}`)
+      warn(`refused ${id}: ${error}`)
       answered += 1
       continue
     }
 
     const proxy = parseProxy(request.proxy)
     if (proxy === false) {
-      writeResult(dir, id, { error: 'invalid proxy in the request' })
+      const error = 'invalid proxy in the request'
+      writeResult(dir, id, { error })
       removeRequest(dir, id)
       warn(`refused ${id}: invalid proxy`)
       answered += 1
@@ -677,8 +764,15 @@ async function sweep(
       blockFor,
       actionDenied,
       actionRateLimited,
+      prepareAudit,
     )
-    writeResult(dir, id, result)
+    let delivered = false
+    try {
+      writeResult(dir, id, result)
+      delivered = true
+    } finally {
+      auditAction(request, result, Date.now() - startedAt, delivered)
+    }
     removeRequest(dir, id)
     if (result.error === undefined) {
       say(
@@ -1012,7 +1106,11 @@ async function withBodyFile(
     writeFileSync(bodyFile, body, 'utf8')
     return await work(bodyFile)
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    try {
+      rmSync(scratch, { recursive: true, force: true })
+    } catch (error) {
+      warn(`could not remove the action body file: ${(error as Error).message}`)
+    }
   }
 }
 
@@ -1249,6 +1347,7 @@ async function openOne(
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
+  prepareAudit: () => string | undefined,
 ): Promise<HostResult> {
   if (request.kind === 'fork') {
     if (request.host !== undefined && !HOST.test(request.host)) {
@@ -1458,6 +1557,10 @@ async function openOne(
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
         const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
+        const auditProblem = prepareAudit()
+        if (auditProblem !== undefined) {
+          return { error: auditProblem }
+        }
         const bounded = await runBounded(command, [...extra, ...argv], {
           cwd: repo,
           env,
@@ -1465,6 +1568,10 @@ async function openOne(
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
           requireUtf8: action.requireUtf8 === true,
         })
+        const finish = (result: HostResult): HostResult => {
+          dispatchedExitCodes.set(result, bounded.code)
+          return result
+        }
         const withDiagnosis = (message: string): string => {
           const diagnosis = bounded.stderr
           if (diagnosis === '') {
@@ -1498,22 +1605,22 @@ async function openOne(
           return combine(best)
         }
         if (action.failOnTruncation === true && bounded.truncated === true) {
-          return {
+          return finish({
             stdout: '',
             stderr: withDiagnosis(
               `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
             ),
             code: 1,
-          }
+          })
         }
         if (action.requireUtf8 === true && bounded.invalidUtf8 === true) {
-          return {
+          return finish({
             stdout: '',
             stderr: withDiagnosis(
               `the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
             ),
             code: 1,
-          }
+          })
         }
         let result: HostResult = {
           stdout: bounded.stdout,
@@ -1525,13 +1632,13 @@ async function openOne(
           (resultStreamJsonBytes(result.stdout ?? '') > MAX_STREAM_JSON_BYTES ||
             resultStreamJsonBytes(result.stderr ?? '') > MAX_STREAM_JSON_BYTES)
         ) {
-          return {
+          return finish({
             stdout: '',
             stderr: withDiagnosis(
               `the ${action.name} result would exceed the ${MAX_STREAM_JSON_BYTES}-byte escaped result-stream budget; refusing to return a partial result\n`,
             ),
             code: 1,
-          }
+          })
         }
         if (result.code === 0 && action.transform !== undefined) {
           try {
@@ -1542,21 +1649,21 @@ async function openOne(
               allowRelatedRepository,
             )
             if (resultStreamJsonBytes(shaped) > MAX_STREAM_JSON_BYTES) {
-              return {
+              return finish({
                 stdout: '',
                 stderr: `the shaped ${action.name} output exceeds the ${MAX_STREAM_JSON_BYTES}-byte escaped result-envelope budget\n`,
                 code: 1,
-              }
+              })
             }
             result = {
               ...result,
               stdout: shaped,
             }
           } catch (error) {
-            return { stdout: '', stderr: `${(error as Error).message}\n`, code: 1 }
+            return finish({ stdout: '', stderr: `${(error as Error).message}\n`, code: 1 })
           }
         }
-        return result
+        return finish(result)
       }
       if (body === undefined) {
         return invoke()

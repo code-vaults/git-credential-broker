@@ -7,6 +7,9 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import type { SpawnSyncOptions } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 /** One command result, with output coerced to strings. */
 export interface RunResult {
@@ -24,6 +27,40 @@ export interface AsyncRunOptions {
   readonly input?: string
   /** Kill the command after this long. */
   readonly timeoutMs?: number
+}
+
+let isolatedClientHome: string | undefined
+
+process.once('exit', () => {
+  if (isolatedClientHome) {
+    fs.rmSync(isolatedClientHome, { recursive: true, force: true })
+  }
+})
+
+/**
+ * Environment for a spawned client with no broker or CLI configuration inherited from the caller.
+ *
+ * Pinning HOME keeps the helper's fallback socket file, and the client's configuration directory,
+ * out of the machine that runs the suite. The broker/CLI variables are removed because this
+ * developer container exports them for its own live broker.
+ */
+export function clientEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  isolatedClientHome ??= fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-test-home-'))
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  for (const key of [
+    'GIT_BROKER_SOCKET',
+    'GIT_BROKER_SOCKET_FILE',
+    'GIT_BROKER_REQUIRE',
+    'GIT_BROKER_CONFIG',
+    'GCB_HOST_TIMEOUT_MS',
+    'GCB_PRIMARY',
+    'GCB_PROXY',
+    'DSH_SESSION_ID',
+  ]) {
+    delete env[key]
+  }
+  env['HOME'] = isolatedClientHome
+  return { ...env, ...overrides }
 }
 
 /**

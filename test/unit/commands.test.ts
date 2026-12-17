@@ -45,7 +45,7 @@ import {
   resolveConfigPath,
   deploymentDir,
 } from '../../packages/host/src/config.ts'
-import { runAsync } from '../common/run.ts'
+import { clientEnv, runAsync } from '../common/run.ts'
 
 /** Scratch space for the whole file. */
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-commands-'))
@@ -1089,7 +1089,7 @@ describe('host flag validation at the CLI boundary', () => {
           cwd: path.resolve('.'),
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       return { status: 0, stderr: '' }
@@ -2084,7 +2084,7 @@ describe('the anchor flags, at the CLI boundary', () => {
           // A test-owned HOME and no socket in the environment: the fallback must not depend on the machine
           // that runs the suite, and a case that gets past validation has to die at the socket rather than
           // reach a broker someone happens to have running.
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       return { status: 0, stdout: '', stderr: '' }
@@ -2392,7 +2392,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         ],
         {
           cwd: root,
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       assert.equal(result.status, 0)
@@ -2439,7 +2439,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         ],
         {
           cwd: path.resolve('.'),
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       assert.equal(result.status, 0)
@@ -2489,7 +2489,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         ],
         {
           cwd: path.resolve('.'),
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       assert.equal(result.status, 0)
@@ -2544,7 +2544,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         ],
         {
           cwd: path.resolve('.'),
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       assert.equal(result.status, 0)
@@ -2567,7 +2567,7 @@ describe('the help path', () => {
         {
           cwd: path.resolve('.'),
           encoding: 'utf8',
-          env: { ...process.env, HOME: home, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+          env: clientEnv({ HOME: home }),
         },
       )
       assert.match(result, /Usage: gcb pr/)

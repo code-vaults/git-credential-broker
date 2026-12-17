@@ -423,6 +423,10 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
     errors.push('auditPath must be a string when present')
   }
 
+  const hostAuditRaw = raw['hostAuditPath']
+  if (hostAuditRaw !== undefined && hostAuditRaw !== null && typeof hostAuditRaw !== 'string') {
+    errors.push('hostAuditPath must be a string when present')
+  }
   const auditMaxRaw = raw['auditMaxBytes']
   if (
     auditMaxRaw !== undefined &&
@@ -562,6 +566,9 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
     socketPath: typeof socketPathRaw === 'string' ? socketPathRaw : '',
     socketMode: typeof socketModeRaw === 'number' ? socketModeRaw : 0o660,
     auditPath: typeof auditRaw === 'string' ? auditRaw : null,
+    ...(typeof hostAuditRaw === 'string' && hostAuditRaw !== ''
+      ? { hostAuditPath: hostAuditRaw }
+      : {}),
     auditMaxBytes: typeof auditMaxRaw === 'number' ? auditMaxRaw : undefined,
     auditKeep: typeof auditKeepRaw === 'number' ? auditKeepRaw : undefined,
     ...(actions === undefined ? {} : { actions }),

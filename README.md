@@ -86,12 +86,12 @@ npm install -g gcb-host
 install both globally on the same machine: they race for the same `gcb` bin. Run `setup` from the
 installed client; one-off execution is not a supported installation shape.
 
-Or run from a checkout. Node 24 strips TypeScript types, but the workspaces still need their
-dependencies:
+Or run from a checkout with Yarn 4 (run `corepack enable` once if your `yarn` is older). Node 24
+strips TypeScript types, but the workspaces still need their dependencies:
 
 ```sh
 git clone https://github.com/code-vaults/git-credential-broker /opt/gcb
-cd /opt/gcb && corepack yarn install
+cd /opt/gcb && yarn install
 node --conditions=development packages/client/bin/gcb.js --help
 node --conditions=development packages/host/bin/gcb.js --help
 ```
@@ -202,9 +202,8 @@ The exact command, flags and required values come from
 ### Read-only forge panel reads
 
 The forge panel's reads are ordinary catalogued `gcb gh` actions, not a separate protocol. They use
-the same allowlist, timeout and output caps as every other action; socket-routed actions keep the
-daemon's existing audit, while auditing host-channel actions is intentionally out of scope and is a
-separate follow-up (gcb#178). `--as-user=<login>` runs them through the host broker with the
+the same allowlist, timeout and output caps as every other action; socket-routed actions write the
+daemon's audit file, while host-channel actions write a separate host-resolved audit file. `--as-user=<login>` runs them through the host broker with the
 selected host `gh` account, bare `--as-user` uses the broker's authorized person token, and the
 repository actions still work with the default app identity. The container holds no `gh` and no
 token either way.
@@ -305,10 +304,40 @@ The JSON commands print only the JSON result on stdout. If a transformed JSON re
 the broker's output cap or would exceed the result envelope's escaped budget, the command fails with
 exit code 1 and empty stdout instead of printing broken JSON. Allowlist refusals happen before `gh`.
 
-Audit records require a configured `auditPath`; the default `null` discards them. The socket daemon
-writes these records when it handles an action; that existing audit behavior is unchanged. Auditing
-host-channel actions is intentionally out of scope for this change and is a separate follow-up
-(gcb#178); the host broker therefore does not write to or rotate the daemon's audit file.
+Audit records require a configured audit path; the default `null` discards them. The socket daemon
+writes `auditPath`. Host-channel action auditing is separately opt-in through `hostAuditPath`, a
+host-resolved JSONL file; `auditPath` alone does not create a host writer. Set it outside the
+sidecar's writable mounts (the Compose layout mounts `log/` and the socket directory writable) and
+distinct from `auditPath` and the rotation segments of either file: neither `hostAuditPath` nor a
+numbered `.1`/`.2` suffix of it may collide with `auditPath` or one of its rotation segments, and
+vice versa. For example, `/srv/git-cred-broker/host-audit.jsonl` is distinct from
+`/srv/git-cred-broker/audit.jsonl`, while `audit.jsonl.1` would collide with the daemon's first
+rotation. Disjointness applies across every running writer, including multiple host brokers and
+the daemon. The host service user must own that directory (or be able to create it and the file)
+before relying on the example path; otherwise every host action is refused with
+`host audit unavailable`. Run one host broker per host audit path; the host broker opens that file
+only when an action is about to dispatch. Before reusing a path, stop the previous writer and
+preserve its history. Each file rotates independently with the same
+`auditMaxBytes` and `auditKeep` settings, with no cross-process lock; host audit settings are fixed
+once opened and require restarting `gcb host` to change. Host records are written after gh
+returns and the channel answer write is attempted: a host exit between dispatch and recording
+leaves no record for that attempt, so the caller must verify GitHub before retrying. `exit_code` is the gh exit code (launch failures,
+timeouts and signal exits record `1`), and `returned_code` is the status the host returned to the
+caller, or `null` when writing the channel answer failed; it differs when the host refuses to
+deliver gh's output. Host records cover only
+authorized launches that returned; pre-dispatch and provider-check refusals are not recorded. They
+carry the same common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`, `action`,
+`command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus `as_user` and
+`returned_code`. `as_user` is the requested account selector, not proof of the credential source;
+ordinary actions may use the broker's inherited token, so corroborate actor identity separately.
+No record contains stdout, stderr or a token. If the configured host
+audit file cannot be opened when first needed, the action is refused. After it is open, audit
+writes and rotations are best-effort: a failed write drops that record without changing the action
+result; monitor host stderr for `audit recreate failed`, `audit rotation failed` and
+`audit write failed` messages. The host path is
+host-resolved, so a sidecar config's container `auditPath` is never reused. An older host that
+predates `hostAuditPath` ignores it and writes no host audit records; upgrade the host before
+relying on them. Inspect both files and their `.1`, `.2`, … rotations when reviewing history.
 
 ## Set up the GitHub App first
 
@@ -379,7 +408,7 @@ counts as shared, because any container that can rewrite the broker's code is as
 stage there as the agent is.
 
 The sidecar runs the installed `gcb` from the released host image. To pin a reviewed commit instead, run `gcb stage --to "$DEPLOY/app"`, install its dependencies in that directory with
-`corepack yarn install`, and pass `--code "$DEPLOY/app"` to `compose`. Run `stage` from the repository
+`yarn install`, and pass `--code "$DEPLOY/app"` to `compose`. Run `stage` from the repository
 root you intend to export, or pass `--repo <path>`: it defaults to the current directory and exports
 that repository's `HEAD`, never the working tree. `stage` is export-only: it does not install
 dependencies or build, and it never runs the commit's code. It leaves `STAGED.json` beside the code
@@ -806,7 +835,7 @@ file.
 
 ## Configuration reference
 
-The daemon watches the configuration directory with `fs.watch` for low latency and also runs a 5-second digest poll as a safety net; if the native watcher is unavailable, polling runs alone. A valid change is applied without restarting, and an invalid one keeps the last good snapshot. Send `SIGHUP` to force a reload after fixing a file. `socketPath`, `socketMode`, `auditPath`, `auditMaxBytes` and `auditKeep` require a restart. `gcb host` watches the same file for allowlist, fork and action-policy changes; it needs no restart for those, and `SIGHUP` forces the same reload.
+The daemon watches the configuration directory with `fs.watch` for low latency and also runs a 5-second digest poll as a safety net; if the native watcher is unavailable, polling runs alone. A valid change is applied without restarting, and an invalid one keeps the last good snapshot. Send `SIGHUP` to force a reload after fixing a file. `socketPath`, `socketMode`, `auditPath`, `auditMaxBytes` and `auditKeep` require a restart. `gcb host` watches the same file for allowlist, fork and action-policy changes; it needs no restart for those, and `SIGHUP` forces the same reload. Host audit settings (`hostAuditPath`, `auditMaxBytes`, `auditKeep`) are fixed when `gcb host` first opens its audit file; changing them requires restarting `gcb host`.
 
 The broker only reads this file. It is YAML. The loader discovers `broker.config.yml` by default;
 the old `broker.config.json` name is no longer discovered, so rename or convert an existing
@@ -819,16 +848,17 @@ mount.
 
 Top level:
 
-| Key                     | Default      | Meaning                                                                           |
-| ----------------------- | ------------ | --------------------------------------------------------------------------------- |
-| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                |
-| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid. |
-| `auditPath`             | `null`       | Append-only JSONL. Keep it outside the container's mounts.                        |
-| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.               |
-| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                          |
-| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.      |
-| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.     |
-| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                          |
+| Key                     | Default      | Meaning                                                                                                                                       |
+| ----------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                                                                            |
+| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid.                                                             |
+| `auditPath`             | `null`       | Append-only JSONL for the socket daemon; keep outside the container's mounts.                                                                 |
+| `hostAuditPath`         | —            | Host-resolved host-action audit JSONL; omitted disables host auditing. Use a path outside sidecar writable mounts, distinct from `auditPath`. |
+| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.                                                                           |
+| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                                                                                      |
+| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.                                                                  |
+| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.                                                                 |
+| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                                                                                      |
 
 Per host, keyed exactly as git reports it (`github.com`, or `host:port` for other ports):
 

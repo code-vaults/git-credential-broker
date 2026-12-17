@@ -51,12 +51,12 @@ container git → helper → unix socket → broker (outside the container) → 
 ## Commands
 
 ```sh
-corepack yarn install    # Yarn 4 via corepack; packageManager pins it
+yarn install    # Yarn 4; packageManager pins it
 
-corepack yarn typecheck  # tsc, no emit
-corepack yarn build      # to lib/, then makes the CLI entry points executable
-corepack yarn check      # typecheck + build + all tests  ← run this before claiming success
-corepack yarn pack:check # build, then show exactly what npm would publish
+yarn typecheck  # tsc, no emit
+yarn build      # to lib/, then makes the CLI entry points executable
+yarn check      # typecheck + build + all tests  ← run this before claiming success
+yarn pack:check # build, then show exactly what npm would publish
 ```
 
 The CLI runs from source too, so there is no need to build to try a command:
@@ -121,9 +121,21 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   partial success; the app route refuses a cut result the same way, and the host route also
   refuses either stream that would exceed the 60,000-byte escaped result-stream budget. Both text
   reads also reject non-UTF-8 output instead of forwarding replacement characters.
-  Action audit records are written by the socket daemon when `auditPath` is configured; auditing
-  host-channel actions is intentionally out of scope for this change and is a separate follow-up
-  (gcb#178), so the host broker does not write the daemon's audit file.
+  Action audit records are written by the socket daemon to `auditPath` when it is configured. Host
+  auditing is separately opt-in through an explicitly configured, host-resolved `hostAuditPath`;
+  `auditPath` alone creates no host writer, and the host path must live outside sidecar writable
+  mounts; active files and rotation segments must stay disjoint across all running host brokers
+  and the daemon, and the old writer must be stopped before a path is reused. Host records cover
+  only authorized launches that returned (pre-dispatch and provider-check refusals are not
+  written), use the same common action fields and `auditMaxBytes`/`auditKeep` settings as the
+  daemon, and are written with no cross-process lock; host audit settings are fixed once opened
+  and require a restart.
+  `as_user` records the requested selector, not proof of the credential source. A record is
+  written after gh returns and the channel answer write is attempted, so a host exit before
+  recording leaves no record; verify GitHub before retrying. `exit_code` is the gh exit code and `returned_code` is the status sent to
+  the caller, or `null` if writing the answer failed. Host audit paths are host-owned
+  configuration: one host broker per path is a deployment rule, not cross-process ownership
+  machinery.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.

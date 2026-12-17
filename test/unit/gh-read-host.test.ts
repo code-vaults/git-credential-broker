@@ -174,6 +174,7 @@ interface Fixture {
   readonly fixtures: string
   readonly log: string
   readonly auditFile: string
+  readonly hostAuditFile: string
   write(kind: string, spec: unknown): void
   request(
     action: string,
@@ -184,6 +185,7 @@ interface Fixture {
   result(id: string): HostResult | undefined
   calls(): FakeCall[]
   audit(): Record<string, unknown>[]
+  hostAudit(): Record<string, unknown>[]
   cleanup(): void
 }
 
@@ -200,10 +202,12 @@ function makeFixture(allowed: readonly string[] = ['acme/widget']): Fixture {
   writeFileSync(script, FAKE_GH, 'utf8')
   const auditFile = join(root, 'audit.jsonl')
   const config = join(root, 'broker.config.yml')
+  const hostAuditFile = join(root, 'host-audit.jsonl')
   writeFileSync(
     config,
     `socketPath: ${join(root, 'broker.sock')}
 auditPath: ${auditFile}
+hostAuditPath: ${hostAuditFile}
 hosts:
   github.com:
     provider: static
@@ -222,6 +226,7 @@ ${allowed.map(entry => `      - ${entry}`).join('\n')}
     fixtures,
     log,
     auditFile,
+    hostAuditFile,
     write(kind, spec) {
       writeFileSync(join(fixtures, `${kind}.json`), JSON.stringify(spec), 'utf8')
     },
@@ -269,6 +274,15 @@ ${allowed.map(entry => `      - ${entry}`).join('\n')}
         return []
       }
       return readFileSync(auditFile, 'utf8')
+        .split('\n')
+        .filter(line => line.length > 0)
+        .map(line => JSON.parse(line) as Record<string, unknown>)
+    },
+    hostAudit() {
+      if (!existsSync(hostAuditFile)) {
+        return []
+      }
+      return readFileSync(hostAuditFile, 'utf8')
         .split('\n')
         .filter(line => line.length > 0)
         .map(line => JSON.parse(line) as Record<string, unknown>)
@@ -346,7 +360,7 @@ async function withHome<T>(home: string, work: () => Promise<T>): Promise<T> {
 }
 
 describe('host broker read-only gh actions', () => {
-  it('shapes pr:inspect into one JSON object without writing the daemon audit log', async () => {
+  it('shapes pr:inspect into one JSON object and writes only the host audit log', async () => {
     const fixture = makeFixture()
     try {
       const stdout = fullResponse()
@@ -365,6 +379,134 @@ describe('host broker read-only gh actions', () => {
       assert.ok(args.includes('number=7'))
       assert.equal(args.includes('--repo'), false)
       assert.deepEqual(fixture.audit(), [])
+      const hostAudit = fixture.hostAudit()
+      assert.equal(hostAudit.length, 1)
+      assert.equal(hostAudit[0]?.['event'], 'action')
+      assert.equal(hostAudit[0]?.['decision'], 'allow')
+      assert.equal(hostAudit[0]?.['host'], 'github.com')
+      assert.equal(hostAudit[0]?.['repo'], 'acme/widget')
+      assert.equal(hostAudit[0]?.['action'], 'pr:inspect')
+      assert.equal(hostAudit[0]?.['command'], 'pr inspect')
+      assert.equal(hostAudit[0]?.['identity'], 'user')
+      assert.equal(hostAudit[0]?.['session'], 'test')
+      assert.equal(hostAudit[0]?.['helper_pid'], process.pid)
+      assert.equal(hostAudit[0]?.['as_user'], null)
+      assert.equal(typeof hostAudit[0]?.['duration_ms'], 'number')
+      assert.equal(typeof hostAudit[0]?.['permissions'], 'object')
+      assert.equal(hostAudit[0]?.['exit_code'], 0)
+      assert.equal(hostAudit[0]?.['returned_code'], 0)
+      assert.equal(
+        hostAudit[0]?.['bytes'],
+        Buffer.byteLength(result?.stdout ?? '') + Buffer.byteLength(result?.stderr ?? ''),
+      )
+      assert.equal(JSON.stringify(hostAudit[0]).includes('A PR'), false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('writes a separate host audit file without touching an existing daemon audit file', async () => {
+    const fixture = makeFixture()
+    try {
+      const daemonRecord = '{"event":"daemon"}\n'
+      writeFileSync(fixture.auditFile, daemonRecord, 'utf8')
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      assert.equal(fixture.result(id)?.stdout, 'file text\n')
+      assert.equal(readFileSync(fixture.auditFile, 'utf8'), daemonRecord)
+      const hostAudit = fixture.hostAudit()
+      assert.equal(hostAudit.length, 1)
+      assert.equal(hostAudit[0]?.['event'], 'action')
+      assert.equal(hostAudit[0]?.['action'], 'repo:file')
+      assert.equal(hostAudit[0]?.['repo'], 'acme/widget')
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('does not create a host audit writer from auditPath alone', async () => {
+    const fixture = makeFixture()
+    try {
+      writeFileSync(
+        fixture.config,
+        readFileSync(fixture.config, 'utf8').replace(
+          `hostAuditPath: ${fixture.hostAuditFile}\n`,
+          '',
+        ),
+        'utf8',
+      )
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      assert.equal(fixture.result(id)?.stdout, 'file text\n')
+      assert.deepEqual(fixture.audit(), [])
+      assert.deepEqual(fixture.hostAudit(), [])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('does not open the host audit sink for an action refused before dispatch', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/other' },
+      )
+      assert.equal(await fixture.run(), 0)
+      assert.match(fixture.result(id)?.error ?? '', /not in the allowlist/u)
+      assert.equal(existsSync(fixture.hostAuditFile), false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('does not open the host audit sink when argument validation refuses the action', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request('pr:comment', { number: 7 }, { repo: 'acme/widget' })
+      assert.equal(await fixture.run(), 0)
+      assert.match(fixture.result(id)?.error ?? '', /pr:comment needs --body/u)
+      assert.equal(existsSync(fixture.hostAuditFile), false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('refuses an action when its configured host audit destination is unavailable', async () => {
+    const fixture = makeFixture()
+    try {
+      writeFileSync(join(fixture.root, 'blocked'), 'not a directory', 'utf8')
+      writeFileSync(
+        fixture.config,
+        readFileSync(fixture.config, 'utf8').replace(
+          `hostAuditPath: ${fixture.hostAuditFile}`,
+          `hostAuditPath: ${join(fixture.root, 'blocked', 'host-audit.jsonl')}`,
+        ),
+        'utf8',
+      )
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'a.txt' },
+        { repo: 'acme/widget' },
+      )
+      assert.equal(await fixture.run(), 0)
+      const result = fixture.result(id)
+      assert.match(result?.error ?? '', /host audit unavailable/u)
+      assert.deepEqual(fixture.calls(), [])
     } finally {
       fixture.cleanup()
     }
@@ -509,6 +651,12 @@ describe('host broker read-only gh actions', () => {
         assert.equal(result?.code, 1)
         assert.equal(result?.stdout, '')
         assert.match(result?.stderr ?? '', /truncated at the 48000-byte host stream limit/u)
+      }
+      const records = fixture.hostAudit()
+      assert.equal(records.length, 2)
+      for (const record of records) {
+        assert.equal(record?.['exit_code'], 0)
+        assert.equal(record?.['returned_code'], 1)
       }
     } finally {
       fixture.cleanup()
@@ -658,6 +806,12 @@ describe('host broker read-only gh actions', () => {
           'github.com',
         ])
         assert.deepEqual(fixture.audit(), [])
+        const hostAudit = fixture.hostAudit()
+        assert.equal(hostAudit.length, 1)
+        assert.equal(hostAudit[0]?.['action'], 'auth:status')
+        assert.equal(hostAudit[0]?.['repo'], null)
+        assert.equal(hostAudit[0]?.['as_user'], 'alice')
+        assert.equal(hostAudit[0]?.['identity'], 'user')
 
         fixture.write('auth', { stderr: 'not logged in\n', exitCode: 1 })
         const failId = fixture.request(
@@ -669,6 +823,9 @@ describe('host broker read-only gh actions', () => {
         const failed = fixture.result(failId)
         assert.equal(failed?.code, 1)
         assert.equal(failed?.stderr, 'not logged in\n')
+        const records = fixture.hostAudit()
+        assert.equal(records.length, 2)
+        assert.equal(records[1]?.['exit_code'], 1)
       })
     } finally {
       fixture.cleanup()
@@ -861,6 +1018,7 @@ describe('host broker read-only gh actions', () => {
         fixture.calls().map(call => call.args[0]),
         ['--version'],
       )
+      assert.deepEqual(fixture.hostAudit(), [])
     } finally {
       fixture.cleanup()
     }
@@ -892,6 +1050,7 @@ describe('host broker read-only gh actions', () => {
         /auth:status needs --as-user <login> on the host route/u,
       )
       assert.deepEqual(fixture.calls(), [])
+      assert.deepEqual(fixture.hostAudit(), [])
     } finally {
       fixture.cleanup()
     }
