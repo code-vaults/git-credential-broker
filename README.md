@@ -312,16 +312,21 @@ distinct from `auditPath` and the rotation segments of either file: neither `hos
 numbered `.1`/`.2` suffix of it may collide with `auditPath` or one of its rotation segments, and
 vice versa. For example, `/srv/git-cred-broker/host-audit.jsonl` is distinct from
 `/srv/git-cred-broker/audit.jsonl`, while `audit.jsonl.1` would collide with the daemon's first
-rotation. The host service user must own that directory (or be able
-to create it and the file) before relying on the example path; otherwise every host action is
-refused with `host audit unavailable`. Run one host broker per host audit path; the host broker
-opens that file before its first dispatched action. Each file rotates independently with the same
+rotation. Disjointness applies across every running writer, including multiple host brokers and
+the daemon. The host service user must own that directory (or be able to create it and the file)
+before relying on the example path; otherwise every host action is refused with
+`host audit unavailable`. Run one host broker per host audit path; the host broker opens that file
+only when an action is about to dispatch. Before reusing a path, stop the previous writer and
+preserve its history. Each file rotates independently with the same
 `auditMaxBytes` and `auditKeep` settings, with no cross-process lock; host audit settings are fixed
-once opened and require restarting `gcb host` to change. Host records cover dispatched actions and
-their outcome (including gh failures), not pre-dispatch/provider refusals, and carry the same
-common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`,
-`helper_pid`, `action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`,
-`bytes`) plus `as_user`; no record contains stdout, stderr or a token. If the configured host
+once opened and require restarting `gcb host` to change. Host records cover authorized launch
+attempts and their outcome, including gh failures (a launch failure and a non-zero exit both
+appear as `exit_code: 1`), not pre-dispatch/provider refusals, and carry the same common action
+fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`,
+`action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus
+`as_user`. `as_user` is the requested account selector, not proof of the credential source;
+ordinary actions may use the broker's inherited token, so corroborate actor identity separately.
+No record contains stdout, stderr or a token. If the configured host
 audit file cannot be opened when first needed, the action is refused. After it is open, audit
 writes and rotations are best-effort: a failed write drops that record without changing the action
 result; monitor host stderr for `audit recreate failed`, `audit rotation failed` and

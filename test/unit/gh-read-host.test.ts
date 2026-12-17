@@ -471,6 +471,19 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
+  it('does not open the host audit sink when argument validation refuses the action', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('file', { stdout: 'file text\n' })
+      const id = fixture.request('pr:comment', { number: 7 }, { repo: 'acme/widget' })
+      assert.equal(await fixture.run(), 0)
+      assert.match(fixture.result(id)?.error ?? '', /pr:comment needs --body/u)
+      assert.equal(existsSync(fixture.hostAuditFile), false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   it('refuses an action when its configured host audit destination is unavailable', async () => {
     const fixture = makeFixture()
     try {

@@ -1537,13 +1537,13 @@ async function openOne(
           return { error: `#${String(number)} is a pull request, not an issue` }
         }
       }
-      const auditProblem = prepareAudit()
-      if (auditProblem !== undefined) {
-        return { error: auditProblem }
-      }
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
         const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
+        const auditProblem = prepareAudit()
+        if (auditProblem !== undefined) {
+          return { error: auditProblem }
+        }
         const bounded = await runBounded(command, [...extra, ...argv], {
           cwd: repo,
           env,
@@ -1646,7 +1646,9 @@ async function openOne(
       }
       const invoked = async (work: () => Promise<HostResult>): Promise<HostResult> => {
         const result = await work()
-        dispatchedResults.add(result)
+        if (result.error === undefined) {
+          dispatchedResults.add(result)
+        }
         return result
       }
       if (body === undefined) {
