@@ -394,6 +394,7 @@ describe('host broker read-only gh actions', () => {
       assert.equal(typeof hostAudit[0]?.['duration_ms'], 'number')
       assert.equal(typeof hostAudit[0]?.['permissions'], 'object')
       assert.equal(hostAudit[0]?.['exit_code'], 0)
+      assert.equal(hostAudit[0]?.['returned_code'], 0)
       assert.equal(
         hostAudit[0]?.['bytes'],
         Buffer.byteLength(result?.stdout ?? '') + Buffer.byteLength(result?.stderr ?? ''),
@@ -650,6 +651,12 @@ describe('host broker read-only gh actions', () => {
         assert.equal(result?.code, 1)
         assert.equal(result?.stdout, '')
         assert.match(result?.stderr ?? '', /truncated at the 48000-byte host stream limit/u)
+      }
+      const records = fixture.hostAudit()
+      assert.equal(records.length, 2)
+      for (const record of records) {
+        assert.equal(record?.['exit_code'], 0)
+        assert.equal(record?.['returned_code'], 1)
       }
     } finally {
       fixture.cleanup()

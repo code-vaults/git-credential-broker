@@ -319,12 +319,15 @@ before relying on the example path; otherwise every host action is refused with
 only when an action is about to dispatch. Before reusing a path, stop the previous writer and
 preserve its history. Each file rotates independently with the same
 `auditMaxBytes` and `auditKeep` settings, with no cross-process lock; host audit settings are fixed
-once opened and require restarting `gcb host` to change. Host records cover authorized launch
-attempts and their outcome, including gh failures (`exit_code` is the gh exit code; launch
-failures, timeouts and signal exits record `1`), not pre-dispatch/provider refusals, and carry the
-same common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`,
-`action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus
-`as_user`. `as_user` is the requested account selector, not proof of the credential source;
+once opened and require restarting `gcb host` to change. Host records are written after gh
+returns: a host exit between dispatch and recording leaves no record for that attempt, so the
+caller must verify GitHub before retrying. `exit_code` is the gh exit code (launch failures,
+timeouts and signal exits record `1`), and `returned_code` is the status the host returned to the
+caller, which differs when the host refuses to deliver gh's output. Host records cover only
+authorized launches that returned; pre-dispatch and provider-check refusals are not recorded. They
+carry the same common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`, `action`,
+`command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus `as_user` and
+`returned_code`. `as_user` is the requested account selector, not proof of the credential source;
 ordinary actions may use the broker's inherited token, so corroborate actor identity separately.
 No record contains stdout, stderr or a token. If the configured host
 audit file cannot be opened when first needed, the action is refused. After it is open, audit

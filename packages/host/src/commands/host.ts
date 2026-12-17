@@ -85,8 +85,8 @@ import { ConfigWatcher } from '../reload.ts'
 
 const run = promisify(execFile)
 
-/** Host-action results whose GitHub command was actually invoked. */
-const dispatchedResults = new WeakSet<HostResult>()
+/** Actual gh exit codes for host-action results that reached dispatch. */
+const dispatchedExitCodes = new WeakMap<HostResult, number>()
 
 /** How long one create, review, reply, edit or fork program may take. */
 const CREATE_TIMEOUT_MS = 120_000
@@ -442,7 +442,8 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   }
   /** Record one dispatched host action in the separate host audit file. */
   const auditHostAction = (request: HostRequest, result: HostResult, durationMs: number): void => {
-    if (request.kind !== 'action' || hostAudit === undefined || !dispatchedResults.has(result)) {
+    const exitCode = dispatchedExitCodes.get(result)
+    if (request.kind !== 'action' || hostAudit === undefined || exitCode === undefined) {
       return
     }
     try {
@@ -467,7 +468,8 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         identity: 'user',
         as_user: request.account ?? null,
         duration_ms: Math.max(0, durationMs),
-        exit_code: result.code ?? null,
+        exit_code: exitCode,
+        returned_code: result.code ?? null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
       })
     } catch (error) {
@@ -1551,6 +1553,10 @@ async function openOne(
           writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
           requireUtf8: action.requireUtf8 === true,
         })
+        const finish = (result: HostResult): HostResult => {
+          dispatchedExitCodes.set(result, bounded.code)
+          return result
+        }
         const withDiagnosis = (message: string): string => {
           const diagnosis = bounded.stderr
           if (diagnosis === '') {
@@ -1584,22 +1590,22 @@ async function openOne(
           return combine(best)
         }
         if (action.failOnTruncation === true && bounded.truncated === true) {
-          return {
+          return finish({
             stdout: '',
             stderr: withDiagnosis(
               `the ${action.name} output was truncated at the ${HOST_ACTION_OUTPUT_BYTES}-byte host stream limit; refusing to return a partial result\n`,
             ),
             code: 1,
-          }
+          })
         }
         if (action.requireUtf8 === true && bounded.invalidUtf8 === true) {
-          return {
+          return finish({
             stdout: '',
             stderr: withDiagnosis(
               `the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
             ),
             code: 1,
-          }
+          })
         }
         let result: HostResult = {
           stdout: bounded.stdout,
@@ -1611,13 +1617,13 @@ async function openOne(
           (resultStreamJsonBytes(result.stdout ?? '') > MAX_STREAM_JSON_BYTES ||
             resultStreamJsonBytes(result.stderr ?? '') > MAX_STREAM_JSON_BYTES)
         ) {
-          return {
+          return finish({
             stdout: '',
             stderr: withDiagnosis(
               `the ${action.name} result would exceed the ${MAX_STREAM_JSON_BYTES}-byte escaped result-stream budget; refusing to return a partial result\n`,
             ),
             code: 1,
-          }
+          })
         }
         if (result.code === 0 && action.transform !== undefined) {
           try {
@@ -1628,36 +1634,29 @@ async function openOne(
               allowRelatedRepository,
             )
             if (resultStreamJsonBytes(shaped) > MAX_STREAM_JSON_BYTES) {
-              return {
+              return finish({
                 stdout: '',
                 stderr: `the shaped ${action.name} output exceeds the ${MAX_STREAM_JSON_BYTES}-byte escaped result-envelope budget\n`,
                 code: 1,
-              }
+              })
             }
             result = {
               ...result,
               stdout: shaped,
             }
           } catch (error) {
-            return { stdout: '', stderr: `${(error as Error).message}\n`, code: 1 }
+            return finish({ stdout: '', stderr: `${(error as Error).message}\n`, code: 1 })
           }
         }
-        return result
-      }
-      const invoked = async (work: () => Promise<HostResult>): Promise<HostResult> => {
-        const result = await work()
-        if (result.error === undefined) {
-          dispatchedResults.add(result)
-        }
-        return result
+        return finish(result)
       }
       if (body === undefined) {
-        return invoked(invoke)
+        return invoke()
       }
       if (action.api?.jsonBody === true) {
-        return invoked(() => withBodyFile(apiBodyJson(body), invoke, 'body.json'))
+        return withBodyFile(apiBodyJson(body), invoke, 'body.json')
       }
-      return invoked(() => withBodyFile(body, invoke))
+      return withBodyFile(body, invoke)
     }
 
     let hostBlock: ReturnType<typeof blockFor>

@@ -126,13 +126,15 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   `auditPath` alone creates no host writer, and the host path must live outside sidecar writable
   mounts; active files and rotation segments must stay disjoint across all running host brokers
   and the daemon, and the old writer must be stopped before a path is reused. Host records cover
-  dispatched actions only (pre-dispatch and provider-check refusals are not written), use the
-  same common action fields and `auditMaxBytes`/`auditKeep` settings as the daemon, and are written
-  with no cross-process lock; host audit settings are fixed once opened and require a restart.
-  `as_user` records the requested selector, not proof of the credential source, and a record means
-  a launch was attempted rather than confirming gh started. Host audit paths are host-owned
-  configuration: one host broker per path is a deployment rule, not cross-process ownership
-  machinery.
+  only authorized launches that returned (pre-dispatch and provider-check refusals are not
+  written), use the same common action fields and `auditMaxBytes`/`auditKeep` settings as the
+  daemon, and are written with no cross-process lock; host audit settings are fixed once opened
+  and require a restart.
+  `as_user` records the requested selector, not proof of the credential source. A record is
+  written after gh returns, so a host exit between dispatch and recording leaves no record; verify
+  GitHub before retrying. `exit_code` is the gh exit code and `returned_code` is the status sent to
+  the caller. Host audit paths are host-owned configuration: one host broker per path is a
+  deployment rule, not cross-process ownership machinery.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps
   the highest check-run database id; jobs in the same workflow, app, event and display name are
   deliberately one check identity, so duplicate job names are not treated as separate siblings.
