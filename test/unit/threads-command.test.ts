@@ -7,7 +7,7 @@ import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { tryRunAsync, type RunResult } from '../common/run.ts'
+import { clientEnv, tryRunAsync, type RunResult } from '../common/run.ts'
 
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
 
@@ -39,7 +39,7 @@ async function runThreads(response: Record<string, unknown>): Promise<RunResult>
       ],
       {
         cwd: root,
-        env: { ...process.env, HOME: root, GIT_BROKER_SOCKET: '', GIT_BROKER_SOCKET_FILE: '' },
+        env: clientEnv({ HOME: root }),
         timeoutMs: 5_000,
       },
     )
