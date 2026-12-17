@@ -107,7 +107,9 @@ because there is no installation repository to mint a token for.
   allowlist refusal before gh, raw file and compare diffs, host-account selection, hostname
   binding, the gh minimum-version refusal, the escaped result-envelope budget and that host
   actions leave the daemon audit file untouched and write the separate explicit host audit file;
-  pre-dispatch and provider-check refusals are not audited.
+  pre-dispatch and provider-check refusals are not audited. The same file covers mixed-version
+  daemon/host audit writers in either order, host-broker restarts, and concurrent host brokers
+  with distinct audit paths where rotation touches only the host file.
 - `test/unit/gh-read-client.test.ts`: both `--as-user` routes, no-repository requests, `--hostname`
   host selection and refusals, repo compare commit validation, and a direct-socket hostname
   mismatch.
