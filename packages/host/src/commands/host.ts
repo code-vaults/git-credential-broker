@@ -743,14 +743,6 @@ async function sweep(
       answered += 1
       continue
     }
-    const auditProblem = request.kind === 'action' ? prepareAudit() : undefined
-    if (auditProblem !== undefined) {
-      writeResult(dir, id, { error: auditProblem })
-      removeRequest(dir, id)
-      warn(`refused ${id}: ${auditProblem}`)
-      answered += 1
-      continue
-    }
     const result = await openOne(
       repo,
       command,
@@ -760,6 +752,7 @@ async function sweep(
       blockFor,
       actionDenied,
       actionRateLimited,
+      prepareAudit,
     )
     auditAction(request, result, Date.now() - startedAt)
     writeResult(dir, id, result)
@@ -1337,6 +1330,7 @@ async function openOne(
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
+  prepareAudit: () => string | undefined,
 ): Promise<HostResult> {
   if (request.kind === 'fork') {
     if (request.host !== undefined && !HOST.test(request.host)) {
@@ -1542,6 +1536,10 @@ async function openOne(
         if (probe.stdout.trim() === 'true') {
           return { error: `#${String(number)} is a pull request, not an issue` }
         }
+      }
+      const auditProblem = prepareAudit()
+      if (auditProblem !== undefined) {
+        return { error: auditProblem }
       }
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
