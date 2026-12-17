@@ -441,7 +441,12 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     }
   }
   /** Record one dispatched host action in the separate host audit file. */
-  const auditHostAction = (request: HostRequest, result: HostResult, durationMs: number): void => {
+  const auditHostAction = (
+    request: HostRequest,
+    result: HostResult,
+    durationMs: number,
+    delivered: boolean,
+  ): void => {
     const exitCode = dispatchedExitCodes.get(result)
     if (request.kind !== 'action' || hostAudit === undefined || exitCode === undefined) {
       return
@@ -469,7 +474,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         as_user: request.account ?? null,
         duration_ms: Math.max(0, durationMs),
         exit_code: exitCode,
-        returned_code: result.code ?? null,
+        returned_code: delivered ? (result.code ?? null) : null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
       })
     } catch (error) {
@@ -680,7 +685,12 @@ async function sweep(
   actionDenied: (host: string, name: string) => boolean,
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
-  auditAction: (request: HostRequest, result: HostResult, durationMs: number) => void,
+  auditAction: (
+    request: HostRequest,
+    result: HostResult,
+    durationMs: number,
+    delivered: boolean,
+  ) => void,
 ): Promise<number> {
   let answered = 0
   const reclaimed = reclaimAbandoned(dir)
@@ -756,8 +766,13 @@ async function sweep(
       actionRateLimited,
       prepareAudit,
     )
-    writeResult(dir, id, result)
-    auditAction(request, result, Date.now() - startedAt)
+    let delivered = false
+    try {
+      writeResult(dir, id, result)
+      delivered = true
+    } finally {
+      auditAction(request, result, Date.now() - startedAt, delivered)
+    }
     removeRequest(dir, id)
     if (result.error === undefined) {
       say(
