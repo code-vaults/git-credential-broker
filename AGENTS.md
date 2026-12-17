@@ -131,8 +131,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   daemon, and are written with no cross-process lock; host audit settings are fixed once opened
   and require a restart.
   `as_user` records the requested selector, not proof of the credential source. A record is
-  written after gh returns, so a host exit between dispatch and recording leaves no record; verify
-  GitHub before retrying. `exit_code` is the gh exit code and `returned_code` is the status sent to
+  written after gh returns and the channel answer is written, so a host exit before recording
+  leaves no record; verify GitHub before retrying. `exit_code` is the gh exit code and `returned_code` is the status sent to
   the caller. Host audit paths are host-owned configuration: one host broker per path is a
   deployment rule, not cross-process ownership machinery.
   `pr inspect` keys check runs by stable identity `(name, app.id, workflow.id, event)` and keeps

@@ -756,8 +756,8 @@ async function sweep(
       actionRateLimited,
       prepareAudit,
     )
-    auditAction(request, result, Date.now() - startedAt)
     writeResult(dir, id, result)
+    auditAction(request, result, Date.now() - startedAt)
     removeRequest(dir, id)
     if (result.error === undefined) {
       say(
