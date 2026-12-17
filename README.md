@@ -338,6 +338,8 @@ result; monitor host stderr for `audit recreate failed`, `audit rotation failed`
 host-resolved, so a sidecar config's container `auditPath` is never reused. An older host that
 predates `hostAuditPath` ignores it and writes no host audit records; upgrade the host before
 relying on them. Inspect both files and their `.1`, `.2`, … rotations when reviewing history.
+Mixed-version, restart and concurrent-host cases are covered by the host audit tests in
+`test/unit/gh-read-host.test.ts`.
 
 ## Set up the GitHub App first
 

@@ -18,7 +18,9 @@ import {
   type HostResult,
 } from '../../packages/core/src/host-request.ts'
 import { shapePrInspectOutput } from '../../packages/core/src/pr-inspect.ts'
+import { createAudit } from '../../packages/host/src/audit.ts'
 import { runHostBroker } from '../../packages/host/src/commands/host.ts'
+import { tryRunAsync, type RunResult } from '../common/run.ts'
 
 const HEAD_A = 'a'.repeat(40)
 const HEAD_B = 'b'.repeat(40)
@@ -182,6 +184,7 @@ interface Fixture {
     extra?: Partial<HostActionRequest>,
   ): string
   run(): Promise<number>
+  runProcess(): Promise<RunResult>
   result(id: string): HostResult | undefined
   calls(): FakeCall[]
   audit(): Record<string, unknown>[]
@@ -256,6 +259,30 @@ ${allowed.map(entry => `      - ${entry}`).join('\n')}
         config,
         '--once',
       ])
+    },
+    runProcess() {
+      return tryRunAsync(
+        process.execPath,
+        [
+          '--conditions=development',
+          'packages/host/bin/gcb.js',
+          'host',
+          '--repo',
+          repo,
+          '--command',
+          process.execPath,
+          '--arg',
+          script,
+          '--arg',
+          fixtures,
+          '--arg',
+          log,
+          '--config',
+          config,
+          '--once',
+        ],
+        { env: process.env, timeoutMs: 10_000 },
+      )
     },
     result(id) {
       return readResult(dir, id)
@@ -426,6 +453,153 @@ describe('host broker read-only gh actions', () => {
       assert.equal(hostAudit[0]?.['repo'], 'acme/widget')
     } finally {
       fixture.cleanup()
+    }
+  })
+
+  it('keeps an old daemon audit writer independent of host records and host rotation', async () => {
+    const fixture = makeFixture()
+    try {
+      const daemonAudit = createAudit({
+        path: fixture.auditFile,
+        maxBytes: 200,
+        keep: 2,
+      })
+      daemonAudit.record({ event: 'old-daemon-before' })
+      writeFileSync(
+        fixture.config,
+        readFileSync(fixture.config, 'utf8').replace(
+          '\nhosts:',
+          '\nauditMaxBytes: 200\nauditKeep: 2\nhosts:',
+        ),
+        'utf8',
+      )
+      fixture.write('file', { stdout: 'file text\n' })
+      const ids = Array.from({ length: 3 }, (_, index) =>
+        fixture.request(
+          'repo:file',
+          { ref: HEAD_A, path: `a${String(index)}.txt` },
+          { repo: 'acme/widget' },
+        ),
+      )
+      const run = await fixture.runProcess()
+      assert.equal(run.status, 0, run.stderr)
+      for (const id of ids) {
+        assert.equal(fixture.result(id)?.code, 0)
+      }
+
+      const daemonBefore = fixture.audit()
+      assert.deepEqual(
+        daemonBefore.map(record => record['event']),
+        ['old-daemon-before'],
+      )
+      assert.equal(existsSync(`${fixture.auditFile}.1`), false)
+      assert.equal(fixture.hostAudit().length, 1)
+      assert.equal(existsSync(`${fixture.hostAuditFile}.1`), true)
+      assert.equal(existsSync(`${fixture.hostAuditFile}.2`), true)
+
+      daemonAudit.record({ event: 'old-daemon-after' })
+      assert.deepEqual(
+        fixture.audit().map(record => record['event']),
+        ['old-daemon-before', 'old-daemon-after'],
+      )
+      assert.equal(fixture.hostAudit().length, 1)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('keeps host audit records across host broker runs', async () => {
+    const fixture = makeFixture()
+    try {
+      fixture.write('file', { stdout: 'file text\n' })
+      const first = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'first.txt' },
+        { repo: 'acme/widget', session: 'first-run' },
+      )
+      const firstRun = await fixture.runProcess()
+      assert.equal(firstRun.status, 0, firstRun.stderr)
+      assert.equal(fixture.result(first)?.code, 0)
+      const second = fixture.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'second.txt' },
+        { repo: 'acme/widget', session: 'second-run' },
+      )
+      const secondRun = await fixture.runProcess()
+      assert.equal(secondRun.status, 0, secondRun.stderr)
+      assert.equal(fixture.result(second)?.code, 0)
+
+      const records = fixture.hostAudit()
+      assert.equal(records.length, 2)
+      assert.deepEqual(
+        records.map(record => record['session']),
+        ['first-run', 'second-run'],
+      )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('rotates only the host audit file for concurrent hosts with distinct paths', async () => {
+    const first = makeFixture()
+    const second = makeFixture()
+    try {
+      createAudit({ path: first.auditFile, maxBytes: 200, keep: 2 }).record({
+        event: 'daemon-first',
+      })
+      createAudit({ path: second.auditFile, maxBytes: 200, keep: 2 }).record({
+        event: 'daemon-second',
+      })
+      writeFileSync(
+        first.config,
+        readFileSync(first.config, 'utf8').replace(
+          '\nhosts:',
+          '\nauditMaxBytes: 200\nauditKeep: 2\nhosts:',
+        ),
+        'utf8',
+      )
+      assert.notEqual(first.hostAuditFile, second.hostAuditFile)
+      first.write('file', { stdout: 'first\n' })
+      second.write('file', { stdout: 'second\n' })
+      const firstIds = Array.from({ length: 3 }, (_, index) =>
+        first.request(
+          'repo:file',
+          { ref: HEAD_A, path: `first${String(index)}.txt` },
+          { repo: 'acme/widget' },
+        ),
+      )
+      const secondId = second.request(
+        'repo:file',
+        { ref: HEAD_A, path: 'second.txt' },
+        { repo: 'acme/widget' },
+      )
+
+      const [firstRun, secondRun] = await Promise.all([first.runProcess(), second.runProcess()])
+      assert.equal(firstRun.status, 0, firstRun.stderr)
+      assert.equal(secondRun.status, 0, secondRun.stderr)
+      for (const id of firstIds) {
+        assert.equal(first.result(id)?.code, 0)
+      }
+      assert.equal(second.result(secondId)?.code, 0)
+
+      assert.deepEqual(
+        first.audit().map(record => record['event']),
+        ['daemon-first'],
+      )
+      assert.deepEqual(
+        second.audit().map(record => record['event']),
+        ['daemon-second'],
+      )
+      assert.equal(existsSync(`${first.auditFile}.1`), false)
+      assert.equal(existsSync(`${second.auditFile}.1`), false)
+      assert.equal(first.hostAudit().length, 1)
+      assert.equal(existsSync(`${first.hostAuditFile}.1`), true)
+      assert.equal(existsSync(`${first.hostAuditFile}.2`), true)
+      assert.equal(second.hostAudit().length, 1)
+      assert.equal(existsSync(`${second.hostAuditFile}.1`), false)
+    } finally {
+      first.cleanup()
+      second.cleanup()
     }
   })
 
