@@ -320,9 +320,9 @@ only when an action is about to dispatch. Before reusing a path, stop the previo
 preserve its history. Each file rotates independently with the same
 `auditMaxBytes` and `auditKeep` settings, with no cross-process lock; host audit settings are fixed
 once opened and require restarting `gcb host` to change. Host records cover authorized launch
-attempts and their outcome, including gh failures (a launch failure and a non-zero exit both
-appear as `exit_code: 1`), not pre-dispatch/provider refusals, and carry the same common action
-fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`,
+attempts and their outcome, including gh failures (`exit_code` is the gh exit code; launch
+failures, timeouts and signal exits record `1`), not pre-dispatch/provider refusals, and carry the
+same common action fields as socket-routed records (`event`, `decision`, `host`, `repo`, `session`, `helper_pid`,
 `action`, `command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus
 `as_user`. `as_user` is the requested account selector, not proof of the credential source;
 ordinary actions may use the broker's inherited token, so corroborate actor identity separately.
