@@ -69,13 +69,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-      - run: corepack enable
-
+      # The Windows image puts Yarn Classic first on PATH, so invoke the pinned Yarn through
+      # Corepack here instead of relying on the `yarn` shim.
       # Workspace links are needed even for the refusal checks, because the bins import their
       # packages by name. The parser is moved aside afterwards so a refusal that accidentally
       # imports config.ts still fails on the missing yaml, as the dependency-free check intended.
       - name: link the workspaces
-        run: yarn install --immutable
+        run: corepack yarn install --immutable
 
       - name: hide the host parser
         shell: pwsh
