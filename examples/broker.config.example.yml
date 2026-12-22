@@ -58,8 +58,12 @@ hosts:
     # prefix matching, so "acme/widget" can never authorize "acme/widget-evil". A malformed entry
     # (no slash, three segments, a partial wildcard like "wid*") is rejected at startup. Quote
     # entries that begin with `*`, `&`, `!` or contain a colon followed by a space.
-    # Per-host action policy; a top-level actions deny still wins.
+    # Per-host action policy; a top-level actions deny still wins. `denyApprove` lists repositories
+    # where only `pr:review --approve` is refused; `--request-changes` and `--comment` stay allowed.
     # actions:
+    #   pr:review:
+    #     denyApprove:
+    #       - code-vaults/example-repo
     #   pr:close:
     #     deny: true
     allow:

@@ -113,7 +113,16 @@ describe('validateConfig', () => {
   })
 
   it('rejects a malformed allowlist entry rather than silently matching nothing', () => {
-    for (const bad of ['acme', 'acme/other/extra', 'acme/wid*', '', 'acme/..', 7]) {
+    for (const bad of [
+      'acme',
+      'acme/other/extra',
+      'acme/wid*',
+      'acme/widget.git',
+      'ACME/WIDGET.GIT',
+      '',
+      'acme/..',
+      7,
+    ]) {
       assert.throws(
         () => validateConfig(withHost({ provider: 'static', allow: [bad], password: 'p' })),
         /not a valid|only strings/,
@@ -261,5 +270,49 @@ describe('validateConfig', () => {
     assert.equal(host?.provider, 'github-app')
     assert.equal(host?.clientId, 'Iv1.x')
     assert.equal(host?.appId, 42)
+  })
+
+  it('validates per-repository approve deny policy for pr:review', () => {
+    const globalConfig = validateConfig(
+      base({
+        actions: {
+          'pr:review': { denyApprove: ['devockr/idsh', 'acme/*'] },
+        },
+      }),
+    )
+    assert.deepEqual(globalConfig.actions?.['pr:review']?.denyApprove, ['devockr/idsh', 'acme/*'])
+
+    const hostConfig = validateConfig(
+      withHost({
+        provider: 'static',
+        allow: ['devockr/idsh'],
+        password: 'p',
+        actions: { 'pr:review': { denyApprove: ['devockr/idsh'] } },
+      }),
+    )
+    assert.deepEqual(hostConfig.hosts['github.com']?.actions?.['pr:review']?.denyApprove, [
+      'devockr/idsh',
+    ])
+
+    for (const denyApprove of [null, 'devockr/idsh', [], ['devockr'], ['devockr/wid*'], [7]]) {
+      assert.throws(
+        () => validateConfig(base({ actions: { 'pr:review': { denyApprove } } })),
+        /denyApprove/u,
+        `expected ${JSON.stringify(denyApprove)} to be rejected`,
+      )
+    }
+
+    for (const entry of ['devockr/idsh.git', 'Devockr/IDSH.GIT']) {
+      assert.throws(
+        () => validateConfig(base({ actions: { 'pr:review': { denyApprove: [entry] } } })),
+        /denyApprove entry .* is not a valid "owner\/repo" pattern/u,
+        `expected ${entry} to be rejected`,
+      )
+    }
+
+    assert.throws(
+      () => validateConfig(base({ actions: { 'pr:close': { denyApprove: ['devockr/idsh'] } } })),
+      /denyApprove is only supported for pr:review/u,
+    )
   })
 })

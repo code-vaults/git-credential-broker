@@ -137,7 +137,7 @@ export function mergeAllowList(existing: readonly string[], input: InitInput): s
   for (const entry of [...additions, ...(input.removeAllow ?? [])]) {
     if (!parseAllowEntry(entry)) {
       throw new Error(
-        `--allow ${JSON.stringify(entry)} is not a valid "owner/repo" pattern (a whole segment may be "*")`,
+        `--allow ${JSON.stringify(entry)} is not a valid "owner/repo" pattern (a whole segment may be "*", and a repository may not end in ".git")`,
       )
     }
   }
@@ -417,7 +417,7 @@ export function performInit(input: InitInput): InitResult {
   for (const entry of allow) {
     if (!parseAllowEntry(entry)) {
       throw new Error(
-        `--allow ${JSON.stringify(entry)} is not a valid "owner/repo" pattern (a whole segment may be "*")`,
+        `--allow ${JSON.stringify(entry)} is not a valid "owner/repo" pattern (a whole segment may be "*", and a repository may not end in ".git")`,
       )
     }
   }
