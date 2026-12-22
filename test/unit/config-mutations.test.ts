@@ -101,7 +101,10 @@ describe('gcb config operations', () => {
 
     const human = runConfig(['operations'])
     assert.equal(human.status, 0)
-    assert.match(human.stdout, /^allow\.add\tgcb config allow add /u)
+    assert.match(
+      human.stdout,
+      /^allow\.add\tgcb config allow add .*\tpolicySensitive=true reload=watch restartRequired=false$/mu,
+    )
   })
 
   it('rejects --json and extra arguments outside operations', () => {
@@ -137,16 +140,31 @@ describe('gcb config deny-approve', () => {
       assert.equal(reviewApproveDenied(config, 'github.com', 'acme/anything'), true)
       assert.equal(reviewApproveDenied(config, 'github.com', 'other/repo'), false)
 
+      const shortWildcard = runConfig(['deny-approve', 'add', '*', '--config', file])
+      assert.equal(shortWildcard.status, 1)
+      assert.match(shortWildcard.stderr, /owner\/repo pattern/u)
+      assert.equal(fs.readFileSync(file, 'utf8'), text)
+      const all = runConfig(['deny-approve', 'add', '*/*', '--config', file])
+      assert.equal(all.status, 0)
+      assert.deepEqual(loadConfig(file).actions?.['pr:review']?.denyApprove, [
+        'devockr/idsh',
+        'acme/*',
+        '*/*',
+      ])
+      assert.equal(reviewApproveDenied(loadConfig(file), 'github.com', 'any/repository'), true)
+
+      const withAll = fs.readFileSync(file, 'utf8')
       const duplicate = runConfig(['deny-approve', 'add', 'DEVOCKR/IDSH', '--config', file])
       assert.equal(duplicate.status, 1)
       assert.match(duplicate.stderr, /already in actions\.pr:review\.denyApprove/u)
-      const unchanged = fs.readFileSync(file, 'utf8')
-      assert.equal(unchanged, text)
+      assert.equal(fs.readFileSync(file, 'utf8'), withAll)
 
       const removed = runConfig(['deny-approve', 'remove', 'devockr/idsh', '--config', file])
       assert.equal(removed.status, 0)
       const last = runConfig(['deny-approve', 'remove', 'ACME/*', '--config', file])
       assert.equal(last.status, 0)
+      const allRemoved = runConfig(['deny-approve', 'remove', '*/*', '--config', file])
+      assert.equal(allRemoved.status, 0)
       const after = fs.readFileSync(file, 'utf8')
       assert.doesNotMatch(after, /denyApprove/u)
       assert.match(after, /# keep this comment/u)

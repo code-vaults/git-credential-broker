@@ -18,7 +18,8 @@ Validate or edit the broker configuration, or change one allowlist or action-pol
   deny-approve add|remove [--host <host>] <repo>
                               Add or remove one pr:review.denyApprove pattern; without --host the
                               top-level policy is edited, with --host that host's policy is edited
-                              (whole-segment "*" wildcards allowed, ".git" suffix rejected)
+                              (whole-segment wildcards such as */* or acme/* are allowed, ".git"
+                              suffix rejected)
   operations [--json]         Print the typed configuration mutation catalog and reload metadata
   --host <host>               Target one host block for deny-approve (default: top-level policy)
   --config <path>             Config file (default: $GIT_BROKER_CONFIG, else ./broker.config.yml)
@@ -80,7 +81,9 @@ export function runConfig(argv: readonly string[]): number {
       say(JSON.stringify({ operations: CONFIG_OPERATIONS }))
     } else {
       for (const operation of CONFIG_OPERATIONS) {
-        say(`${operation.id}\t${operation.usage}`)
+        say(
+          `${operation.id}\t${operation.usage}\tpolicySensitive=${String(operation.policySensitive)} reload=${operation.reload} restartRequired=${String(operation.restartRequired)}`,
+        )
       }
     }
     return 0

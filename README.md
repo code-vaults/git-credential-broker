@@ -516,10 +516,10 @@ still need a restart. The line also carries `entry=… reload=unconfirmed signal
 `config deny-approve add|remove [--host <host>] <owner/name>` changes one repository pattern in
 `actions.pr:review.denyApprove`. Without `--host` it edits the top-level list for every host; with
 `--host` it edits only that host's list. The value is one exact `owner/name` or a whole-segment
-wildcard such as `*` or `acme/*`, never `.git`; adding a duplicate or removing an absent pattern is
-refused, and removing the last pattern deletes the field. It uses the same lock, YAML-preserving,
-validated and atomic-replace path as `config allow`, and its line reports `scope=global` or
-`scope=hosts.<host>`, `entry=…`, `reload=unconfirmed`, `signal=unavailable` and
+wildcard such as `*/*` (all repositories) or `acme/*`, never `.git`; adding a duplicate or removing
+an absent pattern is refused, and removing the last pattern deletes the field. It uses the same lock,
+YAML-preserving, validated and atomic-replace path as `config allow`, and its line reports
+`scope=global` or `scope=hosts.<host>`, `entry=…`, `reload=unconfirmed`, `signal=unavailable` and
 `restart=not-required`.
 
 `config operations [--json]` prints the typed catalog this installation supports without reading or
