@@ -492,7 +492,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     )
   }
   /** Whether approving a repository through `pr:review` is refused by the configuration. */
-  const approveDenied = (host: string, repo: string | undefined): boolean =>
+  const approveDenied = (host: string, repo: string): boolean =>
     reviewApproveDenied(configFor(), host, repo)
   const actionTimes = new Map<string, number[]>()
   /** Consume one action slot for a host, or report that its rolling minute is full. */
@@ -687,7 +687,7 @@ async function sweep(
   allowed: (host: string, repo: string) => boolean,
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
-  approveDenied: (host: string, repo: string | undefined) => boolean,
+  approveDenied: (host: string, repo: string) => boolean,
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
   auditAction: (
@@ -1352,7 +1352,7 @@ async function openOne(
   allowed: (host: string, repo: string) => boolean,
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
-  approveDenied: (host: string, repo: string | undefined) => boolean,
+  approveDenied: (host: string, repo: string) => boolean,
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
 ): Promise<HostResult> {
@@ -1492,7 +1492,8 @@ async function openOne(
       if (
         request.action === 'pr:review' &&
         request.values['approve'] === true &&
-        approveDenied(host, request.repo)
+        actionRepo !== undefined &&
+        approveDenied(host, actionRepo)
       ) {
         return { error: 'approving this repository is denied by the broker configuration' }
       }

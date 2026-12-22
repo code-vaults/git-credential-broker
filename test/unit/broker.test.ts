@@ -806,7 +806,7 @@ describe('broker actions', () => {
         return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
       },
     }
-    const harness = makeHarness(['acme/widget', 'acme/other'], provider, null, {
+    const harness = makeHarness(['acme/widget', 'acme/other', 'acme/third'], provider, null, {
       actions: { 'pr:review': { denyApprove: ['acme/other'] } },
       hostActions: { 'pr:review': { denyApprove: ['acme/widget'] } },
     })
@@ -826,9 +826,10 @@ describe('broker actions', () => {
       assert.equal(denied.code, CODES.ACTION_DENIED)
       assert.match(String(denied.reason), /approving this repository is denied/u)
     }
+    assert.equal((await review('acme/third', { approve: true })).ok, true)
     assert.equal((await review('acme/widget', { comment: true, body: 'looks good' })).ok, true)
     assert.equal((await review('acme/widget', { 'request-changes': true, body: 'fix' })).ok, true)
-    assert.equal(calls.length, 2)
+    assert.equal(calls.length, 3)
   })
 
   it('allows the user identity for a pull request edit', async () => {

@@ -483,7 +483,8 @@ export function createRequestHandler(
       if (
         ghAction === 'pr:review' &&
         actionValues.approve === true &&
-        reviewApproveDenied(current.config, block.host, repo?.full)
+        repo !== undefined &&
+        reviewApproveDenied(current.config, block.host, repo.full)
       ) {
         return denyAction(
           CODES.ACTION_DENIED,

@@ -156,7 +156,7 @@ describe('reviewApproveDenied', () => {
   it('does not leak a per-host pattern to another host or match unrelated repositories', () => {
     assert.equal(reviewApproveDenied(config, 'ghe.example', 'devockr/idsh'), false)
     assert.equal(reviewApproveDenied(config, 'github.com', 'devockr/other'), false)
-    assert.equal(reviewApproveDenied(config, 'github.com', undefined), false)
+    assert.equal(reviewApproveDenied(config, 'github.com', ''), false)
     assert.equal(reviewApproveDenied(config, 'github.com', 'not a repo'), false)
   })
 })

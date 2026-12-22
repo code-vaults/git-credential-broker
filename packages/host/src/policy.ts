@@ -192,7 +192,7 @@ export function hostConfig(config: BrokerConfig, host: unknown): ResolvedHostCon
 export function reviewApproveDenied(
   config: BrokerConfig,
   host: unknown,
-  repository: string | undefined,
+  repository: string,
 ): boolean {
   const normalized = normalizeRepoPath(repository)
   if (normalized === null) {
