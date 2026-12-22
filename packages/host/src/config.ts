@@ -378,13 +378,8 @@ function actionPoliciesField(
         const parsed = typeof entry === 'string' ? parseAllowEntry(entry) : null
         if (parsed === null) {
           errors.push(
-            `${at}[${JSON.stringify(name)}].denyApprove entry ${JSON.stringify(entry)} is not a valid "owner/repo" pattern`,
-          )
-          continue
-        }
-        if (parsed.repo.endsWith('.git')) {
-          errors.push(
-            `${at}[${JSON.stringify(name)}].denyApprove entry ${JSON.stringify(entry)} must not end with ".git"; repository patterns are matched without it`,
+            `${at}[${JSON.stringify(name)}].denyApprove entry ${JSON.stringify(entry)} is not a valid "owner/repo" pattern ` +
+              '(a whole segment may be "*", a partial wildcard like "wid*" is not, and a repository may not end in ".git")',
           )
           continue
         }
@@ -543,7 +538,7 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
         if (!parseAllowEntry(entry)) {
           errors.push(
             `${at}.allow entry ${JSON.stringify(entry)} is not a valid "owner/repo" pattern ` +
-              '(a whole segment may be "*", but a partial wildcard like "wid*" is not)',
+              '(a whole segment may be "*", a partial wildcard like "wid*" is not, and a repository may not end in ".git")',
           )
           continue
         }

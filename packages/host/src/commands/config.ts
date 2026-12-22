@@ -269,12 +269,7 @@ function changeAllow(path: string, positionals: readonly string[]): void {
     throw new Error('usage: gcb config allow add|remove <host> <owner/name> [--config <path>]')
   }
   const parsed = parseAllowEntry(repository)
-  if (
-    parsed === null ||
-    parsed.owner === '*' ||
-    parsed.repo === '*' ||
-    repository.toLowerCase().endsWith('.git')
-  ) {
+  if (parsed === null || parsed.owner === '*' || parsed.repo === '*') {
     throw new Error(
       `repository must be one exact owner/name without a wildcard or .git, got ${JSON.stringify(repository)}`,
     )

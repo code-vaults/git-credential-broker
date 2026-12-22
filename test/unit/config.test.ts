@@ -113,7 +113,16 @@ describe('validateConfig', () => {
   })
 
   it('rejects a malformed allowlist entry rather than silently matching nothing', () => {
-    for (const bad of ['acme', 'acme/other/extra', 'acme/wid*', '', 'acme/..', 7]) {
+    for (const bad of [
+      'acme',
+      'acme/other/extra',
+      'acme/wid*',
+      'acme/widget.git',
+      'ACME/WIDGET.GIT',
+      '',
+      'acme/..',
+      7,
+    ]) {
       assert.throws(
         () => validateConfig(withHost({ provider: 'static', allow: [bad], password: 'p' })),
         /not a valid|only strings/,
@@ -296,7 +305,7 @@ describe('validateConfig', () => {
     for (const entry of ['devockr/idsh.git', 'Devockr/IDSH.GIT']) {
       assert.throws(
         () => validateConfig(base({ actions: { 'pr:review': { denyApprove: [entry] } } })),
-        /denyApprove entry .* must not end with "\.git"/u,
+        /denyApprove entry .* is not a valid "owner\/repo" pattern/u,
         `expected ${entry} to be rejected`,
       )
     }

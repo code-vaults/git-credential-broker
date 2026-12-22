@@ -92,7 +92,8 @@ export function normalizeRepoPath(rawPath: unknown): RepoRef | null {
 
 /**
  * Parse one allowlist entry: exactly two segments, each either an identifier or a whole-segment
- * wildcard.
+ * wildcard. A repository segment ending in `.git` is rejected because repository paths are
+ * normalized without that suffix before matching.
  *
  * @param entry - The raw entry from configuration.
  * @returns The parsed entry, or null when it is malformed (which matches nothing).
@@ -111,7 +112,7 @@ export function parseAllowEntry(entry: unknown): AllowEntry | null {
     return null
   }
   const valid = (segment: string): boolean => segment === WILDCARD || SEGMENT_RE.test(segment)
-  if (!valid(owner) || !valid(repo)) {
+  if (!valid(owner) || !valid(repo) || repo.endsWith('.git')) {
     return null
   }
   return { owner, repo }

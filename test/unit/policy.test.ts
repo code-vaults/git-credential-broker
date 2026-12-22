@@ -73,7 +73,16 @@ describe('parseAllowEntry', () => {
   })
 
   it('rejects malformed entries so that they match nothing', () => {
-    for (const value of ['acme', 'acme/widget/extra', 'acme/wid*', '*', '', 7]) {
+    for (const value of [
+      'acme',
+      'acme/widget/extra',
+      'acme/wid*',
+      'acme/widget.git',
+      'ACME/WIDGET.GIT',
+      '*',
+      '',
+      7,
+    ]) {
       assert.equal(parseAllowEntry(value), null, `expected null for ${JSON.stringify(value)}`)
     }
   })
