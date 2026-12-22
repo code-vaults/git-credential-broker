@@ -1,5 +1,15 @@
 # gcb-core
 
+## 0.12.2
+
+### Patch Changes
+
+- [#185](https://github.com/code-vaults/git-credential-broker/pull/185) [`50c1310`](https://github.com/code-vaults/git-credential-broker/commit/50c1310f0a60fca743137495f1995276c2e80c22) Thanks [@JounQin](https://github.com/JounQin)! - Allow `actions.pr:review.denyApprove` to list repository patterns where only the `approve` event is
+  refused; `--request-changes` and `--comment` remain available on the app and host routes. Upgrade
+  both the socket daemon and `gcb host` before enabling it: an older process ignores the field.
+  Allowlist and action-policy repository patterns ending in `.git` are now rejected at config load,
+  matching the suffix normalization used for repository paths.
+
 ## 0.12.1
 
 No changes in this release.
