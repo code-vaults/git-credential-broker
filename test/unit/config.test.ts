@@ -293,6 +293,14 @@ describe('validateConfig', () => {
       )
     }
 
+    for (const entry of ['devockr/idsh.git', 'Devockr/IDSH.GIT']) {
+      assert.throws(
+        () => validateConfig(base({ actions: { 'pr:review': { denyApprove: [entry] } } })),
+        /denyApprove entry .* must not end with "\.git"/u,
+        `expected ${entry} to be rejected`,
+      )
+    }
+
     assert.throws(
       () => validateConfig(base({ actions: { 'pr:close': { denyApprove: ['devockr/idsh'] } } })),
       /denyApprove is only supported for pr:review/u,

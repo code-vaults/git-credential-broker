@@ -375,9 +375,16 @@ function actionPoliciesField(
       }
       denyApprove = []
       for (const entry of rawDenyApprove) {
-        if (typeof entry !== 'string' || parseAllowEntry(entry) === null) {
+        const parsed = typeof entry === 'string' ? parseAllowEntry(entry) : null
+        if (parsed === null) {
           errors.push(
             `${at}[${JSON.stringify(name)}].denyApprove entry ${JSON.stringify(entry)} is not a valid "owner/repo" pattern`,
+          )
+          continue
+        }
+        if (parsed.repo.endsWith('.git')) {
+          errors.push(
+            `${at}[${JSON.stringify(name)}].denyApprove entry ${JSON.stringify(entry)} must not end with ".git"; repository patterns are matched without it`,
           )
           continue
         }

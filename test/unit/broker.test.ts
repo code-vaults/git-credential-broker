@@ -820,7 +820,7 @@ describe('broker actions', () => {
         identity: 'user',
       })
 
-    for (const path of ['acme/widget', 'acme/other']) {
+    for (const path of ['acme/widget', 'acme/widget.git', 'acme/other']) {
       const denied = await review(path, { approve: true })
       assert.equal(denied.ok, false)
       assert.equal(denied.code, CODES.ACTION_DENIED)

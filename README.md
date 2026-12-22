@@ -884,7 +884,10 @@ granted; the broker checks once per process and names any missing permission.
 `actions.pr:review.denyApprove` accepts the same `owner/repo` and whole-segment wildcard patterns as
 the allowlist. For matching repositories, `--approve` is refused on both broker routes, while
 `--request-changes` and `--comment` remain allowed. A top-level list applies to every host; a
-per-host list applies only to that host.
+per-host list applies only to that host. Patterns are matched after repository normalization, so an
+entry ending in `.git` is rejected at config load rather than silently matching nothing. Both the
+socket daemon and `gcb host` must run a build that supports `denyApprove` before it is added: an
+older process accepts the config but ignores the field and does not enforce the restriction.
 
 `hosts` is validated strictly — a known provider, a non-empty allowlist, and no two host keys that
 differ only by case — so a typo cannot sit there looking like configuration while doing nothing.

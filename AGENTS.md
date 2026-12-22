@@ -97,7 +97,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
   `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
   broker routes, including the host's flag-only review path; `denyApprove` matches repository
-  patterns and refuses only the `approve` event, leaving `--request-changes` and `--comment`.
+  patterns and refuses only the `approve` event, leaving `--request-changes` and `--comment`. An
+  older broker that predates `denyApprove` ignores the field, so both processes must be upgraded
+  before relying on it.
 - **Fixed reads stay in the same catalog, and no caller supplies a query or endpoint.** An `api`
   spec may add fixed `headers` and `pathSegments` placeholders; a `graphql` spec carries the fixed
   query (and the lighter `briefQuery` its `briefFlag` selects) plus its declared variables. A flag
