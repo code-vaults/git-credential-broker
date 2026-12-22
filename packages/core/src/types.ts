@@ -228,6 +228,11 @@ export type HostConfig = StaticHostConfig | GithubAppHostConfig
 export interface ActionPolicy {
   /** Refuse the action even though the catalog defines it. */
   readonly deny?: boolean
+  /**
+   * For `pr:review`, refuse only the `approve` event on matching repositories; `--request-changes`
+   * and `--comment` remain available.
+   */
+  readonly denyApprove?: readonly string[]
 }
 
 export interface BrokerConfig {

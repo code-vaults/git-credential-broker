@@ -360,7 +360,34 @@ function actionPoliciesField(
       errors.push(`${at}[${JSON.stringify(name)}].deny must be a boolean`)
       continue
     }
-    out[name] = policyRaw['deny'] === undefined ? {} : { deny: policyRaw['deny'] as boolean }
+    let denyApprove: string[] | undefined
+    if (Object.hasOwn(policyRaw, 'denyApprove')) {
+      if (name !== 'pr:review') {
+        errors.push(`${at}[${JSON.stringify(name)}].denyApprove is only supported for pr:review`)
+        continue
+      }
+      const rawDenyApprove = policyRaw['denyApprove']
+      if (!Array.isArray(rawDenyApprove) || rawDenyApprove.length === 0) {
+        errors.push(
+          `${at}[${JSON.stringify(name)}].denyApprove must be a non-empty array of repository patterns`,
+        )
+        continue
+      }
+      denyApprove = []
+      for (const entry of rawDenyApprove) {
+        if (typeof entry !== 'string' || parseAllowEntry(entry) === null) {
+          errors.push(
+            `${at}[${JSON.stringify(name)}].denyApprove entry ${JSON.stringify(entry)} is not a valid "owner/repo" pattern`,
+          )
+          continue
+        }
+        denyApprove.push(entry)
+      }
+    }
+    out[name] = {
+      ...(policyRaw['deny'] === undefined ? {} : { deny: policyRaw['deny'] as boolean }),
+      ...(denyApprove === undefined ? {} : { denyApprove }),
+    }
   }
   return out
 }

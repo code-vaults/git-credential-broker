@@ -888,6 +888,99 @@ describe('the host broker action policy', () => {
   })
 })
 
+describe('the host broker per-repository approve policy', () => {
+  it('refuses only approve on a listed repository for action and review routes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-approve-policy-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = join(root, 'broker.config.yml')
+    writeFileSync(
+      config,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: static\n    username: x\n    password: y\n    actions:\n      pr:review:\n        denyApprove:\n          - devockr/idsh\n    allow:\n      - devockr/idsh\n`,
+      'utf8',
+    )
+    const dir = channelDir(join(repo, '.git'))
+    const calls = join(root, 'calls')
+    const command = join(root, 'not-gh')
+    writeFileSync(
+      command,
+      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> ' +
+        calls +
+        '\necho "https://github.com/devockr/idsh/pull/7"\n',
+      'utf8',
+    )
+    chmodSync(command, 0o755)
+    try {
+      const ids = {
+        actionApprove: writeRequest(dir, {
+          kind: 'action',
+          action: 'pr:review',
+          repo: 'devockr/idsh',
+          values: { number: 7, approve: true },
+        }),
+        actionRequestChanges: writeRequest(dir, {
+          kind: 'action',
+          action: 'pr:review',
+          repo: 'devockr/idsh',
+          values: { number: 7, 'request-changes': true, body: 'fix' },
+        }),
+        actionComment: writeRequest(dir, {
+          kind: 'action',
+          action: 'pr:review',
+          repo: 'devockr/idsh',
+          values: { number: 7, comment: true, body: 'note' },
+        }),
+        reviewApprove: writeRequest(dir, {
+          kind: 'review',
+          repo: 'devockr/idsh',
+          number: 7,
+          event: 'approve',
+          body: 'ok',
+        }),
+        reviewRequestChanges: writeRequest(dir, {
+          kind: 'review',
+          repo: 'devockr/idsh',
+          number: 7,
+          event: 'request-changes',
+          body: 'fix',
+        }),
+        reviewComment: writeRequest(dir, {
+          kind: 'review',
+          repo: 'devockr/idsh',
+          number: 7,
+          event: 'comment',
+          body: 'note',
+        }),
+      }
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      for (const id of [ids.actionApprove, ids.reviewApprove]) {
+        assert.match(readResult(dir, id)?.error ?? '', /approving this repository is denied/u)
+      }
+      for (const id of [
+        ids.actionRequestChanges,
+        ids.actionComment,
+        ids.reviewRequestChanges,
+        ids.reviewComment,
+      ]) {
+        assert.equal(readResult(dir, id)?.error, undefined, `expected allowed request ${id}`)
+      }
+      const invocations = readFileSync(calls, 'utf8').trim().split('\n')
+      assert.equal(invocations.length, 4)
+      assert.equal(
+        invocations.some(line => line.includes('--approve')),
+        false,
+        'approve must not reach gh',
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('the host broker push route', () => {
   it('refuses a non-allowlisted repository before invoking git', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-push-denied-'))

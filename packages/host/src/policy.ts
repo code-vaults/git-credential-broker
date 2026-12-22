@@ -176,3 +176,31 @@ export function hostConfig(config: BrokerConfig, host: unknown): ResolvedHostCon
   }
   return null
 }
+
+/**
+ * Whether configuration refuses approving a repository through `pr:review`.
+ *
+ * Top-level and per-host `denyApprove` lists both apply, matching with the same whole-segment
+ * wildcard rules as the allowlist. Only the approve event is refused; request-changes and comment
+ * remain available.
+ *
+ * @param config - A validated broker config.
+ * @param host - The host as reported by git or a host request.
+ * @param repository - The repository path.
+ * @returns True when the approve event is refused for this host and repository.
+ */
+export function reviewApproveDenied(
+  config: BrokerConfig,
+  host: unknown,
+  repository: string | undefined,
+): boolean {
+  const normalized = normalizeRepoPath(repository)
+  if (normalized === null) {
+    return false
+  }
+  const block = hostConfig(config, host)
+  return (
+    repoAllowed(config.actions?.['pr:review']?.denyApprove, normalized.full) ||
+    repoAllowed(block?.actions?.['pr:review']?.denyApprove, normalized.full)
+  )
+}

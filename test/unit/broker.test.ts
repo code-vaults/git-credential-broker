@@ -51,14 +51,16 @@ function makeHarness(
     allowForkPush?: boolean
     allowFork?: boolean
     actions?: BrokerConfig['actions']
+    hostActions?: BrokerConfig['actions']
     actionRateLimit?: number
   } = {},
 ): Harness {
-  const { actions, actionRateLimit, ...hostOptions } = options
+  const { actions, hostActions, actionRateLimit, ...hostOptions } = options
   const block: StaticHostConfig = {
     provider: 'static',
     allow,
     ...hostOptions,
+    ...(hostActions === undefined ? {} : { actions: hostActions }),
     username: 'x-access-token',
     password: SECRET,
   }
@@ -792,6 +794,41 @@ describe('broker actions', () => {
     })
     assert.equal(response.ok, true)
     assert.equal(called, true)
+  })
+
+  it('denies only approve for repositories listed in denyApprove', async () => {
+    const calls: string[] = []
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      runAction: async request => {
+        calls.push(String(request.values['number']))
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['acme/widget', 'acme/other'], provider, null, {
+      actions: { 'pr:review': { denyApprove: ['acme/other'] } },
+      hostActions: { 'pr:review': { denyApprove: ['acme/widget'] } },
+    })
+    const review = async (path: string, values: Record<string, unknown>) =>
+      harness.handle({
+        op: 'action',
+        host: HOST,
+        path,
+        ghAction: 'pr:review',
+        values: { number: 7, ...values },
+        identity: 'user',
+      })
+
+    for (const path of ['acme/widget', 'acme/other']) {
+      const denied = await review(path, { approve: true })
+      assert.equal(denied.ok, false)
+      assert.equal(denied.code, CODES.ACTION_DENIED)
+      assert.match(String(denied.reason), /approving this repository is denied/u)
+    }
+    assert.equal((await review('acme/widget', { comment: true, body: 'looks good' })).ok, true)
+    assert.equal((await review('acme/widget', { 'request-changes': true, body: 'fix' })).ok, true)
+    assert.equal(calls.length, 2)
   })
 
   it('allows the user identity for a pull request edit', async () => {

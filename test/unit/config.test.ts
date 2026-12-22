@@ -262,4 +262,40 @@ describe('validateConfig', () => {
     assert.equal(host?.clientId, 'Iv1.x')
     assert.equal(host?.appId, 42)
   })
+
+  it('validates per-repository approve deny policy for pr:review', () => {
+    const globalConfig = validateConfig(
+      base({
+        actions: {
+          'pr:review': { denyApprove: ['devockr/idsh', 'acme/*'] },
+        },
+      }),
+    )
+    assert.deepEqual(globalConfig.actions?.['pr:review']?.denyApprove, ['devockr/idsh', 'acme/*'])
+
+    const hostConfig = validateConfig(
+      withHost({
+        provider: 'static',
+        allow: ['devockr/idsh'],
+        password: 'p',
+        actions: { 'pr:review': { denyApprove: ['devockr/idsh'] } },
+      }),
+    )
+    assert.deepEqual(hostConfig.hosts['github.com']?.actions?.['pr:review']?.denyApprove, [
+      'devockr/idsh',
+    ])
+
+    for (const denyApprove of [null, 'devockr/idsh', [], ['devockr'], ['devockr/wid*'], [7]]) {
+      assert.throws(
+        () => validateConfig(base({ actions: { 'pr:review': { denyApprove } } })),
+        /denyApprove/u,
+        `expected ${JSON.stringify(denyApprove)} to be rejected`,
+      )
+    }
+
+    assert.throws(
+      () => validateConfig(base({ actions: { 'pr:close': { denyApprove: ['devockr/idsh'] } } })),
+      /denyApprove is only supported for pr:review/u,
+    )
+  })
 })

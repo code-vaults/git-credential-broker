@@ -95,6 +95,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
   second forwarding layer. `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
+  `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
+  broker routes, including the host's flag-only review path; `denyApprove` matches repository
+  patterns and refuses only the `approve` event, leaving `--request-changes` and `--comment`.
 - **Fixed reads stay in the same catalog, and no caller supplies a query or endpoint.** An `api`
   spec may add fixed `headers` and `pathSegments` placeholders; a `graphql` spec carries the fixed
   query (and the lighter `briefQuery` its `briefFlag` selects) plus its declared variables. A flag

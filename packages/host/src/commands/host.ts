@@ -79,7 +79,7 @@ import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
 import { applyProxyChoice, fetcherFor, parseProxy, type ProxyChoice } from '../http.ts'
-import { hostConfig, parseAllowEntry, repoAllowed } from '../policy.ts'
+import { hostConfig, parseAllowEntry, repoAllowed, reviewApproveDenied } from '../policy.ts'
 import { isPublicRepository } from '../public-repo.ts'
 import { ConfigWatcher } from '../reload.ts'
 
@@ -491,6 +491,9 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
       hostConfig(loaded, host)?.actions?.[name]?.deny === true
     )
   }
+  /** Whether approving a repository through `pr:review` is refused by the configuration. */
+  const approveDenied = (host: string, repo: string | undefined): boolean =>
+    reviewApproveDenied(configFor(), host, repo)
   const actionTimes = new Map<string, number[]>()
   /** Consume one action slot for a host, or report that its rolling minute is full. */
   const actionRateLimited = (host: string): boolean => {
@@ -638,6 +641,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
           allowed,
           blockFor,
           actionDenied,
+          approveDenied,
           actionRateLimited,
           prepareHostAudit,
           auditHostAction,
@@ -683,6 +687,7 @@ async function sweep(
   allowed: (host: string, repo: string) => boolean,
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
+  approveDenied: (host: string, repo: string | undefined) => boolean,
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
   auditAction: (
@@ -763,6 +768,7 @@ async function sweep(
       allowed,
       blockFor,
       actionDenied,
+      approveDenied,
       actionRateLimited,
       prepareAudit,
     )
@@ -1346,6 +1352,7 @@ async function openOne(
   allowed: (host: string, repo: string) => boolean,
   blockFor: (host: string) => ReturnType<typeof hostConfig>,
   actionDenied: (host: string, name: string) => boolean,
+  approveDenied: (host: string, repo: string | undefined) => boolean,
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
 ): Promise<HostResult> {
@@ -1481,6 +1488,13 @@ async function openOne(
     try {
       if (actionDenied(host, request.action)) {
         return { error: `action ${request.action} is denied by the broker configuration` }
+      }
+      if (
+        request.action === 'pr:review' &&
+        request.values['approve'] === true &&
+        approveDenied(host, request.repo)
+      ) {
+        return { error: 'approving this repository is denied by the broker configuration' }
       }
     } catch (error) {
       return { error: (error as Error).message }
@@ -1821,6 +1835,12 @@ async function openOne(
     try {
       if (actionDenied(request.host ?? 'github.com', 'pr:review')) {
         return { error: 'action pr:review is denied by the broker configuration' }
+      }
+      if (
+        request.event === 'approve' &&
+        approveDenied(request.host ?? 'github.com', request.repo)
+      ) {
+        return { error: 'approving this repository is denied by the broker configuration' }
       }
     } catch (error) {
       return { error: (error as Error).message }

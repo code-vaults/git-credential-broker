@@ -850,17 +850,17 @@ mount.
 
 Top level:
 
-| Key                     | Default      | Meaning                                                                                                                                       |
-| ----------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                                                                            |
-| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid.                                                             |
-| `auditPath`             | `null`       | Append-only JSONL for the socket daemon; keep outside the container's mounts.                                                                 |
-| `hostAuditPath`         | —            | Host-resolved host-action audit JSONL; omitted disables host auditing. Use a path outside sidecar writable mounts, distinct from `auditPath`. |
-| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.                                                                           |
-| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                                                                                      |
-| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it.                                                                  |
-| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.                                                                 |
-| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                                                                                      |
+| Key                     | Default      | Meaning                                                                                                                                                                  |
+| ----------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `socketPath`            | — (required) | Absolute path of the unix socket the broker binds.                                                                                                                       |
+| `socketMode`            | `432` (0660) | Socket permissions, in decimal. `0660` is right when broker uid == container uid.                                                                                        |
+| `auditPath`             | `null`       | Append-only JSONL for the socket daemon; keep outside the container's mounts.                                                                                            |
+| `hostAuditPath`         | —            | Host-resolved host-action audit JSONL; omitted disables host auditing. Use a path outside sidecar writable mounts, distinct from `auditPath`.                            |
+| `auditMaxBytes`         | `10485760`   | Rotate the active audit file before a write would exceed this size.                                                                                                      |
+| `auditKeep`             | `5`          | Number of rotated audit files to retain.                                                                                                                                 |
+| `actions`               | —            | Per-action policy, keyed by catalogued action; `{ deny: true }` disables it. For `pr:review`, `denyApprove` lists repository patterns where only `--approve` is refused. |
+| `actionRateLimit`       | —            | Maximum catalogued actions per host in a rolling minute; omitted disables it.                                                                                            |
+| `tokenCacheSkewSeconds` | `300`        | Re-mint a cached credential this long before it expires.                                                                                                                 |
 
 Per host, keyed exactly as git reports it (`github.com`, or `host:port` for other ports):
 
@@ -871,7 +871,7 @@ Per host, keyed exactly as git reports it (`github.com`, or `host:port` for othe
 | `allowPublicRead` | Default `false`. Let explicit `readOnly` actions run on a repository verified public without an allowlist entry, on both the app and host routes. The app identity uses a metadata-only token and requires the App to be installed with metadata read. Bare `--as-user` uses the authorized person token; `--as-user <login>` uses the host account token. Both may have private access; an exhausted 403/429 is reported as a rate limit, a plain 403 as a refusal, never as a private repository. |
 | `allowForkPush`   | Default `false`. Allow a **public** fork whose parent/source is an allowlisted repository. For `gcb push`, the host verifies the relation and uses the host account/SSH key; the App need not be installed on the fork. For the app credential path, the App must be installed with `contents: write`.                                                                                                                                                                                              |
 | `sshAccounts`     | Optional map from gh login to an SSH host alias for `gcb push`, e.g. `{ "example-user": "github-example-user" }`. SSH aliases keep their own key/port/proxy settings; a login without an entry is refused rather than falling back to the default key.                                                                                                                                                                                                                                              |
-| `actions`         | Optional per-host action policy, e.g. `{ "pr:close": { "deny": true } }`. A global top-level `actions` deny still wins.                                                                                                                                                                                                                                                                                                                                                                             |
+| `actions`         | Optional per-host action policy, e.g. `{ "pr:close": { "deny": true } }`. A global top-level `actions` deny still wins; `pr:review.denyApprove` lists repository patterns where only `--approve` is refused.                                                                                                                                                                                                                                                                                        |
 | `allowFork`       | Default `false`. Allow a **catalogued action** (`gcb gh …`, `gcb issue …`) and lifecycle `gcb pr create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Wildcard entries are not used for inference.                                                                                                                                                                                                                                        |     |
 
 `github-app`: `clientId` (preferred `iss`), `appId` (fallback), `privateKeyPath` or `privateKeyPem`,
@@ -880,6 +880,11 @@ Per host, keyed exactly as git reports it (`github.com`, or `host:port` for othe
 granted; the broker checks once per process and names any missing permission.
 
 `static`: `username`, `password`, `passwordPath` or `passwordEnv`, `expiresInSeconds`.
+
+`actions.pr:review.denyApprove` accepts the same `owner/repo` and whole-segment wildcard patterns as
+the allowlist. For matching repositories, `--approve` is refused on both broker routes, while
+`--request-changes` and `--comment` remain allowed. A top-level list applies to every host; a
+per-host list applies only to that host.
 
 `hosts` is validated strictly — a known provider, a non-empty allowlist, and no two host keys that
 differ only by case — so a typo cannot sit there looking like configuration while doing nothing.

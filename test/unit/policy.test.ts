@@ -11,6 +11,7 @@ import {
   normalizeRepoPath,
   parseAllowEntry,
   repoAllowed,
+  reviewApproveDenied,
 } from '../../packages/host/src/policy.ts'
 
 describe('normalizeRepoPath', () => {
@@ -125,5 +126,37 @@ describe('hostConfig', () => {
     assert.equal(hostConfig(config, 'evil.example'), null)
     assert.equal(hostConfig(config, ''), null)
     assert.equal(hostConfig(config, undefined), null)
+  })
+})
+
+describe('reviewApproveDenied', () => {
+  const config = {
+    socketPath: '/tmp/x.sock',
+    socketMode: 0o660,
+    auditPath: null,
+    tokenCacheSkewSeconds: 300,
+    actions: { 'pr:review': { denyApprove: ['global/repo'] } },
+    hosts: {
+      'github.com': {
+        provider: 'static',
+        allow: ['devockr/idsh'],
+        actions: { 'pr:review': { denyApprove: ['devockr/idsh', 'acme/*'] } },
+      },
+      'ghe.example': { provider: 'static', allow: ['devockr/idsh'] },
+    },
+  } satisfies BrokerConfig
+
+  it('matches per-host and top-level repository patterns case-insensitively', () => {
+    assert.equal(reviewApproveDenied(config, 'github.com', 'Devockr/IDSH.git'), true)
+    assert.equal(reviewApproveDenied(config, 'github.com', 'acme/widget'), true)
+    assert.equal(reviewApproveDenied(config, 'GitHub.com', 'global/repo'), true)
+    assert.equal(reviewApproveDenied(config, 'ghe.example', 'global/repo'), true)
+  })
+
+  it('does not leak a per-host pattern to another host or match unrelated repositories', () => {
+    assert.equal(reviewApproveDenied(config, 'ghe.example', 'devockr/idsh'), false)
+    assert.equal(reviewApproveDenied(config, 'github.com', 'devockr/other'), false)
+    assert.equal(reviewApproveDenied(config, 'github.com', undefined), false)
+    assert.equal(reviewApproveDenied(config, 'github.com', 'not a repo'), false)
   })
 })

@@ -41,7 +41,13 @@ import {
 import type { ActionValues, AuditSink, BrokerConfig, Provider, WireResponse } from 'gcb-core'
 
 import { parseProxy, withProxy, type ProxyChoice } from './http.ts'
-import { hostConfig, normalizeRepoPath, parseAllowEntry, repoAllowed } from './policy.ts'
+import {
+  hostConfig,
+  normalizeRepoPath,
+  parseAllowEntry,
+  repoAllowed,
+  reviewApproveDenied,
+} from './policy.ts'
 
 /** Reported by the `ping` operation so the container side can prove what it reached. */
 export const BROKER_VERSION = PACKAGE_VERSION
@@ -472,6 +478,17 @@ export function createRequestHandler(
           CODES.ACTION_DENIED,
           'action denied by configuration',
           'this action is denied by the broker configuration',
+        )
+      }
+      if (
+        ghAction === 'pr:review' &&
+        actionValues.approve === true &&
+        reviewApproveDenied(current.config, block.host, repo?.full)
+      ) {
+        return denyAction(
+          CODES.ACTION_DENIED,
+          'approve denied by configuration',
+          'approving this repository is denied by the broker configuration',
         )
       }
       if (identity === 'user' && spec.appUser !== true) {
