@@ -356,6 +356,16 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
 - **`init` merges; it never rewrites what you did not mention.** The configuration file is the
   source of truth, so updates preserve hand edits and `--allow` _adds_. Do not turn this back
   into "regenerate from flags": `--force` replacing the allowlist silently dropped repositories.
+- **Configuration mutations are typed host commands, not a broker capability.** `gcb config allow`
+  and `gcb config deny-approve` are the only programmatic edits: exact allowlist or repository-pattern
+  entries, top-level `denyApprove` or one host's list with `--host`, sharing the target lock,
+  YAML-preserving edit, validation and atomic replace; `config edit` remains the operator's full-file
+  path for secrets, paths and other fields. `gcb config operations [--json]` is the stable capability
+  catalog integrations read to expose only operations the installed `gcb` supports; it reads no config.
+  Do not expose any of this over the broker socket or `gcb host`, and do not add a generic `config set`.
+  The integration invoking the CLI owns authorization and confirmation of policy-sensitive
+  mutations; gcb validates syntax and the resulting file, not who asked. A broker route must never
+  be able to disable the policy that constrains it or embed secrets.
 - **A `credential.helper` value is a shell command only when it starts with `!`.** Writing
   `credential.helper = node /path/helper.ts` makes git look for a helper _named_ `node` and fail
   with `'credential-node' is not a git command`; it must be `!node /path/helper.ts`. A value
