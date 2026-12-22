@@ -1,6 +1,6 @@
 ---
-"gcb-core": minor
-"gcb-host": minor
+"gcb-core": patch
+"gcb-host": patch
 ---
 
 Allow `actions.pr:review.denyApprove` to list repository patterns where only the `approve` event is
