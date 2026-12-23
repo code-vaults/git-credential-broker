@@ -12,6 +12,7 @@
  *
  * `--force` still exists, for regenerating from flags when the file is beyond editing.
  */
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -254,8 +255,28 @@ function configContents(config: BrokerConfig): string {
  */
 function createConfigExclusive(configPath: string, config: BrokerConfig): void {
   fs.mkdirSync(path.dirname(configPath), { recursive: true })
-  fs.writeFileSync(configPath, configContents(config), { mode: 0o600, flag: 'wx' })
-  fs.chmodSync(configPath, 0o600)
+  const temporary = `${configPath}.${String(process.pid)}.${randomUUID()}.tmp`
+  let fd: number | undefined
+  try {
+    // The target must never be visible empty or half-written: write the complete file under a
+    // private name, then publish it with an exclusive hard link. link(2) fails with EEXIST if
+    // another init or mutation created the target while this file was being written.
+    fd = fs.openSync(temporary, 'wx', 0o600)
+    fs.writeFileSync(fd, configContents(config))
+    fs.closeSync(fd)
+    fd = undefined
+    fs.chmodSync(temporary, 0o600)
+    fs.linkSync(temporary, configPath)
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd)
+      } catch {
+        // Preserve the original error; the temporary file is removed below.
+      }
+    }
+    fs.rmSync(temporary, { force: true })
+  }
 }
 
 /**
@@ -489,7 +510,8 @@ export function performInit(input: InitInput): InitResult {
   // Existing files are updated under the same target lock as typed config mutations, so an
   // update cannot read before a policy mutation and write over it afterwards. Fresh creation has
   // no existing policy to preserve and no target path to lock before it exists, so it stays
-  // unlocked; if a file appears during that path, `run` acquires the lock and restarts.
+  // unlocked and publishes the complete file with an exclusive link; if a file appears during
+  // that path, `run` acquires the lock and restarts.
   return run(false)
 }
 

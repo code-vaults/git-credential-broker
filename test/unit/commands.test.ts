@@ -613,36 +613,52 @@ describe('init', () => {
     }
   })
 
-  it('locks and merges when the config appears while an unlocked init creates it', () => {
+  it('keeps a fresh config invisible until published when a forced init runs after the exclusive open', () => {
     const root = dir(`init-created-race-${Math.random().toString(36).slice(2)}`)
     const cert = writeKey(path.join(root, 'downloaded.pem'))
-    const seed = performInit({
-      ...baseInput,
-      cert,
-      dir: path.join(root, 'seed'),
-      allow: ['a/one'],
-    })
     const target = path.join(root, 'deploy')
     const targetConfig = path.join(target, 'broker.config.yml')
-    const seedText = fs.readFileSync(seed.configPath, 'utf8')
     const originalWrite = fs.writeFileSync
     let injected = false
+    let forced: ReturnType<typeof performInit> | undefined
+    let targetExistedWhenForced: boolean | undefined
     fs.writeFileSync = ((
-      file: fs.PathLike,
+      file: fs.PathOrFileDescriptor,
       data: string | Uint8Array,
       options?: fs.WriteFileOptions,
     ) => {
-      if (!injected && file === targetConfig) {
+      const name = String(file)
+      const publishing =
+        typeof file === 'number' ||
+        name === targetConfig ||
+        (name.startsWith(`${targetConfig}.`) && name.endsWith('.tmp'))
+      if (!injected && publishing) {
         injected = true
-        originalWrite(targetConfig, seedText)
+        targetExistedWhenForced = fs.existsSync(targetConfig)
+        forced = performInit({
+          ...baseInput,
+          cert,
+          dir: target,
+          allow: ['a/one'],
+          force: true,
+        })
       }
       return originalWrite(file, data, options)
     }) as typeof fs.writeFileSync
     try {
       const result = performInit({ ...baseInput, cert, dir: target, allow: ['b/two'] })
       assert.equal(injected, true)
+      assert.equal(
+        targetExistedWhenForced,
+        false,
+        'the target must not exist before the complete file is published',
+      )
+      assert.ok(forced)
+      assert.deepEqual(forced.config.hosts['github.com']?.allow, ['a/one'])
       assert.ok(result.previous)
       assert.deepEqual(result.config.hosts['github.com']?.allow, ['a/one', 'b/two'])
+      assert.match(fs.readFileSync(targetConfig, 'utf8'), /a\/one/u)
+      assert.match(fs.readFileSync(targetConfig, 'utf8'), /b\/two/u)
     } finally {
       fs.writeFileSync = originalWrite
     }
@@ -666,11 +682,16 @@ describe('init', () => {
     const originalWrite = fs.writeFileSync
     let injected = false
     fs.writeFileSync = ((
-      file: fs.PathLike,
+      file: fs.PathOrFileDescriptor,
       data: string | Uint8Array,
       options?: fs.WriteFileOptions,
     ) => {
-      if (!injected && file === targetConfig) {
+      const name = String(file)
+      const publishing =
+        typeof file === 'number' ||
+        name === targetConfig ||
+        (name.startsWith(`${targetConfig}.`) && name.endsWith('.tmp'))
+      if (!injected && publishing) {
         injected = true
         originalWrite(targetConfig, seedText)
         originalWrite(lock, String(dead.pid))
