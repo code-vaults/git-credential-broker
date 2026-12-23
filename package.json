@@ -56,7 +56,7 @@
     "eslint": "^10.0.0",
     "eslint-plugin-yml": "^3.9.0",
     "nano-staged": "^1.0.0",
-    "oxfmt": "^0.83.0",
+    "oxfmt": "^0.84.0",
     "oxlint": "^1.90.0",
     "prettier": "^3.9.10",
     "prettier-plugin-sh": "^0.20.2",
