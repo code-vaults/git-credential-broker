@@ -321,8 +321,16 @@ export function performInit(input: InitInput): InitResult {
   // --config may point into a directory that does not exist yet; the deployment directory is
   // created below either way, so do it once here.
   fs.mkdirSync(deploymentDir(configPath), { recursive: true })
-  const body = (): InitResult => {
+  const run = (lockHeld: boolean): InitResult => {
+    if (!lockHeld && fs.existsSync(configPath)) {
+      return withConfigLock(configPath, () => run(true))
+    }
     const previous = input.force ? null : readExistingConfig(configPath)
+    // If the file appears after the existence check above, discover it before acting and
+    // re-enter under the lock; the flag prevents a nested acquisition.
+    if (!lockHeld && (previous !== null || fs.existsSync(configPath))) {
+      return withConfigLock(configPath, () => run(true))
+    }
 
     // ---------------------------------------------------------------- update in place
     if (previous) {
@@ -454,11 +462,9 @@ export function performInit(input: InitInput): InitResult {
 
   // Existing files are updated under the same target lock as typed config mutations, so an
   // update cannot read before a policy mutation and write over it afterwards. Fresh creation has
-  // no existing policy to preserve and no target path to lock before it exists.
-  if (fs.existsSync(configPath)) {
-    return withConfigLock(configPath, body)
-  }
-  return body()
+  // no existing policy to preserve and no target path to lock before it exists, so it stays
+  // unlocked; if a file appears during that path, `run` acquires the lock and restarts.
+  return run(false)
 }
 
 /**

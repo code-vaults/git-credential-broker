@@ -573,6 +573,46 @@ describe('init', () => {
     }
   })
 
+  it('acquires the target lock when the config appears before an unlocked init reads it', () => {
+    const root = dir(`init-appears-${Math.random().toString(36).slice(2)}`)
+    const cert = writeKey(path.join(root, 'downloaded.pem'))
+    const seed = performInit({
+      ...baseInput,
+      cert,
+      dir: path.join(root, 'seed'),
+      allow: ['a/one'],
+    })
+    const target = path.join(root, 'deploy')
+    fs.mkdirSync(target, { recursive: true })
+    const targetConfig = path.join(target, 'broker.config.yml')
+    const lock = `${targetConfig}.lock`
+    const dead = spawnSync(process.execPath, ['-e', ''])
+    assert.ok(dead.pid !== undefined)
+    const originalExists = fs.existsSync
+    let firstCheck = true
+    fs.existsSync = ((candidate: fs.PathLike) => {
+      if (firstCheck && candidate === targetConfig) {
+        firstCheck = false
+        fs.writeFileSync(targetConfig, fs.readFileSync(seed.configPath))
+        fs.writeFileSync(lock, String(dead.pid))
+        return false
+      }
+      return originalExists(candidate)
+    }) as typeof fs.existsSync
+    try {
+      assert.throws(
+        () => performInit({ ...baseInput, cert, dir: target, allow: ['b/two'] }),
+        /stale lock .*; remove it if no gcb command is running/u,
+      )
+      assert.match(fs.readFileSync(targetConfig, 'utf8'), /a\/one/u)
+      assert.doesNotMatch(fs.readFileSync(targetConfig, 'utf8'), /b\/two/u)
+      assert.equal(fs.existsSync(lock), true)
+    } finally {
+      fs.existsSync = originalExists
+      fs.rmSync(lock, { force: true })
+    }
+  })
+
   it('records host paths in host mode and sidecar paths in sidecar mode', () => {
     const root = dir(`init-modes-${Math.random().toString(36).slice(2)}`)
     const cert = writeKey(path.join(root, 'downloaded.pem'))
