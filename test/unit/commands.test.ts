@@ -551,6 +551,28 @@ describe('init', () => {
     assert.equal(result.mode, 'host')
   })
 
+  it('updates an existing config under the target lock', () => {
+    const root = dir(`init-lock-${Math.random().toString(36).slice(2)}`)
+    const cert = writeKey(path.join(root, 'downloaded.pem'))
+    const target = path.join(root, 'deploy')
+    const created = performInit({ ...baseInput, cert, dir: target, allow: ['a/one'] })
+    const dead = spawnSync(process.execPath, ['-e', ''])
+    assert.ok(dead.pid !== undefined)
+    const lock = `${created.configPath}.lock`
+    fs.writeFileSync(lock, String(dead.pid))
+    const before = fs.readFileSync(created.configPath, 'utf8')
+    try {
+      assert.throws(
+        () => performInit({ ...baseInput, cert, dir: target, allow: ['b/two'] }),
+        /stale lock .*; remove it if no gcb command is running/u,
+      )
+      assert.equal(fs.readFileSync(created.configPath, 'utf8'), before)
+      assert.equal(fs.existsSync(lock), true)
+    } finally {
+      fs.rmSync(lock, { force: true })
+    }
+  })
+
   it('records host paths in host mode and sidecar paths in sidecar mode', () => {
     const root = dir(`init-modes-${Math.random().toString(36).slice(2)}`)
     const cert = writeKey(path.join(root, 'downloaded.pem'))
@@ -826,6 +848,29 @@ describe('init', () => {
         }),
       /default-deny/,
     )
+  })
+
+  it('keeps the installed key when an update is rejected before writing', () => {
+    const root = dir(`init-key-${Math.random().toString(36).slice(2)}`)
+    const oldCert = writeKey(path.join(root, 'old.pem'))
+    const newCert = writeKey(path.join(root, 'new.pem'))
+    const target = path.join(root, 'deploy')
+    const created = performInit({ ...baseInput, cert: oldCert, dir: target, allow: ['a/one'] })
+    const oldKey = fs.readFileSync(created.keyPath, 'utf8')
+    const oldConfig = fs.readFileSync(created.configPath, 'utf8')
+    assert.throws(
+      () =>
+        performInit({
+          ...baseInput,
+          cert: newCert,
+          dir: target,
+          allow: [],
+          replaceAllow: true,
+        }),
+      /default-deny/,
+    )
+    assert.equal(fs.readFileSync(created.keyPath, 'utf8'), oldKey)
+    assert.equal(fs.readFileSync(created.configPath, 'utf8'), oldConfig)
   })
 
   it('switches deployment only when asked by name, and never carries the other layout over', () => {

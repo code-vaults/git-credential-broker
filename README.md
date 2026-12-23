@@ -492,6 +492,10 @@ gcb config check --config /srv/git-cred-broker/broker.config.yml
 gcb config edit --config /srv/git-cred-broker/broker.config.yml
 gcb config allow add github.com owner/repo --config /srv/git-cred-broker/broker.config.yml
 gcb config allow remove github.com owner/repo --config /srv/git-cred-broker/broker.config.yml
+gcb config deny-approve add owner/repo --config /srv/git-cred-broker/broker.config.yml
+gcb config deny-approve remove owner/repo --config /srv/git-cred-broker/broker.config.yml
+gcb config deny-approve add --host github.com owner/repo --config /srv/git-cred-broker/broker.config.yml
+gcb config operations --json
 gcb doctor --config /srv/git-cred-broker/broker.config.yml
 gcb diagnose --config /srv/git-cred-broker/broker.config.yml
 ```
@@ -509,12 +513,47 @@ document, keeps its LF or CRLF line endings (mixed endings are refused), validat
 replaces the file atomically. The output says the reload is unconfirmed: the running daemon watches
 the config directory, but the command does not signal it, and `socketPath`/`socketMode`/`auditPath`
 still need a restart. The line also carries `entry=… reload=unconfirmed signal=unavailable`.
+`config deny-approve add|remove [--host <host>] <owner/name>` changes one repository pattern in
+`actions.pr:review.denyApprove`. Without `--host` it edits the top-level list for every host; with
+`--host` it edits only that host's list. The value is one exact `owner/name` or a whole-segment
+wildcard such as `*/*` (all repositories) or `acme/*`, never `.git`; adding a duplicate or removing
+an absent pattern is refused, and removing the last pattern deletes the field. It uses the same lock,
+YAML-preserving, validated and atomic-replace path as `config allow`, and its line reports
+`scope=global` or `scope=hosts.<host>`, `entry=…`, `reload=unconfirmed`, `signal=unavailable` and
+`restart=not-required`.
+
+`config operations [--json]` prints the typed catalog this installation supports without reading or
+writing the config: operation ids, usage, whether each touches policy (`policySensitive`), whether
+the broker watches it (`reload: "watch"`) and whether it needs a restart (`restartRequired: false`).
+Host integrations use this to expose only operations the installed `gcb` supports. The catalog is
+not an authorization check; the caller still has to gate its own requests and confirm
+policy-sensitive edits, especially allowlist additions and removals.
+
+These typed mutations are host-side `gcb` commands only. They are not exposed over the broker socket
+or through `gcb host`, and there is no generic `config set`: secrets, provider credentials, socket
+and audit paths and other host-operator settings remain reachable only through `config edit` on the
+host. A host integration that wraps these commands is the authority boundary: it must decide which
+containers or users may request a mutation and require explicit confirmation for policy-sensitive
+ones, especially `allow remove` and `deny-approve remove`. A broker route must not be able to disable
+the policy that constrains it or embed secrets.
 `config edit` edits the existing file in place and needs write access to the file; some editors also
-write swap or backup files beside it, so their directory may need write access too. `config allow`
-takes a target-keyed lock beside the config to serialize allow updates; a lock left by a crash is
-not removed automatically, so the command fails with the lock path and an operator removes it once
-no gcb command is running. Do not run `config edit` concurrently with a `config allow` update; the
-edit is a manual full-file write and does not take that lock.
+write swap or backup files beside it, so their directory may need write access too. `config allow`,
+`config deny-approve` and `init` updates to an existing config take a target-keyed lock beside the
+config to serialize policy updates; a lock left by a crash is not removed automatically, so the
+command fails with the lock path and an operator removes it once no gcb command is running. After an
+interrupted update, verify the key and configuration before removing the lock. Retry only if the
+intended change is not present: a matching pair means the installed key belongs to the GitHub App
+identified by the configured `clientId` and `appId`, and rerunning with `--cert` plus the intended
+`--client-id` and `--app-id` rewrites both files. If the interruption left the configuration
+truncated or invalid, `init` will fail when it reads that file; restore a valid configuration from a
+backup or repair it manually before rerunning with those flags. Fresh `init` creation has no
+existing file to lock, so do not run it concurrently with another `init` or any other config
+writer. Because the lock is created with an exclusive hard link beside the resolved config, locked
+updates require permission to create it in that directory and a filesystem that supports hard
+links; on storage that rejects hard links, edit the YAML with `config edit` and replace the key
+file manually only while no broker is running. Do not run `config edit` concurrently with a
+`config allow`, `config deny-approve` or `init` update; the edit is a manual full-file write and
+does not take that lock.
 
 `doctor` is host-side and read-only: it validates the config, prints its SHA-256 digest, asks the
 running daemon for its active audit path (labelling it active or configured), the last `config` audit
@@ -888,6 +927,8 @@ per-host list applies only to that host. Patterns are matched after repository n
 entry ending in `.git` is rejected at config load rather than silently matching nothing. Both the
 socket daemon and `gcb host` must run a build that supports `denyApprove` before it is added: an
 older process accepts the config but ignores the field and does not enforce the restriction.
+The host CLI's `gcb config deny-approve add|remove` edits these lists under the same validation and
+lock as `gcb config allow`.
 
 `hosts` is validated strictly — a known provider, a non-empty allowlist, and no two host keys that
 differ only by case — so a typo cannot sit there looking like configuration while doing nothing.
