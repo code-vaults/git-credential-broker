@@ -1,5 +1,12 @@
 # gcb-client
 
+## 0.12.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - gcb-core@0.12.3
+
 ## 0.12.2
 
 ### Patch Changes
