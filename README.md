@@ -544,14 +544,16 @@ command fails with the lock path and an operator removes it once no gcb command 
 interrupted update, verify the key and configuration before removing the lock. Retry only if the
 intended change is not present: a matching pair means the installed key belongs to the GitHub App
 identified by the configured `clientId` and `appId`, and rerunning with `--cert` plus the intended
-`--client-id` and `--app-id` rewrites both files. Fresh `init` creation has no existing file to
-lock, so do not run it concurrently with another `init` or any other config writer. Because the
-lock is created with an exclusive hard link beside the resolved config, locked updates require
-permission to create it in that directory and a filesystem that supports hard links; on storage
-that rejects hard links, edit the YAML with `config edit` and replace the key file manually only
-while no broker is running. Do not run `config edit` concurrently with a `config allow`,
-`config deny-approve` or `init` update; the edit is a manual full-file write and does not take
-that lock.
+`--client-id` and `--app-id` rewrites both files. If the interruption left the configuration
+truncated or invalid, `init` will fail when it reads that file; restore a valid configuration from a
+backup or repair it manually before rerunning with those flags. Fresh `init` creation has no
+existing file to lock, so do not run it concurrently with another `init` or any other config
+writer. Because the lock is created with an exclusive hard link beside the resolved config, locked
+updates require permission to create it in that directory and a filesystem that supports hard
+links; on storage that rejects hard links, edit the YAML with `config edit` and replace the key
+file manually only while no broker is running. Do not run `config edit` concurrently with a
+`config allow`, `config deny-approve` or `init` update; the edit is a manual full-file write and
+does not take that lock.
 
 `doctor` is host-side and read-only: it validates the config, prints its SHA-256 digest, asks the
 running daemon for its active audit path (labelling it active or configured), the last `config` audit
