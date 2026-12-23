@@ -344,8 +344,9 @@ export function performInit(input: InitInput): InitResult {
       // The key the *host* must have is always <dir>/app.pem. In sidecar mode the config records a
       // different path, because that is where the sidecar sees the same file — checking the
       // recorded path here would fail on every update.
+      let keyPem: string | undefined
       if (input.cert !== undefined) {
-        writeSecretFile(artifacts.keyPath, readPrivateKey(input.cert))
+        keyPem = readPrivateKey(input.cert)
       } else if (!fs.existsSync(artifacts.keyPath)) {
         throw new Error(`${artifacts.keyPath} is missing; pass --cert to install the key`)
       }
@@ -407,6 +408,11 @@ export function performInit(input: InitInput): InitResult {
         changes.push({ path: ['hosts', 'github.com', 'permissions'], value: input.permissions })
       }
       fs.mkdirSync(artifacts.auditDir, { recursive: true })
+      // Read and validate the replacement key before the merge, but install it only once the
+      // merged configuration has passed validation and immediately before the config write.
+      if (keyPem !== undefined) {
+        writeSecretFile(artifacts.keyPath, keyPem)
+      }
       writeConfig(configPath, config, input.force, changes)
       return { keyPath: artifacts.keyPath, configPath, config, mode, previous }
     }
