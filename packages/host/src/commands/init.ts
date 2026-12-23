@@ -240,6 +240,24 @@ export interface ConfigChange {
   readonly value: unknown
 }
 
+/** Render a configuration for a new or forced file. */
+function configContents(config: BrokerConfig): string {
+  return `# Broker configuration for gcb. See README.md.\n${stringify(config, { lineWidth: 0 })}`
+}
+
+/**
+ * Create a new configuration without replacing a file that may have appeared concurrently.
+ *
+ * @param configPath - The destination.
+ * @param config - The configuration to serialize.
+ * @throws An `EEXIST` error when the destination already exists.
+ */
+function createConfigExclusive(configPath: string, config: BrokerConfig): void {
+  fs.mkdirSync(path.dirname(configPath), { recursive: true })
+  fs.writeFileSync(configPath, configContents(config), { mode: 0o600, flag: 'wx' })
+  fs.chmodSync(configPath, 0o600)
+}
+
 /**
  * Write a configuration. A fresh file is serialized from the merged object; an existing file is
  * edited only at the paths the user changed, so comments, other hosts and unknown keys survive.
@@ -256,10 +274,7 @@ function writeConfig(
   changes: readonly ConfigChange[],
 ): void {
   if (force || !fs.existsSync(configPath)) {
-    writeSecretFile(
-      configPath,
-      `# Broker configuration for gcb. See README.md.\n${stringify(config, { lineWidth: 0 })}`,
-    )
+    writeSecretFile(configPath, configContents(config))
     return
   }
   if (changes.length === 0) {
@@ -456,7 +471,18 @@ export function performInit(input: InitInput): InitResult {
     const config = buildBrokerConfig({ ...input, mode, cert: certPath, clientId, appId })
     writeSecretFile(artifacts.keyPath, pem)
     fs.mkdirSync(artifacts.auditDir, { recursive: true })
-    writeConfig(configPath, config, input.force, [])
+    if (lockHeld && input.force) {
+      writeConfig(configPath, config, true, [])
+    } else {
+      try {
+        createConfigExclusive(configPath, config)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          return run(lockHeld)
+        }
+        throw error
+      }
+    }
     return { keyPath: artifacts.keyPath, configPath, config, mode }
   }
 

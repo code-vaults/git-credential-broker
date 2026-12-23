@@ -613,6 +613,92 @@ describe('init', () => {
     }
   })
 
+  it('locks and merges when the config appears while an unlocked init creates it', () => {
+    const root = dir(`init-created-race-${Math.random().toString(36).slice(2)}`)
+    const cert = writeKey(path.join(root, 'downloaded.pem'))
+    const seed = performInit({
+      ...baseInput,
+      cert,
+      dir: path.join(root, 'seed'),
+      allow: ['a/one'],
+    })
+    const target = path.join(root, 'deploy')
+    const targetConfig = path.join(target, 'broker.config.yml')
+    const seedText = fs.readFileSync(seed.configPath, 'utf8')
+    const originalWrite = fs.writeFileSync
+    let injected = false
+    fs.writeFileSync = ((
+      file: fs.PathLike,
+      data: string | Uint8Array,
+      options?: fs.WriteFileOptions,
+    ) => {
+      if (!injected && file === targetConfig) {
+        injected = true
+        originalWrite(targetConfig, seedText)
+      }
+      return originalWrite(file, data, options)
+    }) as typeof fs.writeFileSync
+    try {
+      const result = performInit({ ...baseInput, cert, dir: target, allow: ['b/two'] })
+      assert.equal(injected, true)
+      assert.ok(result.previous)
+      assert.deepEqual(result.config.hosts['github.com']?.allow, ['a/one', 'b/two'])
+    } finally {
+      fs.writeFileSync = originalWrite
+    }
+  })
+
+  it('does not overwrite a config that appears while a forced init creates it', () => {
+    const root = dir(`init-forced-race-${Math.random().toString(36).slice(2)}`)
+    const cert = writeKey(path.join(root, 'downloaded.pem'))
+    const seed = performInit({
+      ...baseInput,
+      cert,
+      dir: path.join(root, 'seed'),
+      allow: ['a/one'],
+    })
+    const target = path.join(root, 'deploy')
+    const targetConfig = path.join(target, 'broker.config.yml')
+    const lock = `${targetConfig}.lock`
+    const seedText = fs.readFileSync(seed.configPath, 'utf8')
+    const dead = spawnSync(process.execPath, ['-e', ''])
+    assert.ok(dead.pid !== undefined)
+    const originalWrite = fs.writeFileSync
+    let injected = false
+    fs.writeFileSync = ((
+      file: fs.PathLike,
+      data: string | Uint8Array,
+      options?: fs.WriteFileOptions,
+    ) => {
+      if (!injected && file === targetConfig) {
+        injected = true
+        originalWrite(targetConfig, seedText)
+        originalWrite(lock, String(dead.pid))
+      }
+      return originalWrite(file, data, options)
+    }) as typeof fs.writeFileSync
+    try {
+      assert.throws(
+        () =>
+          performInit({
+            ...baseInput,
+            cert,
+            dir: target,
+            allow: ['b/two'],
+            force: true,
+          }),
+        /stale lock .*; remove it if no gcb command is running/u,
+      )
+      assert.equal(injected, true)
+      assert.match(fs.readFileSync(targetConfig, 'utf8'), /a\/one/u)
+      assert.doesNotMatch(fs.readFileSync(targetConfig, 'utf8'), /b\/two/u)
+      assert.equal(fs.existsSync(lock), true)
+    } finally {
+      fs.writeFileSync = originalWrite
+      fs.rmSync(lock, { force: true })
+    }
+  })
+
   it('records host paths in host mode and sidecar paths in sidecar mode', () => {
     const root = dir(`init-modes-${Math.random().toString(36).slice(2)}`)
     const cert = writeKey(path.join(root, 'downloaded.pem'))
