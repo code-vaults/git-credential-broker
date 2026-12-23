@@ -361,9 +361,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   entries, top-level `denyApprove` or one host's list with `--host`, sharing the target lock,
   YAML-preserving edit, validation and atomic replace; `config edit` remains the operator's full-file
   path for secrets, paths and other fields. `init` updates to an existing config also take that
-  target lock; a fresh `init` writes the complete file under a private name and publishes it with an
-  exclusive hard link, retrying under the lock if one appears; `config edit` does not.
-  `gcb config operations [--json]` is the stable capability
+  target lock; fresh `init` creation and `config edit` do not, so do not run concurrent config
+  writers. `gcb config operations [--json]` is the stable capability
   catalog integrations read to expose only operations the installed `gcb` supports; it reads no config.
   Do not expose any of this over the broker socket or `gcb host`, and do not add a generic `config set`.
   The integration invoking the CLI owns authorization and confirmation of policy-sensitive
