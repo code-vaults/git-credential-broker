@@ -541,12 +541,17 @@ write swap or backup files beside it, so their directory may need write access t
 `config deny-approve` and `init` updates to an existing config take a target-keyed lock beside the
 config to serialize policy updates; a lock left by a crash is not removed automatically, so the
 command fails with the lock path and an operator removes it once no gcb command is running. After an
-interrupted update, verify the key and configuration before removing the lock and rerunning. Fresh
-`init` creation has no existing file to lock, so do not run it concurrently with another `init` or
-any other config writer. Because the lock is created beside the resolved config, locked updates
-require permission to create it in that directory. Do not run `config edit` concurrently with a
-`config allow`, `config deny-approve` or `init` update; the edit is a manual full-file write and
-does not take that lock.
+interrupted update, verify the key and configuration before removing the lock. Retry only if the
+intended change is not present: a matching pair means the installed key belongs to the GitHub App
+identified by the configured `clientId` and `appId`, and rerunning with `--cert` plus the intended
+`--client-id` and `--app-id` rewrites both files. Fresh `init` creation has no existing file to
+lock, so do not run it concurrently with another `init` or any other config writer. Because the
+lock is created with an exclusive hard link beside the resolved config, locked updates require
+permission to create it in that directory and a filesystem that supports hard links; on storage
+that rejects hard links, edit the YAML with `config edit` and replace the key file manually only
+while no broker is running. Do not run `config edit` concurrently with a `config allow`,
+`config deny-approve` or `init` update; the edit is a manual full-file write and does not take
+that lock.
 
 `doctor` is host-side and read-only: it validates the config, prints its SHA-256 digest, asks the
 running daemon for its active audit path (labelling it active or configured), the last `config` audit
