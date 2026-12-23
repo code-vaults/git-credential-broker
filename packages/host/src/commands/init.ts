@@ -27,6 +27,7 @@ import {
 } from 'gcb-core'
 import { parseDocument, stringify } from 'yaml'
 
+import { withConfigLock } from '../config-mutations.ts'
 import {
   deploymentDir,
   inferMode,
@@ -320,131 +321,144 @@ export function performInit(input: InitInput): InitResult {
   // --config may point into a directory that does not exist yet; the deployment directory is
   // created below either way, so do it once here.
   fs.mkdirSync(deploymentDir(configPath), { recursive: true })
-  const previous = input.force ? null : readExistingConfig(configPath)
+  const body = (): InitResult => {
+    const previous = input.force ? null : readExistingConfig(configPath)
 
-  // ---------------------------------------------------------------- update in place
-  if (previous) {
-    const existingMode = inferMode(previous)
-    // Switching deployment is allowed, but only when asked for by name. The recorded paths are
-    // what decide whether a broker can find its own key, so this must never happen implicitly.
-    const mode = input.mode ?? existingMode
-    const switching = mode !== existingMode
+    // ---------------------------------------------------------------- update in place
+    if (previous) {
+      const existingMode = inferMode(previous)
+      // Switching deployment is allowed, but only when asked for by name. The recorded paths are
+      // what decide whether a broker can find its own key, so this must never happen implicitly.
+      const mode = input.mode ?? existingMode
+      const switching = mode !== existingMode
 
-    if (switching && mode === 'host' && input.hostSocketPath === undefined) {
+      if (switching && mode === 'host' && input.hostSocketPath === undefined) {
+        throw new Error(
+          `${configPath} records the sidecar's socket path (${previous.socketPath}), which a host process cannot bind; ` +
+            'pass --socket-path <the path the host process binds and the pusher reaches>',
+        )
+      }
+      requireFixedInSidecar('--socket-path', input.hostSocketPath, SIDECAR.socketPath, mode)
+      requireFixedInSidecar('--audit-path', input.auditPath, SIDECAR.auditPath, mode)
+
+      // The key the *host* must have is always <dir>/app.pem. In sidecar mode the config records a
+      // different path, because that is where the sidecar sees the same file — checking the
+      // recorded path here would fail on every update.
+      if (input.cert !== undefined) {
+        writeSecretFile(artifacts.keyPath, readPrivateKey(input.cert))
+      } else if (!fs.existsSync(artifacts.keyPath)) {
+        throw new Error(`${artifacts.keyPath} is missing; pass --cert to install the key`)
+      }
+
+      let paths: BrokerPaths
+      if (mode === 'sidecar') {
+        paths = brokerPaths('sidecar', input.dir, '')
+      } else {
+        // Staying in host mode: keep whatever this deployment chose. Switching *to* host mode: the
+        // old socket and audit paths are the sidecar's container-side ones, so carrying them over
+        // would produce a config that looks fine and cannot work.
+        const carried = switching ? undefined : previous
+        paths = brokerPaths(
+          'host',
+          input.dir,
+          input.hostSocketPath ?? carried?.socketPath ?? HOST_SOCKET_PATH_DEFAULT,
+        )
+        const carriedAudit = carried?.auditPath ?? undefined
+        if (input.auditPath !== undefined) {
+          paths = { ...paths, auditPath: input.auditPath }
+        } else if (carriedAudit !== undefined) {
+          paths = { ...paths, auditPath: carriedAudit }
+        }
+      }
+
+      const config = mergeBrokerConfig(previous, input, paths)
+      const block = appBlock(previous)
+      const mergedBlock = appBlock(config)
+      const allowChanged =
+        (input.allow?.length ?? 0) > 0 ||
+        (input.removeAllow?.length ?? 0) > 0 ||
+        input.replaceAllow === true
+      const changes: ConfigChange[] = []
+      if (paths.socketPath !== previous.socketPath) {
+        changes.push({ path: ['socketPath'], value: paths.socketPath })
+      }
+      if (paths.auditPath !== previous.auditPath) {
+        changes.push({ path: ['auditPath'], value: paths.auditPath })
+      }
+      if (paths.privateKeyPath !== block.privateKeyPath) {
+        changes.push({
+          path: ['hosts', 'github.com', 'privateKeyPath'],
+          value: paths.privateKeyPath,
+        })
+      }
+      if (allowChanged && !isDeepStrictEqual(mergedBlock.allow, block.allow)) {
+        changes.push({ path: ['hosts', 'github.com', 'allow'], value: mergedBlock.allow })
+      }
+      if (input.clientId !== undefined && input.clientId !== block.clientId) {
+        changes.push({ path: ['hosts', 'github.com', 'clientId'], value: input.clientId })
+      }
+      if (input.appId !== undefined && input.appId !== block.appId) {
+        changes.push({ path: ['hosts', 'github.com', 'appId'], value: input.appId })
+      }
+      if (
+        input.permissions !== undefined &&
+        !isDeepStrictEqual(input.permissions, block.permissions)
+      ) {
+        changes.push({ path: ['hosts', 'github.com', 'permissions'], value: input.permissions })
+      }
+      fs.mkdirSync(artifacts.auditDir, { recursive: true })
+      writeConfig(configPath, config, input.force, changes)
+      return { keyPath: artifacts.keyPath, configPath, config, mode, previous }
+    }
+
+    // ---------------------------------------------------------------- create (or regenerate)
+    const mode = input.mode ?? 'host'
+    const allow = input.allow ?? []
+    if (allow.length === 0) {
       throw new Error(
-        `${configPath} records the sidecar's socket path (${previous.socketPath}), which a host process cannot bind; ` +
-          'pass --socket-path <the path the host process binds and the pusher reaches>',
+        'at least one --allow <owner/repo> is required when creating the configuration (the broker is default-deny)',
       )
     }
+    for (const entry of allow) {
+      if (!parseAllowEntry(entry)) {
+        throw new Error(
+          `--allow ${JSON.stringify(entry)} is not a valid "owner/repo" pattern (a whole segment may be "*", and a repository may not end in ".git")`,
+        )
+      }
+    }
+    // Captured into locals: narrowing of `input.x` is invalidated by the calls in between, so
+    // reading the property again afterwards is `string | undefined` to the compiler.
+    const certPath = input.cert
+    const clientId = input.clientId
+    const appId = input.appId
+    if (certPath === undefined) {
+      throw new Error('--cert is required when creating the configuration')
+    }
+    if (clientId === undefined || clientId === '') {
+      throw new Error('--client-id is required when creating the configuration')
+    }
+    if (appId === undefined || appId <= 0) {
+      throw new Error('--app-id is required when creating the configuration')
+    }
+
     requireFixedInSidecar('--socket-path', input.hostSocketPath, SIDECAR.socketPath, mode)
     requireFixedInSidecar('--audit-path', input.auditPath, SIDECAR.auditPath, mode)
 
-    // The key the *host* must have is always <dir>/app.pem. In sidecar mode the config records a
-    // different path, because that is where the sidecar sees the same file — checking the
-    // recorded path here would fail on every update.
-    if (input.cert !== undefined) {
-      writeSecretFile(artifacts.keyPath, readPrivateKey(input.cert))
-    } else if (!fs.existsSync(artifacts.keyPath)) {
-      throw new Error(`${artifacts.keyPath} is missing; pass --cert to install the key`)
-    }
-
-    let paths: BrokerPaths
-    if (mode === 'sidecar') {
-      paths = brokerPaths('sidecar', input.dir, '')
-    } else {
-      // Staying in host mode: keep whatever this deployment chose. Switching *to* host mode: the
-      // old socket and audit paths are the sidecar's container-side ones, so carrying them over
-      // would produce a config that looks fine and cannot work.
-      const carried = switching ? undefined : previous
-      paths = brokerPaths(
-        'host',
-        input.dir,
-        input.hostSocketPath ?? carried?.socketPath ?? HOST_SOCKET_PATH_DEFAULT,
-      )
-      const carriedAudit = carried?.auditPath ?? undefined
-      if (input.auditPath !== undefined) {
-        paths = { ...paths, auditPath: input.auditPath }
-      } else if (carriedAudit !== undefined) {
-        paths = { ...paths, auditPath: carriedAudit }
-      }
-    }
-
-    const config = mergeBrokerConfig(previous, input, paths)
-    const block = appBlock(previous)
-    const mergedBlock = appBlock(config)
-    const allowChanged =
-      (input.allow?.length ?? 0) > 0 ||
-      (input.removeAllow?.length ?? 0) > 0 ||
-      input.replaceAllow === true
-    const changes: ConfigChange[] = []
-    if (paths.socketPath !== previous.socketPath) {
-      changes.push({ path: ['socketPath'], value: paths.socketPath })
-    }
-    if (paths.auditPath !== previous.auditPath) {
-      changes.push({ path: ['auditPath'], value: paths.auditPath })
-    }
-    if (paths.privateKeyPath !== block.privateKeyPath) {
-      changes.push({ path: ['hosts', 'github.com', 'privateKeyPath'], value: paths.privateKeyPath })
-    }
-    if (allowChanged && !isDeepStrictEqual(mergedBlock.allow, block.allow)) {
-      changes.push({ path: ['hosts', 'github.com', 'allow'], value: mergedBlock.allow })
-    }
-    if (input.clientId !== undefined && input.clientId !== block.clientId) {
-      changes.push({ path: ['hosts', 'github.com', 'clientId'], value: input.clientId })
-    }
-    if (input.appId !== undefined && input.appId !== block.appId) {
-      changes.push({ path: ['hosts', 'github.com', 'appId'], value: input.appId })
-    }
-    if (
-      input.permissions !== undefined &&
-      !isDeepStrictEqual(input.permissions, block.permissions)
-    ) {
-      changes.push({ path: ['hosts', 'github.com', 'permissions'], value: input.permissions })
-    }
+    const pem = readPrivateKey(certPath)
+    const config = buildBrokerConfig({ ...input, mode, cert: certPath, clientId, appId })
+    writeSecretFile(artifacts.keyPath, pem)
     fs.mkdirSync(artifacts.auditDir, { recursive: true })
-    writeConfig(configPath, config, input.force, changes)
-    return { keyPath: artifacts.keyPath, configPath, config, mode, previous }
+    writeConfig(configPath, config, input.force, [])
+    return { keyPath: artifacts.keyPath, configPath, config, mode }
   }
 
-  // ---------------------------------------------------------------- create (or regenerate)
-  const mode = input.mode ?? 'host'
-  const allow = input.allow ?? []
-  if (allow.length === 0) {
-    throw new Error(
-      'at least one --allow <owner/repo> is required when creating the configuration (the broker is default-deny)',
-    )
+  // Existing files are updated under the same target lock as typed config mutations, so an
+  // update cannot read before a policy mutation and write over it afterwards. Fresh creation has
+  // no existing policy to preserve and no target path to lock before it exists.
+  if (fs.existsSync(configPath)) {
+    return withConfigLock(configPath, body)
   }
-  for (const entry of allow) {
-    if (!parseAllowEntry(entry)) {
-      throw new Error(
-        `--allow ${JSON.stringify(entry)} is not a valid "owner/repo" pattern (a whole segment may be "*", and a repository may not end in ".git")`,
-      )
-    }
-  }
-  // Captured into locals: narrowing of `input.x` is invalidated by the calls in between, so
-  // reading the property again afterwards is `string | undefined` to the compiler.
-  const certPath = input.cert
-  const clientId = input.clientId
-  const appId = input.appId
-  if (certPath === undefined) {
-    throw new Error('--cert is required when creating the configuration')
-  }
-  if (clientId === undefined || clientId === '') {
-    throw new Error('--client-id is required when creating the configuration')
-  }
-  if (appId === undefined || appId <= 0) {
-    throw new Error('--app-id is required when creating the configuration')
-  }
-
-  requireFixedInSidecar('--socket-path', input.hostSocketPath, SIDECAR.socketPath, mode)
-  requireFixedInSidecar('--audit-path', input.auditPath, SIDECAR.auditPath, mode)
-
-  const pem = readPrivateKey(certPath)
-  const config = buildBrokerConfig({ ...input, mode, cert: certPath, clientId, appId })
-  writeSecretFile(artifacts.keyPath, pem)
-  fs.mkdirSync(artifacts.auditDir, { recursive: true })
-  writeConfig(configPath, config, input.force, [])
-  return { keyPath: artifacts.keyPath, configPath, config, mode }
+  return body()
 }
 
 /**

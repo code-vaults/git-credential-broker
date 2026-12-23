@@ -537,12 +537,13 @@ containers or users may request a mutation and require explicit confirmation for
 ones, especially `allow remove` and `deny-approve remove`. A broker route must not be able to disable
 the policy that constrains it or embed secrets.
 `config edit` edits the existing file in place and needs write access to the file; some editors also
-write swap or backup files beside it, so their directory may need write access too. `config allow`
-and `config deny-approve` take a target-keyed lock beside the config to serialize policy updates; a
-lock left by a crash is not removed automatically, so the command fails with the lock path and an
-operator removes it once no gcb command is running. Do not run `config edit` concurrently with a
-`config allow` or `config deny-approve` update; the edit is a manual full-file write and does not
-take that lock.
+write swap or backup files beside it, so their directory may need write access too. `config allow`,
+`config deny-approve` and `init` updates to an existing config take a target-keyed lock beside the
+config to serialize policy updates; a lock left by a crash is not removed automatically, so the
+command fails with the lock path and an operator removes it once no gcb command is running. Fresh
+`init` creation has no existing file to lock. Do not run `config edit` concurrently with a
+`config allow`, `config deny-approve` or `init` update; the edit is a manual full-file write and
+does not take that lock.
 
 `doctor` is host-side and read-only: it validates the config, prints its SHA-256 digest, asks the
 running daemon for its active audit path (labelling it active or configured), the last `config` audit

@@ -139,11 +139,13 @@ function configTarget(path: string): string {
 /**
  * Serialize one read/update/replace sequence on a config file.
  *
+ * Shared by the typed config mutations and `init` updates to an existing config.
+ *
  * @param path - The configuration path.
  * @param fn - The update to run while holding the lock.
  * @returns Whatever the update returns.
  */
-function withConfigLock<T>(path: string, fn: (target: string) => T): T {
+export function withConfigLock<T>(path: string, fn: (target: string) => T): T {
   const target = configTarget(path)
   const lock = `${target}.lock`
   const deadline = Date.now() + LOCK_WAIT_MS

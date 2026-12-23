@@ -360,7 +360,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   and `gcb config deny-approve` are the only programmatic edits: exact allowlist or repository-pattern
   entries, top-level `denyApprove` or one host's list with `--host`, sharing the target lock,
   YAML-preserving edit, validation and atomic replace; `config edit` remains the operator's full-file
-  path for secrets, paths and other fields. `gcb config operations [--json]` is the stable capability
+  path for secrets, paths and other fields. `init` updates to an existing config also take that
+  target lock; `config edit` does not. `gcb config operations [--json]` is the stable capability
   catalog integrations read to expose only operations the installed `gcb` supports; it reads no config.
   Do not expose any of this over the broker socket or `gcb host`, and do not add a generic `config set`.
   The integration invoking the CLI owns authorization and confirmation of policy-sensitive

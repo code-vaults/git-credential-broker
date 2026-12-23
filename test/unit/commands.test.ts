@@ -551,6 +551,28 @@ describe('init', () => {
     assert.equal(result.mode, 'host')
   })
 
+  it('updates an existing config under the target lock', () => {
+    const root = dir(`init-lock-${Math.random().toString(36).slice(2)}`)
+    const cert = writeKey(path.join(root, 'downloaded.pem'))
+    const target = path.join(root, 'deploy')
+    const created = performInit({ ...baseInput, cert, dir: target, allow: ['a/one'] })
+    const dead = spawnSync(process.execPath, ['-e', ''])
+    assert.ok(dead.pid !== undefined)
+    const lock = `${created.configPath}.lock`
+    fs.writeFileSync(lock, String(dead.pid))
+    const before = fs.readFileSync(created.configPath, 'utf8')
+    try {
+      assert.throws(
+        () => performInit({ ...baseInput, cert, dir: target, allow: ['b/two'] }),
+        /stale lock .*; remove it if no gcb command is running/u,
+      )
+      assert.equal(fs.readFileSync(created.configPath, 'utf8'), before)
+      assert.equal(fs.existsSync(lock), true)
+    } finally {
+      fs.rmSync(lock, { force: true })
+    }
+  })
+
   it('records host paths in host mode and sidecar paths in sidecar mode', () => {
     const root = dir(`init-modes-${Math.random().toString(36).slice(2)}`)
     const cert = writeKey(path.join(root, 'downloaded.pem'))
