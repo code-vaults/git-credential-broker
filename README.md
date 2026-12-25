@@ -809,15 +809,19 @@ editing a review comment, and creating an issue through the broker action path.
 gcb authorize --public --config /srv/git-cred-broker/broker.config.yml
 ```
 
-This stores `public.refresh` beside the key (the same placement and ownership rules as `user.refresh`)
-with its `public.refresh.lock` directory. GitHub rotates that refresh token on every exchange, so
-mount both read-write in the sidecar, like the user token. When present, `allowPublicRead` prefers
-this public OAuth token on both routes; without it, repository-scoped public reads keep the existing
-fallbacks (metadata-only app token, bare `--as-user`, or the host account), and the host global
-search requires `--as-user <login>`. The app route's global search requires the public OAuth token.
+By default this stores `public.refresh` beside the configuration (the same placement and ownership
+rules as `user.refresh`) with its `public.refresh.lock` directory. The broker reads it beside the
+private key, so when those directories differ pass `--to <key directory>/public.refresh`. GitHub
+rotates that refresh token on every exchange, so mount both read-write in the sidecar, like the user
+token. When present, `allowPublicRead` prefers this public OAuth token on both routes; without it,
+repository-scoped public reads keep the existing fallbacks (metadata-only app token, bare `--as-user`,
+or the host account), and the host global search requires `--as-user <login>`. The app route's
+global search requires the public OAuth token. If the socket daemon and the host broker both refresh
+the same public token, one refresh can invalidate an access token the other process already
+obtained; a request in that window may need to be retried.
 
-The token and its `user.refresh.lock` directory need to be **writable by the broker**, unlike the
-key: GitHub rotates the refresh token on every exchange, so mount both read-write
+The token and its lock directory need to be **writable by the broker**, unlike the key: GitHub
+rotates the refresh token on every exchange, so mount both read-write
 (`./user.refresh:/etc/git-cred-broker/user.refresh:rw` and
 `./user.refresh.lock:/etc/git-cred-broker/user.refresh.lock:rw` in the sidecar). A read-only mount works until the first renewal, which is the worst moment to find out.
 

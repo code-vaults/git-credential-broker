@@ -294,7 +294,11 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
     say(
       'note: this host block keeps its key inline, so the broker has nowhere to look for this file:',
     )
-    say('      pull requests will stay app-authored until the key is a file (privateKeyPath)')
+    if (publicFlow) {
+      say('      public reads cannot use this file until the key is a file (privateKeyPath)')
+    } else {
+      say('      pull requests will stay app-authored until the key is a file (privateKeyPath)')
+    }
   } else if (resolvePath(readByBroker) === resolvePath(placement.target)) {
     say(
       'which is where the broker looks for it — keep it writable, since the token is rotated on every use',
@@ -305,14 +309,16 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
     )
     say('      writable, because GitHub rotates the token on every exchange')
   }
-  if (publicFlow) {
-    say(
-      'the broker will use it for public reads where allowPublicRead is enabled; nothing else needs running',
-    )
-  } else {
-    say(
-      'the broker will use it for pull requests authored by that person; nothing else needs running',
-    )
+  if (readByBroker !== undefined) {
+    if (publicFlow) {
+      say(
+        'the broker will use it for public reads where allowPublicRead is enabled; nothing else needs running',
+      )
+    } else {
+      say(
+        'the broker will use it for pull requests authored by that person; nothing else needs running',
+      )
+    }
   }
   return 0
 }
