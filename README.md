@@ -1140,6 +1140,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `label create`                       | `issues: write`                                                           |
 | `label edit`                         | `issues: write`                                                           |
 | `label delete`                       | `issues: write`                                                           |
+| `search code`                        | `contents: read`                                                          |
 | `search issues`                      | `issues: read`                                                            |
 | `search prs`                         | `pull_requests: read`                                                     |
 | `repo file`                          | `contents: read`                                                          |

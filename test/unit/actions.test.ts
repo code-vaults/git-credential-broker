@@ -65,6 +65,7 @@ describe('gh action catalog', () => {
       'label:create',
       'label:edit',
       'label:delete',
+      'search:code',
       'search:issues',
       'search:prs',
       'repo:file',
@@ -137,6 +138,7 @@ describe('gh action catalog', () => {
     assert.deepEqual(getGhAction('label:create').permissions, { issues: 'write' })
     assert.deepEqual(getGhAction('label:edit').permissions, { issues: 'write' })
     assert.deepEqual(getGhAction('label:delete').permissions, { issues: 'write' })
+    assert.deepEqual(getGhAction('search:code').permissions, { contents: 'read' })
     assert.deepEqual(getGhAction('search:issues').permissions, { issues: 'read' })
     assert.deepEqual(getGhAction('search:prs').permissions, { pull_requests: 'read' })
     assert.equal(getGhAction('pr:checks').timeoutSeconds, 300)
@@ -172,6 +174,7 @@ describe('gh action catalog', () => {
       'workflow:list',
       'workflow:view',
       'label:list',
+      'search:code',
       'search:issues',
       'search:prs',
       'repo:file',
@@ -552,6 +555,52 @@ describe('buildGhArgv', () => {
       '--',
       'fix',
     ])
+
+    assert.deepEqual(
+      buildGhArgv(
+        'search:code',
+        {
+          query: ['deque', 'path:pkg'],
+          extension: 'ts',
+          filename: 'package.json',
+          language: 'python',
+          limit: 5,
+          match: ['file', 'path'],
+          size: '100..200',
+        },
+        'acme/widget',
+      ),
+      [
+        'search',
+        'code',
+        '--extension',
+        'ts',
+        '--filename',
+        'package.json',
+        '--language',
+        'python',
+        '--limit',
+        '5',
+        '--match',
+        'file',
+        '--match',
+        'path',
+        '--size',
+        '100..200',
+        '--repo',
+        'acme/widget',
+        '--',
+        'deque',
+        'path:pkg',
+      ],
+    )
+    assert.throws(
+      () => buildGhArgv('search:code', { query: 'repo:other/repo foo' }, 'acme/widget'),
+      /cannot contain repo:/u,
+    )
+    assert.doesNotThrow(() =>
+      buildGhArgv('search:code', { query: 'panic path:pkg language:go' }, 'acme/widget'),
+    )
 
     assert.deepEqual(buildGhArgv('issue:comment-delete', { commentId: 123 }, 'acme/widget'), [
       'api',

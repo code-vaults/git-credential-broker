@@ -1030,6 +1030,28 @@ const LABEL_DELETE: GhAction = {
   appUser: true,
 }
 
+// GitHub: GET /search/code
+const SEARCH_CODE: GhAction = {
+  name: 'search:code',
+  command: ['search', 'code'],
+  positionals: [{ name: 'query', type: 'string', repeatable: true }],
+  flags: [
+    { name: 'extension', type: 'string' },
+    { name: 'filename', type: 'string' },
+    { name: 'json', type: 'string' },
+    { name: 'jq', type: 'string' },
+    { name: 'language', type: 'string' },
+    { name: 'limit', type: 'number' },
+    { name: 'match', type: 'string', repeatable: true },
+    { name: 'size', type: 'string' },
+    { name: 'template', type: 'string' },
+  ],
+  permissions: { contents: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+}
+
 // GitHub: GET /search/issues (issues)
 const SEARCH_ISSUES: GhAction = {
   name: 'search:issues',
@@ -1135,6 +1157,7 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'label:create': LABEL_CREATE,
   'label:edit': LABEL_EDIT,
   'label:delete': LABEL_DELETE,
+  'search:code': SEARCH_CODE,
   'search:issues': SEARCH_ISSUES,
   'search:prs': SEARCH_PRS,
   'repo:file': REPO_FILE,
