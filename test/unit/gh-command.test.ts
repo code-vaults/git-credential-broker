@@ -927,10 +927,8 @@ describe('gcb gh', () => {
         checkout,
       )
       assert.equal(result.status, 1)
-      assert.match(
-        result.stderr,
-        /needs --repo unless --as-user <login> is used for a global public-only search/u,
-      )
+      assert.match(result.stderr, /cannot reach the broker/u)
+      assert.doesNotMatch(result.stderr, /no usable origin remote|needs --repo/u)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

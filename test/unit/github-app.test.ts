@@ -881,6 +881,66 @@ describe('createGithubAppProvider', () => {
     }
   })
 
+  it('prefers the public OAuth token for a public read', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gcb-public-oauth-'))
+    writeFileSync(join(dir, 'user.refresh'), 'refresh-from-authorize\n', 'utf8')
+    writeFileSync(join(dir, 'public.refresh'), 'public-refresh-1\n', 'utf8')
+    writeFileSync(join(dir, 'app.pem'), 'not-a-real-key', 'utf8')
+    const gh = join(dir, 'gh')
+    writeFileSync(gh, '#!/bin/sh\nprintf "TOKEN=%s\\n" "$GH_TOKEN"\n')
+    chmodSync(gh, 0o755)
+    const stub = createStubFetch({ installations: [{ id: 42, account: { login: 'Acme' } }], nowMs })
+    let publicExchange = ''
+    const fetchImpl: FetchLike = (url, init) => {
+      if (
+        url.includes('/login/oauth/access_token') &&
+        String(init.body).includes('client_id=Ov23li-public')
+      ) {
+        publicExchange = String(init.body)
+        return Promise.resolve(
+          jsonResponse({
+            access_token: 'public-token',
+            refresh_token: 'public-rotated',
+            expires_in: 28_800,
+          }),
+        )
+      }
+      return stub.fetchImpl(url, init)
+    }
+    const provider = providerFor(
+      { calls: stub.calls, fetchImpl },
+      {
+        privateKeyPath: join(dir, 'app.pem'),
+        publicClientId: 'Ov23li-public',
+      },
+      gh,
+    )
+    try {
+      const result = await provider.runAction?.({
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'widget',
+        full: 'acme/widget',
+        action: 'pr:view',
+        values: { number: 7 },
+        identity: 'user',
+        publicRead: true,
+      })
+      assert.equal(result?.code, 0)
+      assert.match(result?.stdout ?? '', /TOKEN=public-token/u)
+      assert.equal(
+        stub.calls.some(call => call.url.includes('/access_tokens')),
+        false,
+        'a public read must prefer the public OAuth token over an installation token',
+      )
+      assert.match(publicExchange, /refresh_token=public-refresh-1/u)
+      assert.match(publicExchange, /client_id=Ov23li-public/u)
+      assert.equal(readFileSync(join(dir, 'public.refresh'), 'utf8').trim(), 'public-rotated')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('resolves the installation by account login and scopes the token to one named repository', async () => {
     const stub = createStubFetch({ installations: [{ id: 42, account: { login: 'Acme' } }], nowMs })
     const provider = providerFor(stub)

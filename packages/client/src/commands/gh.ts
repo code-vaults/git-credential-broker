@@ -252,7 +252,7 @@ are shorthands for the same actions.
 
 Common
   -R, --repo <owner/name>  Repository the action belongs to (default: origin remote;
-                           optional for gcb gh search code with --as-user <login>)
+                           optional for gcb gh search code when allowPublicRead is configured)
   --host <host>            Host as configured, e.g. github.com (default: github.com)
   --socket <path>          Broker socket (default: GIT_BROKER_SOCKET)
   --proxy <url>            Use this proxy for this action
@@ -380,12 +380,6 @@ export async function runGh(
     }
     repo = found.repo
   }
-  if (repo === undefined && action.repoOptional === true && account === undefined) {
-    fail(
-      `gcb gh ${domain} ${command} needs --repo unless --as-user <login> is used for a global public-only search`,
-    )
-  }
-
   for (const argument of rest) {
     if (argument === '--') {
       break

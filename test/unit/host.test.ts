@@ -1950,7 +1950,7 @@ describe('the host action route', () => {
       )
       assert.match(
         readResult(dir, missingAccount)?.error ?? '',
-        /needs --as-user <login> for a global public-only search/u,
+        /needs --as-user <login> or a public OAuth token for a global public-only search/u,
       )
 
       forkConfig(root, 'acme/widget', 'github.com', false)
@@ -1981,6 +1981,68 @@ describe('the host action route', () => {
         delete process.env['GITHUB_TOKEN']
       } else {
         process.env['GITHUB_TOKEN'] = previousGithubToken
+      }
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('uses the public OAuth token for a global search without a named account', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-public-oauth-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    writeFileSync(join(root, 'app.pem'), 'not-a-real-key', 'utf8')
+    writeFileSync(join(root, 'public.refresh'), 'public-refresh-1\n', 'utf8')
+    const config = join(root, 'broker.config.yml')
+    writeFileSync(
+      config,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: github-app\n    clientId: Iv1.clientid\n    publicClientId: Ov23li-public\n    privateKeyPath: ${join(root, 'app.pem')}\n    allowPublicRead: true\n    allow:\n      - acme/widget\n`,
+      'utf8',
+    )
+    const dir = channelDir(join(repo, '.git'))
+    const command = join(root, 'not-gh')
+    writeFileSync(command, '#!/bin/sh\nprintf "%s\\n" "$GH_TOKEN"\n', 'utf8')
+    chmodSync(command, 0o755)
+    const originalFetch = globalThis.fetch
+    const previousNoProxy = process.env['NO_PROXY']
+    process.env['NO_PROXY'] = 'public-oauth-test'
+    let tokenRequest = ''
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url === 'https://github.com/login/oauth/access_token') {
+        tokenRequest = String(init?.body ?? '')
+        return new Response(
+          JSON.stringify({
+            access_token: 'public-token',
+            refresh_token: 'public-refresh-2',
+            expires_in: 28_800,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'search:code',
+        host: 'github.com',
+        values: { query: ['deque'] },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      assert.equal(readResult(dir, id)?.stdout, 'public-token\n')
+      assert.match(tokenRequest, /refresh_token=public-refresh-1/u)
+      assert.match(tokenRequest, /client_id=Ov23li-public/u)
+      assert.equal(readFileSync(join(root, 'public.refresh'), 'utf8').trim(), 'public-refresh-2')
+    } finally {
+      globalThis.fetch = originalFetch
+      if (previousNoProxy === undefined) {
+        delete process.env['NO_PROXY']
+      } else {
+        process.env['NO_PROXY'] = previousNoProxy
       }
       rmSync(root, { recursive: true, force: true })
     }

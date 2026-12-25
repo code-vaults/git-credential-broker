@@ -46,6 +46,10 @@ hosts:
     # clientId is preferred as the JWT `iss`; appId is the fallback. The client secret is NOT used
     # and is not needed anywhere.
     clientId: Iv23lifamTDN4XTLvLuk
+    # Optional scope-less public-read OAuth App client id. Run `gcb authorize --public` once to
+    # store its token in public.refresh; allowPublicRead prefers that token on both routes.
+    # No client secret is used and no scopes are requested.
+    # publicClientId: Ov23li...
     appId: 5138420
     privateKeyPath: /volume1/docker/git-cred-broker/app.pem
 

@@ -166,6 +166,34 @@ describe('validateConfig', () => {
     assert.deepEqual(config.hosts['github.com']?.allow, ['acme/*', '*/*'])
   })
 
+  it('accepts a public OAuth client id and validates it as a string', () => {
+    const config = validateConfig(
+      withHost({
+        provider: 'github-app',
+        allow: ['a/b'],
+        clientId: 'Iv1.app',
+        publicClientId: 'Ov23li-public',
+        privateKeyPem: 'x',
+      }),
+    )
+    const host = config.hosts['github.com']
+    assert.equal(host?.provider, 'github-app')
+    assert.equal(host?.provider === 'github-app' ? host.publicClientId : undefined, 'Ov23li-public')
+    assert.throws(
+      () =>
+        validateConfig(
+          withHost({
+            provider: 'github-app',
+            allow: ['a/b'],
+            clientId: 'Iv1.app',
+            publicClientId: 7,
+            privateKeyPem: 'x',
+          }),
+        ),
+      /publicClientId must be a string/,
+    )
+  })
+
   it('validates field types rather than coercing them', () => {
     assert.throws(
       () => validateConfig(base({ socketMode: '432' })),

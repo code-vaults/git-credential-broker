@@ -81,12 +81,16 @@ import { checkGhVersion } from '../gh-version.ts'
 import { applyProxyChoice, fetcherFor, parseProxy, type ProxyChoice } from '../http.ts'
 import { hostConfig, parseAllowEntry, repoAllowed, reviewApproveDenied } from '../policy.ts'
 import { isPublicRepository } from '../public-repo.ts'
+import { createPublicTokenSource } from '../public-token.ts'
 import { ConfigWatcher } from '../reload.ts'
 
 const run = promisify(execFile)
 
 /** Actual gh exit codes for host-action results that reached dispatch. */
 const dispatchedExitCodes = new WeakMap<HostResult, number>()
+
+/** Public OAuth token sources shared across requests, keyed by host and configured token. */
+const publicTokenSources = new Map<string, ReturnType<typeof createPublicTokenSource>>()
 
 /** How long one create, review, reply, edit or fork program may take. */
 const CREATE_TIMEOUT_MS = 120_000
@@ -993,6 +997,24 @@ async function repoIsPublic(
   return isPublicRepository(fetcherFor(proxy), base, repository, apiVersion)
 }
 
+/** The public OAuth token for one host block, when the deployment has configured one. */
+async function publicTokenFor(
+  host: string,
+  block: BrokerConfig['hosts'][string],
+  proxy: ProxyChoice,
+): Promise<string | undefined> {
+  if (block.provider !== 'github-app' || block.publicClientId === undefined) {
+    return undefined
+  }
+  const key = `${host}\0${block.publicClientId}\0${block.privateKeyPath ?? ''}`
+  let source = publicTokenSources.get(key)
+  if (source === undefined) {
+    source = createPublicTokenSource({ host, cfg: block })
+    publicTokenSources.set(key, source)
+  }
+  return source(fetcherFor(proxy))
+}
+
 /**
  * Whether an allowlisted fork's parent is the requested repository.
  *
@@ -1706,17 +1728,23 @@ async function openOne(
       if (action.readOnly !== true) {
         return { error: `action ${request.action} needs a repository` }
       }
-      if (request.account === undefined) {
-        return {
-          error: `action ${request.action} needs --as-user <login> for a global public-only search`,
-        }
-      }
       if (hostBlock.allowPublicRead !== true) {
         return {
           error: `a global ${request.action} search requires allowPublicRead: true for ${host}`,
         }
       }
       try {
+        const publicReadToken = await publicTokenFor(host, hostBlock, request.proxy)
+        if (publicReadToken !== undefined) {
+          const env = forkEnv(request.proxy, undefined, host, command, extra, noRefreshToken)
+          setHostToken(env, host, publicReadToken)
+          return await runAction(env, allowRelatedRepository)
+        }
+        if (request.account === undefined) {
+          return {
+            error: `action ${request.action} needs --as-user <login> or a public OAuth token for a global public-only search`,
+          }
+        }
         return await runAction(
           forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
           allowRelatedRepository,
@@ -1767,10 +1795,15 @@ async function openOne(
         return { error: (error as Error).message }
       }
       try {
-        return await runAction(
-          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
-          allowRelatedRepository,
-        )
+        const publicReadToken = await publicTokenFor(host, hostBlock, request.proxy)
+        const env =
+          publicReadToken === undefined
+            ? forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken)
+            : forkEnv(request.proxy, undefined, host, command, extra, noRefreshToken)
+        if (publicReadToken !== undefined) {
+          setHostToken(env, host, publicReadToken)
+        }
+        return await runAction(env, allowRelatedRepository)
       } catch (error) {
         return { error: (error as Error).message }
       }

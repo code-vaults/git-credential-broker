@@ -106,12 +106,14 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   that only shapes the request (an endpoint placeholder or a query selector) is `inputOnly` and is
   never forwarded to gh. An action without a repository sets `noRepo`; `auth:status` is the one
   read-only exception to the `auth` hard deny and also sets `personOnly`, while every other `auth`
-  command stays denied. `repoOptional` marks a read-only search whose repository may be omitted:
-  the host route allows a global (no-`--repo`) run only when `allowPublicRead` is on and a named
-  account is selected with `--as-user <login>`, while the app route still requires a repository;
-  without `--repo` repository qualifiers (`repo:`, `org:`, `user:`) are kept, with `--repo` the
-  broker still rejects them. Without `--repo` the host command contract is public-only by the
-  operator's account setup: gcb cannot enforce that the selected gh account is public-only.
+  command stays denied. `repoOptional` marks a read-only search whose repository may be omitted.
+  With `allowPublicRead` on, a configured, authorized `publicClientId` public-read OAuth App token
+  (`public.refresh`, obtained with `gcb authorize --public`) is preferred on both routes, and both
+  routes allow a global (no-`--repo`) run. Without that token the app route still requires a
+  repository, while the host route falls back to a named account selected with `--as-user <login>`.
+  Without `--repo` repository qualifiers (`repo:`, `org:`, `user:`) are kept, with `--repo` the
+  broker still rejects them. The host route's account fallback is public-only by the operator's
+  account setup: gcb cannot enforce that the selected gh account is public-only.
   `auth:status` also carries fixed `--no-refresh` and `--active` (so the
   probe cannot refresh or write `gh`'s stored credential; the app-broker person route may still renew the
   broker's own authorized-person token) and `minimumGhVersion: '2.103.0'`; the executors check

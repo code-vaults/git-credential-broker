@@ -39,6 +39,7 @@ import {
   resolveInitSelection,
 } from '../../packages/host/src/commands/init.ts'
 import {
+  PUBLIC_TOKEN_FILE,
   SIDECAR,
   USER_TOKEN_FILE,
   loadConfig,
@@ -1796,6 +1797,7 @@ describe('compose', () => {
     assert.match(rendered, /volume1\/docker\/git-cred-broker:\/etc\/git-cred-broker\/config:ro/)
     assert.match(rendered, /app\.pem:\/etc\/git-cred-broker\/app\.pem:ro/)
     assert.doesNotMatch(rendered, /user\.refresh:\/etc\/git-cred-broker\/config\/user\.refresh/)
+    assert.doesNotMatch(rendered, /public\.refresh:\/etc\/git-cred-broker\/public\.refresh/)
     assert.equal(/^\s+ports:/m.test(rendered), false, 'the socket is the only interface')
   })
 
@@ -1812,6 +1814,25 @@ describe('compose', () => {
       })
       assert.match(output, /user\.refresh\.lock:\/etc\/git-cred-broker\/user\.refresh\.lock:rw/)
       assert.equal(fs.statSync(path.join(target, `${USER_TOKEN_FILE}.lock`)).isDirectory(), true)
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true })
+    }
+  })
+
+  it('mounts the public token and its lock directory when present', () => {
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-compose-public-lock-'))
+    try {
+      fs.writeFileSync(path.join(target, PUBLIC_TOKEN_FILE), 'refresh\n', 'utf8')
+      const output = renderCompose({
+        dir: target,
+        socketDir: '/srv/shared/git-broker',
+        user: '1026:100',
+        image: 'ghcr.io/code-vaults/gcb-host:0.0.0',
+        name: 'git-cred-broker',
+      })
+      assert.match(output, /public\.refresh:\/etc\/git-cred-broker\/public\.refresh:rw/)
+      assert.match(output, /public\.refresh\.lock:\/etc\/git-cred-broker\/public\.refresh\.lock:rw/)
+      assert.equal(fs.statSync(path.join(target, `${PUBLIC_TOKEN_FILE}.lock`)).isDirectory(), true)
     } finally {
       fs.rmSync(target, { recursive: true, force: true })
     }

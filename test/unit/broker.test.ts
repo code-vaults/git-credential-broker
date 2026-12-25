@@ -968,14 +968,14 @@ describe('broker actions', () => {
     assert.equal(harness.events.at(-1)?.['identity'], 'user')
   })
 
-  it('refuses a global repository-optional action on the app route', async () => {
-    let calls = 0
+  it('runs a global repository-optional action with allowPublicRead', async () => {
+    let seen: unknown
     const provider: Provider = {
       name: 'static',
       getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
       isPublicRepository: async () => true,
-      runAction: async () => {
-        calls += 1
+      runAction: async request => {
+        seen = request
         return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
       },
     }
@@ -986,10 +986,23 @@ describe('broker actions', () => {
       ghAction: 'search:code',
       values: { query: ['deque'] },
     })
-    assert.equal(response.ok, false)
-    assert.equal(response.code, CODES.PATH_REQUIRED)
-    assert.match(String(response.reason), /global code search is only available through the host/u)
-    assert.equal(calls, 0)
+    assert.equal(response.ok, true)
+    const request = seen as { owner?: string; repo?: string; full?: string; publicRead?: boolean }
+    assert.equal(request.owner, '')
+    assert.equal(request.repo, '')
+    assert.equal(request.full, '')
+    assert.equal(request.publicRead, true)
+
+    const noOptIn = makeHarness(['acme/widget'], provider, null)
+    const refused = await noOptIn.handle({
+      op: 'action',
+      host: HOST,
+      ghAction: 'search:code',
+      values: { query: ['deque'] },
+    })
+    assert.equal(refused.ok, false)
+    assert.equal(refused.code, CODES.REPO_NOT_ALLOWED)
+    assert.match(String(refused.reason), /requires allowPublicRead/u)
   })
 
   it('requires the public-read opt-in for an unlisted read', async () => {

@@ -306,16 +306,6 @@ export function createRequestHandler(
         auditEvent,
       )
     }
-    if (repo === undefined && repoOptionalAction) {
-      return deny(
-        context,
-        CODES.PATH_REQUIRED,
-        'no path sent for a repository-optional action',
-        'global code search is only available through the host broker with --as-user <login>; pass --repo on this route',
-        undefined,
-        auditEvent,
-      )
-    }
     if (repo !== undefined) {
       context.repo = repo.full
     }
@@ -389,7 +379,13 @@ export function createRequestHandler(
         auditEvent,
       )
     }
-    if (!allowedRepo && !publicAction && !forkAction && !repoLessAction) {
+    if (
+      !allowedRepo &&
+      !publicAction &&
+      !forkAction &&
+      !repoLessAction &&
+      !(repoOptionalAction && repo === undefined)
+    ) {
       if (
         message['op'] === 'credential' &&
         block.allowForkPush === true &&
@@ -526,6 +522,23 @@ export function createRequestHandler(
         )
       }
       let publicRead = false
+      if (repo === undefined && repoOptionalAction) {
+        if (requestedSpec?.readOnly !== true) {
+          return denyAction(
+            CODES.BAD_REQUEST,
+            'repository-optional actions must be read-only',
+            `action ${ghAction} needs a repository`,
+          )
+        }
+        if (block.allowPublicRead !== true) {
+          return denyAction(
+            CODES.REPO_NOT_ALLOWED,
+            'global public search requires allowPublicRead',
+            `a global ${ghAction} search requires allowPublicRead: true for ${block.host}`,
+          )
+        }
+        publicRead = true
+      }
       if (repo !== undefined && !repoLessAction && !allowedRepo && !forkAction) {
         if (provider.isPublicRepository === undefined) {
           return denyAction(

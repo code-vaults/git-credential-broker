@@ -47,6 +47,7 @@ import {
   isPublicRepository as checkPublicRepository,
   withRepositoryResponse,
 } from '../public-repo.ts'
+import { createPublicTokenSource } from '../public-token.ts'
 import { withTokenLock, writeTokenLocked } from '../token-lock.ts'
 
 /** REST API origin. Overridable for GitHub Enterprise. */
@@ -593,6 +594,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
   // the exchange even when the commands selected different proxy routes, then let the waiter re-read
   // the cache the winner wrote. Each exchange still uses its own command's fetch.
   let renewingPersonToken: Promise<string | undefined> | undefined
+  const publicToken = createPublicTokenSource({ host, cfg, now })
 
   /**
    * The token of the person this deployment authorized, when there is one.
@@ -777,85 +779,98 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       if (spec.personOnly === true && identity !== 'user') {
         throw new ProviderConfigError(`${request.action} requires --as-user`)
       }
-      if (identity === 'app') {
-        const installationId = await repositoryInstallation(request.owner, request.repo)
-        if (installationId === undefined) {
+      let token = ''
+      let minted = false
+      if (request.publicRead === true) {
+        const publicReadToken = await publicToken(fetchImpl)
+        if (publicReadToken !== undefined) {
+          token = publicReadToken
+        }
+      }
+      if (token === '') {
+        if (request.publicRead === true && request.full === '') {
           throw new ProviderConfigError(
-            `the app is not installed on ${request.owner}/${request.repo}; use --as-user, or install the app there`,
+            'global public search needs the public OAuth token; run gcb authorize --public',
           )
         }
-        const key = request.owner.toLowerCase()
-        const cached = installations.get(key)
-        if (cached?.id !== installationId) {
-          installations.set(key, { id: installationId, expiresAt: now() + installationTtlMs })
-          for (const permissionKey of permissionsChecked.keys()) {
-            if (permissionKey.startsWith(`${key}|`)) {
-              permissionsChecked.delete(permissionKey)
+        if (identity === 'app') {
+          const installationId = await repositoryInstallation(request.owner, request.repo)
+          if (installationId === undefined) {
+            throw new ProviderConfigError(
+              `the app is not installed on ${request.owner}/${request.repo}; use --as-user, or install the app there`,
+            )
+          }
+          const key = request.owner.toLowerCase()
+          const cached = installations.get(key)
+          if (cached?.id !== installationId) {
+            installations.set(key, { id: installationId, expiresAt: now() + installationTtlMs })
+            for (const permissionKey of permissionsChecked.keys()) {
+              if (permissionKey.startsWith(`${key}|`)) {
+                permissionsChecked.delete(permissionKey)
+              }
             }
           }
         }
-      }
-      let token = ''
-      let minted = false
-      if (request.publicRead === true && identity === 'user') {
-        const person = await personalToken()
-        if (person === undefined) {
-          throw new ProviderConfigError(
-            'no authorized user token for this action; run gcb authorize',
-          )
-        }
-        token = person
-      } else if (request.publicRead === true) {
-        try {
+        if (request.publicRead === true && identity === 'user') {
+          const person = await personalToken()
+          if (person === undefined) {
+            throw new ProviderConfigError(
+              'no authorized user token for this action; run gcb authorize',
+            )
+          }
+          token = person
+        } else if (request.publicRead === true) {
+          try {
+            const installationId = await resolveInstallationId(request.owner)
+            const { json } = await call(
+              'POST',
+              `${api}/app/installations/${installationId}/access_tokens`,
+              {
+                repositories: [request.repo],
+                permissions: { metadata: 'read' },
+              },
+            )
+            const metadataToken = (json as { token?: unknown } | null)?.token
+            if (typeof metadataToken !== 'string' || metadataToken === '') {
+              throw new ProviderConfigError('GitHub returned no metadata token for the public read')
+            }
+            token = metadataToken
+            minted = true
+          } catch (error) {
+            if (error instanceof ProviderConfigError) {
+              throw error
+            }
+            throw new ProviderConfigError(
+              'the app needs an installation on this repository to read it with a metadata-only token',
+            )
+          }
+        } else if (identity === 'user') {
+          const person = await personalToken()
+          if (person === undefined) {
+            throw new ProviderConfigError(
+              'no authorized user token for this action; run gcb authorize',
+            )
+          }
+          token = person
+        } else {
+          const wanted: Record<string, string> = { ...spec.permissions }
+          await ensurePermissions(request.owner, wanted)
           const installationId = await resolveInstallationId(request.owner)
           const { json } = await call(
             'POST',
             `${api}/app/installations/${installationId}/access_tokens`,
             {
               repositories: [request.repo],
-              permissions: { metadata: 'read' },
+              permissions: wanted,
             },
           )
-          const publicToken = (json as { token?: unknown } | null)?.token
-          if (typeof publicToken !== 'string' || publicToken === '') {
-            throw new ProviderConfigError('GitHub returned no metadata token for the public read')
+          const mintedToken = (json as { token?: unknown } | null)?.token
+          if (typeof mintedToken !== 'string' || !mintedToken) {
+            throw new ProviderConfigError('GitHub returned no installation token for the action')
           }
-          token = publicToken
+          token = mintedToken
           minted = true
-        } catch (error) {
-          if (error instanceof ProviderConfigError) {
-            throw error
-          }
-          throw new ProviderConfigError(
-            'the app needs an installation on this repository to read it with a metadata-only token',
-          )
         }
-      } else if (identity === 'user') {
-        const person = await personalToken()
-        if (person === undefined) {
-          throw new ProviderConfigError(
-            'no authorized user token for this action; run gcb authorize',
-          )
-        }
-        token = person
-      } else {
-        const wanted: Record<string, string> = { ...spec.permissions }
-        await ensurePermissions(request.owner, wanted)
-        const installationId = await resolveInstallationId(request.owner)
-        const { json } = await call(
-          'POST',
-          `${api}/app/installations/${installationId}/access_tokens`,
-          {
-            repositories: [request.repo],
-            permissions: wanted,
-          },
-        )
-        const mintedToken = (json as { token?: unknown } | null)?.token
-        if (typeof mintedToken !== 'string' || !mintedToken) {
-          throw new ProviderConfigError('GitHub returned no installation token for the action')
-        }
-        token = mintedToken
-        minted = true
       }
       let result: ActionRunResult
       let warning: string | undefined
@@ -866,7 +881,9 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         result = await runGhAction({
           action: request.action,
           values: request.values,
-          ...(spec.noRepo === true ? {} : { repo: request.full }),
+          ...(spec.noRepo === true || (spec.repoOptional === true && request.full === '')
+            ? {}
+            : { repo: request.full }),
           token,
           host: request.host,
           ghPath,

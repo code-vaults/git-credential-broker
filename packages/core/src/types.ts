@@ -203,6 +203,8 @@ export interface GithubAppHostConfig extends BaseHostConfig {
   readonly provider: 'github-app'
   /** Preferred `iss` claim. */
   readonly clientId?: string
+  /** Client id of the no-secret OAuth App used for public reads when `allowPublicRead` is set. */
+  readonly publicClientId?: string
   /** Fallback `iss` claim when no client ID is configured. */
   readonly appId?: string | number
   readonly privateKeyPath?: string
