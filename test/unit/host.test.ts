@@ -1889,6 +1889,103 @@ describe('the host action route', () => {
     }
   })
 
+  it('runs a global search:code only with a named account and allowPublicRead', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-global-search-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = forkConfig(root, 'acme/widget', 'github.com', true)
+    const dir = channelDir(join(repo, '.git'))
+    const argvFile = join(root, 'argv')
+    const command = join(root, 'not-gh')
+    writeFileSync(
+      command,
+      '#!/bin/sh\nprintf \'%s\\n\' "$@" > "' + argvFile + '"\necho global-found\n',
+      'utf8',
+    )
+    chmodSync(command, 0o755)
+    const accountDir = join(root, '.config', 'gh-alice')
+    mkdirSync(accountDir, { recursive: true })
+    writeFileSync(
+      join(accountDir, 'hosts.yml'),
+      'github.com:\n  users:\n    alice:\n      oauth_token: not-a-secret\n  user: alice\n',
+      'utf8',
+    )
+    const previousHome = process.env['HOME']
+    const previousToken = process.env['GH_TOKEN']
+    const previousGithubToken = process.env['GITHUB_TOKEN']
+    process.env['HOME'] = root
+    delete process.env['GH_TOKEN']
+    delete process.env['GITHUB_TOKEN']
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'search:code',
+        host: 'github.com',
+        account: 'alice',
+        values: { query: ['deque', 'repo:cli/cli'] },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      assert.equal(readResult(dir, id)?.stdout, 'global-found\n')
+      assert.deepEqual(readFileSync(argvFile, 'utf8').trim().split('\n'), [
+        'search',
+        'code',
+        '--',
+        'deque',
+        'repo:cli/cli',
+      ])
+
+      const missingAccount = writeRequest(dir, {
+        kind: 'action',
+        action: 'search:code',
+        host: 'github.com',
+        values: { query: ['deque'] },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      assert.match(
+        readResult(dir, missingAccount)?.error ?? '',
+        /needs --as-user <login> for a global public-only search/u,
+      )
+
+      forkConfig(root, 'acme/widget', 'github.com', false)
+      const noPublicRead = writeRequest(dir, {
+        kind: 'action',
+        action: 'search:code',
+        host: 'github.com',
+        account: 'alice',
+        values: { query: ['deque'] },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      assert.match(readResult(dir, noPublicRead)?.error ?? '', /requires allowPublicRead: true/u)
+    } finally {
+      if (previousHome === undefined) {
+        delete process.env['HOME']
+      } else {
+        process.env['HOME'] = previousHome
+      }
+      if (previousToken === undefined) {
+        delete process.env['GH_TOKEN']
+      } else {
+        process.env['GH_TOKEN'] = previousToken
+      }
+      if (previousGithubToken === undefined) {
+        delete process.env['GITHUB_TOKEN']
+      } else {
+        process.env['GITHUB_TOKEN'] = previousGithubToken
+      }
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('writes a result when the config cannot be loaded', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-missing-config-'))
     const repo = join(root, 'checkout')

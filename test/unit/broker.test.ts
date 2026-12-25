@@ -968,6 +968,30 @@ describe('broker actions', () => {
     assert.equal(harness.events.at(-1)?.['identity'], 'user')
   })
 
+  it('refuses a global repository-optional action on the app route', async () => {
+    let calls = 0
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isPublicRepository: async () => true,
+      runAction: async () => {
+        calls += 1
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      ghAction: 'search:code',
+      values: { query: ['deque'] },
+    })
+    assert.equal(response.ok, false)
+    assert.equal(response.code, CODES.PATH_REQUIRED)
+    assert.match(String(response.reason), /global code search is only available through the host/u)
+    assert.equal(calls, 0)
+  })
+
   it('requires the public-read opt-in for an unlisted read', async () => {
     let calls = 0
     const provider: Provider = {

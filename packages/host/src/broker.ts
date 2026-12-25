@@ -289,8 +289,10 @@ export function createRequestHandler(
       }
     }
     const repoLessAction = requestedSpec?.noRepo === true
+    const repoOptionalAction = requestedSpec?.repoOptional === true
+    const repoAbsentAllowed = repoLessAction || repoOptionalAction
     const repo = repoLessAction ? undefined : (normalizeRepoPath(message['path']) ?? undefined)
-    if (!repo && !repoLessAction) {
+    if (!repo && !repoAbsentAllowed) {
       const reason =
         typeof message['path'] === 'string' && message['path']
           ? `unparsable path ${JSON.stringify(message['path'])}`
@@ -300,6 +302,16 @@ export function createRequestHandler(
         CODES.PATH_REQUIRED,
         reason,
         'the request carries no usable repository path, so a single-repository credential cannot be issued; enable `git config --global credential.useHttpPath true`',
+        undefined,
+        auditEvent,
+      )
+    }
+    if (repo === undefined && repoOptionalAction) {
+      return deny(
+        context,
+        CODES.PATH_REQUIRED,
+        'no path sent for a repository-optional action',
+        'global code search is only available through the host broker with --as-user <login>; pass --repo on this route',
         undefined,
         auditEvent,
       )

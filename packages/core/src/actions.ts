@@ -113,6 +113,11 @@ export interface GhAction {
   readonly appUser?: boolean
   /** This action targets the host, not a repository: no `--repo` and no repository allowlist. */
   readonly noRepo?: true
+  /**
+   * The repository is optional when the caller passes no `--repo`: a global search that the host
+   * route allows only with a named account when `allowPublicRead` is on.
+   */
+  readonly repoOptional?: true
   /** The action requires `--as-user`; the app identity cannot run it. */
   readonly personOnly?: true
   /** The flag naming the GitHub host when the common `--host` is absent. */
@@ -1050,6 +1055,7 @@ const SEARCH_CODE: GhAction = {
   timeoutSeconds: 120,
   readOnly: true,
   appUser: true,
+  repoOptional: true,
 }
 
 // GitHub: GET /search/issues (issues)
@@ -1262,7 +1268,7 @@ export function buildGhArgv(
       throw new ActionError(`invalid repository ${JSON.stringify(repo)}`)
     }
   }
-  if (action.noRepo !== true && repo === undefined) {
+  if (action.noRepo !== true && action.repoOptional !== true && repo === undefined) {
     throw new ActionError(`${name} needs a repository`)
   }
 
@@ -1500,22 +1506,26 @@ export function buildGhArgv(
       : action.searchScoped === true
         ? [values['search']]
         : []
-  if (searchTerms.some(hasScopedQualifier)) {
-    throw new ActionError(
-      'search cannot contain repo:, org: or user:; the broker scopes it to --repo',
-    )
-  }
-  if (action.command[0] === 'search') {
-    const qualifierValues = action.flags
-      .filter(flag => flag.type === 'string' && !['json', 'jq', 'template'].includes(flag.name))
-      .flatMap(flag => {
-        const value = values[flag.name]
-        return Array.isArray(value) ? value : value === undefined ? [] : [value]
-      })
-    if (qualifierValues.some(hasScopedQualifier)) {
+  // A repository-scoped search cannot escape --repo with its own qualifiers. A global
+  // repository-optional search has no --repo to escape and deliberately keeps them.
+  if (repo !== undefined) {
+    if (searchTerms.some(hasScopedQualifier)) {
       throw new ActionError(
         'search cannot contain repo:, org: or user:; the broker scopes it to --repo',
       )
+    }
+    if (action.command[0] === 'search') {
+      const qualifierValues = action.flags
+        .filter(flag => flag.type === 'string' && !['json', 'jq', 'template'].includes(flag.name))
+        .flatMap(flag => {
+          const value = values[flag.name]
+          return Array.isArray(value) ? value : value === undefined ? [] : [value]
+        })
+      if (qualifierValues.some(hasScopedQualifier)) {
+        throw new ActionError(
+          'search cannot contain repo:, org: or user:; the broker scopes it to --repo',
+        )
+      }
     }
   }
   if (

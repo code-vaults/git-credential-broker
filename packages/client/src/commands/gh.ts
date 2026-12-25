@@ -251,7 +251,8 @@ gcb pr <subcommand>, gcb run <subcommand>, gcb issue <subcommand> and gcb discus
 are shorthands for the same actions.
 
 Common
-  -R, --repo <owner/name>  Repository the action belongs to (default: origin remote)
+  -R, --repo <owner/name>  Repository the action belongs to (default: origin remote;
+                           optional for gcb gh search code with --as-user <login>)
   --host <host>            Host as configured, e.g. github.com (default: github.com)
   --socket <path>          Broker socket (default: GIT_BROKER_SOCKET)
   --proxy <url>            Use this proxy for this action
@@ -367,7 +368,7 @@ export async function runGh(
     if (repo !== undefined) {
       fail(`gcb gh ${domain} ${command} does not take --repo`)
     }
-  } else if (repo === undefined) {
+  } else if (repo === undefined && action.repoOptional !== true) {
     const found = repoFromCheckout(process.cwd())
     if (found === undefined) {
       fail('--repo is required when the checkout has no usable origin remote')
@@ -378,6 +379,11 @@ export async function runGh(
       )
     }
     repo = found.repo
+  }
+  if (repo === undefined && action.repoOptional === true && account === undefined) {
+    fail(
+      `gcb gh ${domain} ${command} needs --repo unless --as-user <login> is used for a global public-only search`,
+    )
   }
 
   for (const argument of rest) {

@@ -139,6 +139,8 @@ describe('gh action catalog', () => {
     assert.deepEqual(getGhAction('label:edit').permissions, { issues: 'write' })
     assert.deepEqual(getGhAction('label:delete').permissions, { issues: 'write' })
     assert.deepEqual(getGhAction('search:code').permissions, { contents: 'read' })
+    assert.equal(getGhAction('search:code').repoOptional, true)
+    assert.equal(getGhAction('release:list').repoOptional, undefined)
     assert.deepEqual(getGhAction('search:issues').permissions, { issues: 'read' })
     assert.deepEqual(getGhAction('search:prs').permissions, { pull_requests: 'read' })
     assert.equal(getGhAction('pr:checks').timeoutSeconds, 300)
@@ -622,6 +624,14 @@ describe('buildGhArgv', () => {
     assert.doesNotThrow(() =>
       buildGhArgv('search:code', { query: 'panic path:pkg language:go' }, 'acme/widget'),
     )
+    assert.deepEqual(buildGhArgv('search:code', { query: ['deque', 'repo:other/repo'] }), [
+      'search',
+      'code',
+      '--',
+      'deque',
+      'repo:other/repo',
+    ])
+    assert.throws(() => buildGhArgv('search:issues', { query: 'bug' }), /needs a repository/u)
 
     assert.deepEqual(buildGhArgv('issue:comment-delete', { commentId: 123 }, 'acme/widget'), [
       'api',

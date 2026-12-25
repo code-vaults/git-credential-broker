@@ -734,7 +734,8 @@ async function sweep(
     let repoLessAction = false
     if (request.kind === 'action') {
       try {
-        repoLessAction = getGhAction(request.action).noRepo === true
+        const action = getGhAction(request.action)
+        repoLessAction = action.noRepo === true || action.repoOptional === true
       } catch {
         // The action route reports an unknown action; this is only the channel check.
       }
@@ -1478,7 +1479,7 @@ async function openOne(
     if (action.personOnly === true && request.account === undefined) {
       return { error: `action ${request.action} needs --as-user <login> on the host route` }
     }
-    if (action.noRepo !== true && actionRepo === undefined) {
+    if (action.noRepo !== true && action.repoOptional !== true && actionRepo === undefined) {
       return { error: `action ${request.action} needs a repository` }
     }
     const hostProblem = actionHostProblem(request.action, request.values, host)
@@ -1701,6 +1702,29 @@ async function openOne(
     const allowRelatedRepository = (repository: string): boolean =>
       (actionRepo !== undefined && repository.toLowerCase() === actionRepo.toLowerCase()) ||
       repoAllowed(hostBlock.allow, repository)
+    if (action.repoOptional === true && actionRepo === undefined) {
+      if (action.readOnly !== true) {
+        return { error: `action ${request.action} needs a repository` }
+      }
+      if (request.account === undefined) {
+        return {
+          error: `action ${request.action} needs --as-user <login> for a global public-only search`,
+        }
+      }
+      if (hostBlock.allowPublicRead !== true) {
+        return {
+          error: `a global ${request.action} search requires allowPublicRead: true for ${host}`,
+        }
+      }
+      try {
+        return await runAction(
+          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+          allowRelatedRepository,
+        )
+      } catch (error) {
+        return { error: (error as Error).message }
+      }
+    }
     if (action.noRepo === true) {
       try {
         return await runAction(
