@@ -1953,6 +1953,27 @@ describe('the host action route', () => {
         /needs --as-user <login> or a public OAuth token for a global public-only search/u,
       )
 
+      process.env['GH_TOKEN'] = 'inherited-private'
+      try {
+        const inheritedAccount = writeRequest(dir, {
+          kind: 'action',
+          action: 'search:code',
+          host: 'github.com',
+          account: 'no-such-account',
+          values: { query: ['deque'] },
+        })
+        assert.equal(
+          await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+          0,
+        )
+        assert.match(
+          readResult(dir, inheritedAccount)?.error ?? '',
+          /no gh config for account "no-such-account".*an inherited token is not accepted/u,
+        )
+      } finally {
+        delete process.env['GH_TOKEN']
+      }
+
       forkConfig(root, 'acme/widget', 'github.com', false)
       const noPublicRead = writeRequest(dir, {
         kind: 'action',

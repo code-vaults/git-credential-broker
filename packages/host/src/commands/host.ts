@@ -1746,7 +1746,7 @@ async function openOne(
           }
         }
         return await runAction(
-          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
+          forkEnv(request.proxy, request.account, host, command, extra, true),
           allowRelatedRepository,
         )
       } catch (error) {
