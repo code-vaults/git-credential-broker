@@ -1500,14 +1500,23 @@ export function buildGhArgv(
       : action.searchScoped === true
         ? [values['search']]
         : []
-  if (
-    searchTerms.some(
-      term => typeof term === 'string' && /(?:^|[\s(])-?(?:repo|org|user):/iu.test(term),
-    )
-  ) {
+  if (searchTerms.some(hasScopedQualifier)) {
     throw new ActionError(
       'search cannot contain repo:, org: or user:; the broker scopes it to --repo',
     )
+  }
+  if (action.command[0] === 'search') {
+    const qualifierValues = action.flags
+      .filter(flag => flag.type === 'string' && !['json', 'jq', 'template'].includes(flag.name))
+      .flatMap(flag => {
+        const value = values[flag.name]
+        return Array.isArray(value) ? value : value === undefined ? [] : [value]
+      })
+    if (qualifierValues.some(hasScopedQualifier)) {
+      throw new ActionError(
+        'search cannot contain repo:, org: or user:; the broker scopes it to --repo',
+      )
+    }
   }
   if (
     present.has('jq') &&
@@ -1545,6 +1554,11 @@ export function buildGhArgv(
     }
   }
   return argv
+}
+
+/** Whether a search term or qualifier value tries to set a repository scope. */
+function hasScopedQualifier(value: unknown): boolean {
+  return typeof value === 'string' && /(?:^|[\s(])-?(?:repo|org|user):/iu.test(value)
 }
 
 /** Validate and return one string flag value, including its fixed shape. */

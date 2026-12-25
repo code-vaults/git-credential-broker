@@ -598,6 +598,27 @@ describe('buildGhArgv', () => {
       () => buildGhArgv('search:code', { query: 'repo:other/repo foo' }, 'acme/widget'),
       /cannot contain repo:/u,
     )
+    for (const values of [
+      { extension: 'ts(repo:other/repo)' },
+      { filename: 'x\frepo:other/repo' },
+      { language: 'ts repo:other/repo' },
+      { match: 'file(org:other)' },
+    ]) {
+      assert.throws(
+        () => buildGhArgv('search:code', { query: 'deque', ...values }, 'acme/widget'),
+        /cannot contain repo:/u,
+        JSON.stringify(values),
+      )
+    }
+    assert.throws(
+      () =>
+        buildGhArgv(
+          'search:issues',
+          { query: 'bug', label: 'bug(repo:other/repo)' },
+          'acme/widget',
+        ),
+      /cannot contain repo:/u,
+    )
     assert.doesNotThrow(() =>
       buildGhArgv('search:code', { query: 'panic path:pkg language:go' }, 'acme/widget'),
     )
