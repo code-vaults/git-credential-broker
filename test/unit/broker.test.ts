@@ -1017,7 +1017,7 @@ describe('broker actions', () => {
       },
     }
     const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
-    for (const value of ['acme/..', '../../etc/passwd']) {
+    for (const value of ['', null, 42, 'acme/..', '../../etc/passwd']) {
       const response = await harness.handle({
         op: 'action',
         host: HOST,

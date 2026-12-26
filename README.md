@@ -192,7 +192,9 @@ host matches `--host`; otherwise pass `--repo`, or the matching `--host`. A repo
 `allowPublicRead` and the configured public OAuth token on both routes; without that token no global
 search runs. Select the host route's public token without an account with `--host-channel`; an
 explicit `--repo` uses the ordinary repository route, and a named `--as-user <login>` account is
-only used with an explicit `--repo` (see the configuration table).
+only used with an explicit `--repo` (see the configuration table). `--host-channel` is not combined
+with `--as-user`: bare `--as-user` selects the broker's authorized person token, while the host
+global path intentionally uses no account.
 
 `--jq` is evaluated inside gh, so the app route keeps the token in the isolated gh config instead of
 the environment. If a proxy URL carries a username or password, `--jq` is refused because the

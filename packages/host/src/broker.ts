@@ -292,7 +292,7 @@ export function createRequestHandler(
     const repoOptionalAction = requestedSpec?.repoOptional === true
     const repoAbsentAllowed = repoLessAction || repoOptionalAction
     const rawPath = message['path']
-    const explicitPath = typeof rawPath === 'string' && rawPath !== ''
+    const explicitPath = Object.prototype.hasOwnProperty.call(message, 'path')
     const repo = repoLessAction ? undefined : (normalizeRepoPath(rawPath) ?? undefined)
     const badExplicitPath = !repoLessAction && explicitPath && repo === undefined
     if (!repo && (badExplicitPath || !repoAbsentAllowed)) {
