@@ -2,9 +2,9 @@
  * Cross-process coordination for refresh-token files written in place: the authorized person's
  * token and the public-read OAuth App token.
  *
- * The daemon, `gcb host`, and `gcb authorize` hold the same lock for the whole read → exchange →
- * write sequence, so a reader never sees a token another process is rewriting. The lock directory
- * is mounted beside the token in the sidecar; it must exist on both sides.
+ * The daemon and `gcb authorize` hold the same lock for the whole read → exchange → write sequence,
+ * so a reader never sees a token another process is rewriting. The lock directory is mounted beside
+ * the token in the sidecar; it must exist on both sides.
  */
 import {
   closeSync,

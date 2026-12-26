@@ -111,10 +111,10 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   `publicClientId` public-read OAuth App token (`public.refresh`, obtained with
   `gcb authorize --public`) is required for a global (no-`--repo`) `search:code`, which is sent
   through the socket. For repository-scoped public reads admitted outside the allowlist as public,
-  `--as-user` (bare on the socket route or a named host account) is refused rather than using a
-  credential that may reach private repositories; the socket route's app identity may still fall
-  back to a metadata-only installation token when the token is absent. Allowlisted repositories and
-  fork-admitted actions that are not repository-optional keep the ordinary app/person/host account path;
+  bare `--as-user` on the socket route is refused rather than using a credential that may reach
+  private repositories; the socket route's app identity may still fall back to a metadata-only
+  installation token when the token is absent. Allowlisted repositories and fork-admitted actions
+  that are not repository-optional keep the ordinary app/person/host account path;
   repository-optional searches are not admitted by `allowFork`. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On
   GitHub Enterprise Server the public OAuth token cannot be used because `publicClientId` is

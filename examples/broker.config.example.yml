@@ -47,7 +47,7 @@ hosts:
     # and is not needed anywhere.
     clientId: Iv23lifamTDN4XTLvLuk
     # Optional scope-less public-read OAuth App client id. Run `gcb authorize --public` once to
-    # store its token in public.refresh; allowPublicRead prefers that token on both routes.
+    # store its token in public.refresh; allowPublicRead prefers that token on the socket route.
     # No client secret is used and no scopes are requested.
     # publicClientId: Ov23li...
     appId: 5138420
