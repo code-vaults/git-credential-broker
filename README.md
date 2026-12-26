@@ -194,9 +194,11 @@ search runs. Select the host route's public token without an account with `--hos
 explicit `--repo` uses the ordinary repository route, and a named `--as-user <login>` account is
 only used with an explicit `--repo` (see the configuration table). `--host-channel` is not combined
 with `--as-user`: `--as-user` requests an identity, while the host global path intentionally uses no
-account. A configured public OAuth token takes precedence for a global `search code` and for a
-verified public repository outside the allowlist (unless a named host account is selected); bare
-`--as-user` uses the broker's authorized person on the ordinary route.
+account. A configured public OAuth token is used for a global `search code` and for a verified public
+repository outside the allowlist when no explicit person is selected; fork-admitted actions,
+allowlisted repositories, and an explicit person (bare `--as-user` on the app route or a named
+`--as-user <login>` host account) keep the ordinary app/person/account path. A bare `--as-user`
+cannot run a global search; omit it so the public OAuth token is used.
 
 `--jq` is evaluated inside gh, so the app route keeps the token in the isolated gh config instead of
 the environment. If a proxy URL carries a username or password, `--jq` is refused because the
@@ -835,17 +837,19 @@ succeeds. GitHub rotates that refresh token on every exchange, so mount both rea
 sidecar, like the user token. Both routes require this public OAuth token for a global
 (no-`--repo`) search, and the client selects the accountless host route with `--host-channel`. For a
 repository-scoped public read, the public OAuth token is used only when the repository is admitted
-as public outside the allowlist and no named host account is requested; an allowlisted repository,
-fork action, or explicitly selected `--as-user <login>` account keeps the ordinary account path.
-Without the token, repository-scoped public reads keep the existing fallbacks (metadata-only app
-token, bare `--as-user`, or the host account). A named `--as-user <login>` account cannot make a
-global search run. If the socket daemon and the host broker both refresh
+as public outside the allowlist and no explicit person is selected; an allowlisted repository,
+fork-admitted action, or an explicitly selected person (bare `--as-user` through the socket route or
+a named `--as-user <login>` host account) keeps the ordinary account path. Without the token,
+repository-scoped public reads keep the existing fallbacks (metadata-only app token or the
+authorized person/host account). Neither bare nor named `--as-user` can make a global search run.
+If the socket daemon and the host broker both refresh
 the same public token, one refresh can invalidate an access token the other process already
 obtained; a request in that window may need to be retried.
 
-Once configured, a non-empty public token is authoritative for public reads: if it cannot be read or
-renewed, the action fails rather than silently falling back. Repair or re-authorize the token to
-recover. Removing the public OAuth configuration restores only the repository-scoped fallbacks; it
+Once configured, a non-empty public token is authoritative for public reads that use the app or
+accountless host route: if it cannot be read or renewed, the action fails rather than silently
+falling back. Repository-scoped reads with an explicitly selected person do not consult it. Repair
+or re-authorize the token to recover. Removing the public OAuth configuration restores only the repository-scoped fallbacks; it
 does not make a global search work. `public.refresh` is one file per key directory; give
 distinct public OAuth Apps separate key directories or configurations rather than sharing one
 directory between client ids.

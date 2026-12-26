@@ -779,9 +779,14 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       if (spec.personOnly === true && identity !== 'user') {
         throw new ProviderConfigError(`${request.action} requires --as-user`)
       }
+      if (request.publicRead === true && identity === 'user' && request.full === '') {
+        throw new ProviderConfigError(
+          'global public search runs only with the public OAuth token; omit --as-user',
+        )
+      }
       let token = ''
       let minted = false
-      if (request.publicRead === true) {
+      if (request.publicRead === true && identity !== 'user') {
         const publicReadToken = await publicToken(fetchImpl)
         if (publicReadToken !== undefined) {
           token = publicReadToken

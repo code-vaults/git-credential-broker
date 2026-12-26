@@ -111,10 +111,12 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   (`public.refresh`, obtained with `gcb authorize --public`) is required on both routes for a global
   (no-`--repo`) `search:code`, and the client selects the accountless host route with
   `--host-channel`. For repository-scoped public reads, that token is used only when the repository
-  is admitted outside the allowlist as public; allowlisted repositories and fork actions take the
-  ordinary app/person/host account path. Without the token, repository-scoped public reads fall back
-  to the metadata-only app token, the authorized person, or the host account selected with
-  `--as-user <login>`, and neither route allows a global search. Without `--repo` repository
+  is admitted outside the allowlist as public and no explicit person is selected (bare `--as-user`
+  on the socket route or a named `--as-user <login>` host account); allowlisted repositories, fork
+  actions, and explicit person selection take the ordinary app/person/host account path. Without the
+  token, repository-scoped public reads fall back to the metadata-only app token or the authorized
+  person/host account. A global search runs only with the public OAuth token; explicit `--as-user`
+  (bare or named) cannot run one. Without `--repo` repository
   qualifiers (`repo:`, `org:`, `user:`) are kept, with `--repo` the broker still rejects them.
   `auth:status` also carries fixed `--no-refresh` and `--active` (so the
   probe cannot refresh or write `gh`'s stored credential; the app-broker person route may still renew the
