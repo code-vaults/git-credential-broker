@@ -985,7 +985,7 @@ describe('gcb gh', () => {
       const checkout = path.join(root, 'checkout')
       fs.mkdirSync(checkout)
       execFileSync('git', ['init', '--quiet'], { cwd: checkout })
-      execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/widget.git'], {
+      execFileSync('git', ['remote', 'add', 'origin', 'git@gitlab.com:acme/widget.git'], {
         cwd: checkout,
       })
       const result = await runGhCli(
@@ -994,7 +994,10 @@ describe('gcb gh', () => {
       )
       assert.equal(result.status, 1)
       assert.match(result.stderr, /cannot reach the broker/u)
-      assert.doesNotMatch(result.stderr, /no usable origin remote|needs --repo/u)
+      assert.doesNotMatch(
+        result.stderr,
+        /no usable origin remote|the checkout's remote is on|needs --repo/u,
+      )
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
