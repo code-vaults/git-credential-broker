@@ -19,6 +19,7 @@ import {
   loadConfig,
   resolveConfigPath,
   deploymentDir,
+  PUBLIC_TOKEN_FILE,
   SIDECAR,
   USER_TOKEN_FILE,
 } from '../config.ts'
@@ -123,9 +124,18 @@ export function renderCompose(input: ComposeInput): string {
     fs.mkdirSync(lock, { recursive: true, mode: 0o700 })
   }
   const userRefreshMount = hasToken
-    ? `\n      # The authorized person's refresh token: the only secret mounted writable, because GitHub\n      # rotates it on every exchange.\n      - ${yamlVolume(token, SIDECAR.userTokenPath, 'rw')}\n      # The lock directory for that token; both sides must see the same one.\n      - ${yamlVolume(lock, `${SIDECAR.userTokenPath}.lock`, 'rw')}`
+    ? `\n      # The authorized person's refresh token: mounted writable because GitHub rotates it on\n      # every exchange.\n      - ${yamlVolume(token, SIDECAR.userTokenPath, 'rw')}\n      # The lock directory for that token; both sides must see the same one.\n      - ${yamlVolume(lock, `${SIDECAR.userTokenPath}.lock`, 'rw')}`
     : '\n      # No user.refresh yet: run `gcb authorize` and render this again. A mount' +
       '\n      # for a path that does not exist would become a directory, and the broker would read that.'
+  const publicToken = `${input.dir}/${PUBLIC_TOKEN_FILE}`
+  const publicLock = `${publicToken}.lock`
+  const hasPublicToken = fs.existsSync(publicToken)
+  if (hasPublicToken) {
+    fs.mkdirSync(publicLock, { recursive: true, mode: 0o700 })
+  }
+  const publicRefreshMount = hasPublicToken
+    ? `\n      # The public-read OAuth App refresh token, rotated on every exchange.\n      - ${yamlVolume(publicToken, SIDECAR.publicTokenPath, 'rw')}\n      # The lock directory for that token; both sides must see the same one.\n      - ${yamlVolume(publicLock, `${SIDECAR.publicTokenPath}.lock`, 'rw')}`
+    : '\n      # No public.refresh yet: run `gcb authorize --public` and render this again.'
   const start = fromCode
     ? `exec node --conditions=development ${CODE_DIR}/packages/host/bin/gcb.js daemon --config ${mountedConfigArg}`
     : `exec gcb daemon --config ${mountedConfigArg}`
@@ -186,10 +196,11 @@ ${command}
     volumes:${codeMount}
       # The directory, not the file: an atomic replacement on the host must be visible for reload.
       # Keep broker.config.yml in its own subdirectory to keep this mount narrow; init's default
-      # layout puts it beside app.pem/user.refresh, which this mount also exposes read-only.
+      # layout puts it beside app.pem/user.refresh/public.refresh, which this mount also exposes read-only.
       - ${yamlVolume(path.dirname(configFile), path.dirname(SIDECAR.configPath), 'ro')}
       - ${yamlVolume(`${input.dir}/app.pem`, SIDECAR.keyPath, 'ro')}
 ${userRefreshMount}
+${publicRefreshMount}
       - ${yamlVolume(`${input.dir}/log`, SIDECAR.auditDir)}
       - ${yamlVolume(socketDir, SIDECAR.socketDir)}
 # The socket appears at ${socketDir}${SIDECAR.socketPath.slice(SIDECAR.socketDir.length)} on the host. Point the pushing

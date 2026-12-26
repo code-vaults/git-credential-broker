@@ -939,7 +939,35 @@ describe('broker actions', () => {
     assert.equal(calls, 0)
   })
 
-  it('keeps the user identity on a public read requested with --as-user', async () => {
+  it('refuses --as-user for a public read outside the allowlist', async () => {
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isPublicRepository: async () => true,
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/public',
+      ghAction: 'run:watch',
+      values: { runId: 42 },
+      identity: 'user',
+    })
+    assert.equal(response.ok, false)
+    assert.match(
+      String(response.reason),
+      /public reads outside the allowlist use the public OAuth token or app metadata, not --as-user/u,
+    )
+    assert.equal(called, false)
+  })
+
+  it('runs a global repository-optional action with allowPublicRead', async () => {
     let seen: unknown
     const provider: Provider = {
       name: 'static',
@@ -954,18 +982,52 @@ describe('broker actions', () => {
     const response = await harness.handle({
       op: 'action',
       host: HOST,
-      path: 'acme/public',
-      ghAction: 'run:watch',
-      values: { runId: 42 },
-      identity: 'user',
+      ghAction: 'search:code',
+      values: { query: ['deque'] },
     })
     assert.equal(response.ok, true)
-    assert.equal(
-      (seen as { publicRead?: boolean; identity?: string } | undefined)?.publicRead,
-      true,
-    )
-    assert.equal((seen as { identity?: string } | undefined)?.identity, 'user')
-    assert.equal(harness.events.at(-1)?.['identity'], 'user')
+    const request = seen as { owner?: string; repo?: string; full?: string; publicRead?: boolean }
+    assert.equal(request.owner, '')
+    assert.equal(request.repo, '')
+    assert.equal(request.full, '')
+    assert.equal(request.publicRead, true)
+
+    const noOptIn = makeHarness(['acme/widget'], provider, null)
+    const refused = await noOptIn.handle({
+      op: 'action',
+      host: HOST,
+      ghAction: 'search:code',
+      values: { query: ['deque'] },
+    })
+    assert.equal(refused.ok, false)
+    assert.equal(refused.code, CODES.REPO_NOT_ALLOWED)
+    assert.match(String(refused.reason), /requires allowPublicRead/u)
+  })
+
+  it('refuses an explicit unusable path for a repository-optional action', async () => {
+    let calls = 0
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isPublicRepository: async () => true,
+      runAction: async () => {
+        calls += 1
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
+    for (const value of ['', null, 42, 'acme/..', '../../etc/passwd']) {
+      const response = await harness.handle({
+        op: 'action',
+        host: HOST,
+        path: value,
+        ghAction: 'search:code',
+        values: { query: ['deque'] },
+      })
+      assert.equal(response.ok, false)
+      assert.equal(response.code, CODES.PATH_REQUIRED)
+    }
+    assert.equal(calls, 0)
   })
 
   it('requires the public-read opt-in for an unlisted read', async () => {
@@ -1036,6 +1098,34 @@ describe('broker actions', () => {
     })
     assert.equal(response.ok, true)
     assert.equal(called, true)
+  })
+
+  it('does not admit a repository-optional search through allowFork', async () => {
+    let forkChecked = false
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        forkChecked = true
+        return true
+      },
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, { allowFork: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/widget',
+      ghAction: 'search:code',
+      values: { query: ['deque'] },
+    })
+    assert.equal(response.ok, false)
+    assert.equal(forkChecked, false)
+    assert.equal(called, false)
   })
 
   it('lets a later fork entry win after an earlier check fails', async () => {

@@ -18,7 +18,14 @@ import { dirname, join, resolve as resolvePath } from 'node:path'
 
 import { fail, insideMountedPath, isInsideContainer, parseArgs, say, warn } from 'gcb-core'
 
-import { USER_TOKEN_FILE, userTokenPath, loadConfig, resolveConfigPath } from '../config.ts'
+import {
+  PUBLIC_TOKEN_FILE,
+  USER_TOKEN_FILE,
+  loadConfig,
+  publicTokenPath,
+  resolveConfigPath,
+  userTokenPath,
+} from '../config.ts'
 import { collectUserToken, startDeviceFlow, type Fetcher } from '../device-flow.ts'
 import { fetcherFor, parseProxy } from '../http.ts'
 import { withTokenLock, writeTokenThrough } from '../token-lock.ts'
@@ -26,12 +33,14 @@ import { withTokenLock, writeTokenThrough } from '../token-lock.ts'
 /** Usage text for `authorize`. */
 export const AUTHORIZE_USAGE = `Usage: gcb authorize [options]
 
-Get a user token for this app, by authorizing it once from a browser somewhere else. Run it on the host,
-beside the configuration. It stores a refresh token and prints where; nothing else needs running after
-that, because the broker renews the token itself.
+Get a user token for this app (or a public-read OAuth App with --public), by authorizing it once from a
+browser somewhere else. Run it on the host, beside the configuration. It stores a refresh token and
+prints where; nothing else needs running after that, because the broker renews the token itself.
 
   --config <path>      The configuration (default: $GIT_BROKER_CONFIG, else ./broker.config.yml)
   --host <host>        The host block to authorize for (default: github.com)
+  --public             Authorize the public-read OAuth App named by publicClientId, storing
+                       public.refresh; defaults to this app's user token and user.refresh
   --to <path>          Where to write the refresh token (default: beside the configuration)
   --broker-container   Allow a target inside the broker container's mounts; only when it is not
                        shared with the agent container
@@ -41,7 +50,8 @@ that, because the broker renews the token itself.
 
 The app needs its client id configured (the App ID will not do), and "Enable Device Flow" selected in
 its settings. GitHub returns a refresh token only while "Expire user authorization tokens" is selected,
-which is its default and what this wants.
+which is its default and what this wants. The public OAuth App needs its publicClientId configured and
+Device Flow enabled; it needs no client secret and asks for no scopes.
 `
 
 /**
@@ -56,8 +66,8 @@ which is its default and what this wants.
  * @param configPath - The resolved configuration path.
  * @returns The path to write the refresh token to.
  */
-export function refreshTokenPath(configPath: string): string {
-  return join(dirname(resolvePath(configPath)), USER_TOKEN_FILE)
+export function refreshTokenPath(configPath: string, file = USER_TOKEN_FILE): string {
+  return join(dirname(resolvePath(configPath)), file)
 }
 
 /**
@@ -66,8 +76,16 @@ export function refreshTokenPath(configPath: string): string {
  * @param privateKeyPath - The path as the configuration records it.
  * @returns The path the broker reads, or `undefined` when the key is not a file.
  */
-export function brokerReadsPath(privateKeyPath: string | undefined): string | undefined {
-  return privateKeyPath === undefined ? undefined : userTokenPath(privateKeyPath)
+export function brokerReadsPath(
+  privateKeyPath: string | undefined,
+  file = USER_TOKEN_FILE,
+): string | undefined {
+  if (privateKeyPath === undefined) {
+    return undefined
+  }
+  return file === PUBLIC_TOKEN_FILE
+    ? publicTokenPath(privateKeyPath)
+    : userTokenPath(privateKeyPath)
 }
 
 /** Inputs for the credential-placement decision. */
@@ -171,7 +189,7 @@ export function resolveAuthorizationPlacement(
 import { assertProxyEnabled } from '../proxy.ts'
 
 export async function runAuthorize(argv: readonly string[]): Promise<number> {
-  const args = parseArgs(argv, { booleans: ['broker-container', 'help', 'no-proxy'] })
+  const args = parseArgs(argv, { booleans: ['broker-container', 'help', 'no-proxy', 'public'] })
   if (args.has('no-proxy') && args.value('proxy') !== undefined) {
     fail('--proxy and --no-proxy are mutually exclusive')
   }
@@ -200,9 +218,13 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   if (block.provider !== 'github-app') {
     fail(`${host} is not a github-app host`)
   }
-  if (block.clientId === undefined) {
+  const publicFlow = args.has('public')
+  const clientId = publicFlow ? block.publicClientId : block.clientId
+  if (clientId === undefined) {
     fail(
-      `${host} has no clientId — a device flow needs the app's client id, and the App ID will not do`,
+      publicFlow
+        ? `${host} has no publicClientId — --public needs the public OAuth App's client id`
+        : `${host} has no clientId — a device flow needs the app's client id, and the App ID will not do`,
     )
   }
 
@@ -210,7 +232,9 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   try {
     placement = resolveAuthorizationPlacement({
       configPath,
-      to: args.value('to'),
+      to:
+        args.value('to') ??
+        (publicFlow ? refreshTokenPath(configPath, PUBLIC_TOKEN_FILE) : undefined),
       brokerContainer: args.has('broker-container'),
     })
   } catch (error) {
@@ -230,12 +254,12 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   let failure: Error | undefined
   try {
     const fetcher: Fetcher = fetcherFor(proxy)
-    const code = await startDeviceFlow(block.clientId, fetcher)
+    const code = await startDeviceFlow(clientId, fetcher)
     say(`Open ${code.verificationUri} and enter: ${code.userCode}`)
     say(`Waiting up to ${Math.round(code.expiresIn / 60)} minutes for that to be authorized…`)
 
     const token = await collectUserToken(
-      block.clientId,
+      clientId,
       code,
       fetcher,
       ms => new Promise(done => setTimeout(done, ms)),
@@ -260,14 +284,21 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
     fail(failure.message)
   }
   say(`stored the refresh token in ${placement.target} (mode 600)`)
-  const readByBroker = brokerReadsPath(block.privateKeyPath)
+  const readByBroker = brokerReadsPath(
+    block.privateKeyPath,
+    publicFlow ? PUBLIC_TOKEN_FILE : USER_TOKEN_FILE,
+  )
   if (readByBroker === undefined) {
     // An inline privateKeyPem deployment: the broker has no directory to derive a path from, so it never
     // looks for this file. Saying otherwise would be a promise the broker does not keep.
     say(
       'note: this host block keeps its key inline, so the broker has nowhere to look for this file:',
     )
-    say('      pull requests will stay app-authored until the key is a file (privateKeyPath)')
+    if (publicFlow) {
+      say('      public reads cannot use this file until the key is a file (privateKeyPath)')
+    } else {
+      say('      pull requests will stay app-authored until the key is a file (privateKeyPath)')
+    }
   } else if (resolvePath(readByBroker) === resolvePath(placement.target)) {
     say(
       'which is where the broker looks for it — keep it writable, since the token is rotated on every use',
@@ -278,8 +309,16 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
     )
     say('      writable, because GitHub rotates the token on every exchange')
   }
-  say(
-    'the broker will use it for pull requests authored by that person; nothing else needs running',
-  )
+  if (readByBroker !== undefined) {
+    if (publicFlow) {
+      say(
+        'the broker will use it for public reads where allowPublicRead is enabled; nothing else needs running',
+      )
+    } else {
+      say(
+        'the broker will use it for pull requests authored by that person; nothing else needs running',
+      )
+    }
+  }
   return 0
 }

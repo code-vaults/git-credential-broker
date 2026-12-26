@@ -1,9 +1,10 @@
 /**
- * Cross-process coordination for the one writable secret: the authorized person's refresh token.
+ * Cross-process coordination for refresh-token files written in place: the authorized person's
+ * token and the public-read OAuth App token.
  *
- * The daemon renews it and `gcb authorize` replaces it. Both hold the same lock for the whole read
- * → exchange → write sequence, so a reader never sees a token another process is rewriting. The
- * lock directory is mounted beside the token in the sidecar; it must exist on both sides.
+ * The daemon, `gcb host`, and `gcb authorize` hold the same lock for the whole read → exchange →
+ * write sequence, so a reader never sees a token another process is rewriting. The lock directory
+ * is mounted beside the token in the sidecar; it must exist on both sides.
  */
 import {
   closeSync,
@@ -146,7 +147,11 @@ export function writeTokenLocked(path: string, token: string): void {
  * @param token - The new refresh token.
  */
 export function writeTokenThrough(fd: number, token: string): void {
-  ftruncateSync(fd, 0)
-  writeFileSync(fd, `${token}\n`)
+  // The token can live on a bind-mounted inode, so it cannot be replaced by rename. Write the new
+  // value before truncating: an interrupted write then leaves a non-empty (possibly invalid) file
+  // that fails the exchange explicitly, instead of an empty file that looks like no credential.
+  const contents = `${token}\n`
+  writeFileSync(fd, contents)
+  ftruncateSync(fd, Buffer.byteLength(contents))
   fchmodSync(fd, 0o600)
 }

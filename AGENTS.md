@@ -106,7 +106,22 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   that only shapes the request (an endpoint placeholder or a query selector) is `inputOnly` and is
   never forwarded to gh. An action without a repository sets `noRepo`; `auth:status` is the one
   read-only exception to the `auth` hard deny and also sets `personOnly`, while every other `auth`
-  command stays denied. `auth:status` also carries fixed `--no-refresh` and `--active` (so the
+  command stays denied. `repoOptional` marks a read-only search whose repository may be omitted.
+  With `allowPublicRead` on, a configured, authorized `publicClientId` public-read OAuth App token
+  (`public.refresh`, obtained with `gcb authorize --public`) is required on both routes for a global
+  (no-`--repo`) `search:code`, and the client selects the accountless host route with
+  `--host-channel` (which also works for repository-scoped read-only actions). For
+  repository-scoped public reads admitted outside the allowlist as public,
+  `--as-user` (bare on the socket route or a named host account) is refused rather than using a
+  credential that may reach private repositories; the socket route's app identity may still fall
+  back to a metadata-only installation token when the token is absent, while the host route requires
+  the public OAuth token. Allowlisted repositories and fork-admitted non-search actions keep the
+  ordinary app/person/host account path; repository-optional searches are not admitted by
+  `allowFork`. On GitHub Enterprise Server the host route cannot use this exception because
+  `publicClientId` is `github.com`-only. A global search runs only with the public OAuth token; explicit
+  `--as-user` (bare or named) cannot run one. Without `--repo` repository
+  qualifiers (`repo:`, `org:`, `user:`) are kept, with `--repo` the broker still rejects them.
+  `auth:status` also carries fixed `--no-refresh` and `--active` (so the
   probe cannot refresh or write `gh`'s stored credential; the app-broker person route may still renew the
   broker's own authorized-person token) and `minimumGhVersion: '2.103.0'`; the executors check
   `gh --version` before the action and refuse an older gh instead of falling back to a refreshing
@@ -317,7 +332,7 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   somewhere else and leaves a refresh token beside the key, which the broker renews by itself. The user
   token is used where the person's identity is required or preferred: authoring or editing a pull
   request, submitting a review, resolving a review thread (GraphQL refuses that for an app), replying,
-  editing or commenting on a review, reading a public repository through `allowPublicRead`, and
+  editing or commenting on a review, reading an allowlisted or fork-admitted public repository, and
   creating an issue through the action path. It needs the client id
   in the configuration and **Enable Device Flow** in the app settings, and no client secret at all. The
   refresh token is rotated on every exchange and written back; not writing it back would work once.

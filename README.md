@@ -186,8 +186,23 @@ matters, and signed commits when the signer matters.
 a repository it forks the checkout's `origin`. `--host` selects the host; otherwise the origin remote's host is
 used when available, and `github.com` is the fallback.
 
-Inside a checkout, `--repo` can be omitted only when `origin` names a usable GitHub repository whose
-host matches `--host`; otherwise pass `--repo`, or the matching `--host`.
+Inside a checkout, `--repo` can be omitted when `origin` names a usable GitHub repository whose
+host matches `--host`; otherwise pass `--repo`, or the matching `--host`. A repository-optional
+`search code` is the exception: the client does not read `origin`. A global search requires
+`allowPublicRead` and the configured public OAuth token on both routes; without that token no global
+search runs. Select the host route's public token without an account with `--host-channel`; it
+works for a global search and for repository-scoped read-only actions. A named
+`--as-user <login>` account is only used with an explicit `--repo` (see the configuration table).
+`--host-channel` is not combined with `--as-user`: `--as-user` requests an identity, while the host
+route without an account uses its public OAuth token for public reads. For a repository-scoped
+public read outside the allowlist, the public OAuth token is used when available; the socket
+route's app identity may fall back to a metadata-only installation token, while the host route
+requires the public OAuth token. An explicit person (bare `--as-user` on the app route or a named
+`--as-user <login>` host account) is refused for that public exception rather than using a
+credential that may reach private repositories. Allowlisted repositories and fork-admitted
+non-search actions keep the ordinary app/person/account path; repository-optional searches are not
+admitted by `allowFork`. A bare `--as-user` cannot run a global search; omit it so the public OAuth
+token is used.
 
 `--jq` is evaluated inside gh, so the app route keeps the token in the isolated gh config instead of
 the environment. If a proxy URL carries a username or password, `--jq` is refused because the
@@ -330,6 +345,9 @@ carry the same common action fields as socket-routed records (`event`, `decision
 `command`, `permissions`, `identity`, `duration_ms`, `exit_code`, `bytes`) plus `as_user` and
 `returned_code`. `as_user` is the requested account selector, not proof of the credential source;
 ordinary actions may use the broker's inherited token, so corroborate actor identity separately.
+Public OAuth searches follow the same rule: socket records keep the requested `identity` and mark
+`public_read`, while host records use `identity: 'user'` and `as_user` as the requested selector
+(null when the public token runs without a named account).
 No record contains stdout, stderr or a token. If the configured host
 audit file cannot be opened when first needed, the action is refused. After it is open, audit
 writes and rotations are best-effort: a failed write drops that record without changing the action
@@ -387,6 +405,7 @@ the token, mode 0700, also read-write. The sidecar's user must read the config, 
 the config, key, `user.refresh`, `user.refresh.lock`, the log directory and its audit file to it;
 re-run the `chown` after `authorize` creates the token and lock. Keep the key and `user.refresh` at
 0600 and the lock directory at 0700; do not make them world-readable.
+A `public.refresh` token, when configured, has the same ownership and write requirements as `user.refresh`.
 
 A deployment directory holds the config, key, log and compose file; `app/` is only a convention
 for a staged commit, and `--code` accepts any directory outside every mount.
@@ -678,11 +697,13 @@ actions include issue create/edit/comment/close/reopen and pull request close/re
 merge action. For `repo fork`, review replies, reviews, pull request edit, issue edit/comment and any
 request that names `--repo` explicitly — every review always carries its repository, even when
 derived from origin — it checks the repository against the broker config's allowlist (pass
-`--config`), except a `readOnly` action with `allowPublicRead`, or a catalogued action / `gcb pr create` on the parent of an allowlisted fork with `allowFork` (see the configuration table). An
+`--config`), except a `readOnly` action with `allowPublicRead`, or a catalogued non-search action / `gcb pr create` on the parent of an allowlisted fork with `allowFork` (see the configuration table). An
 explicit `--repo` needs no checkout of that repository; without one, a checkout must exist. When
 there is no checkout at all, the client and host broker use the shared
-`~/.gcb-host/channel` instead of `.git/gcb/host-broker`; the request must carry `--repo`, and the
-host broker must run in its normal root-serving mode (not `--repo <checkout>`). Create it once with:
+`~/.gcb-host/channel` instead of `.git/gcb/host-broker`; the request must carry `--repo`, except for
+a global `search code` with `allowPublicRead` and the public OAuth token (select that route with
+`--host-channel`), and the host broker must run in its normal root-serving mode (not
+`--repo <checkout>`). Create it once with:
 
 ```sh
 install -d -m 700 ~/.gcb-host/channel
@@ -773,7 +794,8 @@ and validates the descriptor (regular file, owner, mode); a parent replacement c
 the write, but cannot make the 0600 token readable to another uid.
 
 Compose adds the writable `user.refresh` and `user.refresh.lock` mounts when the token exists at
-render time; it creates the lock directory. Create an empty `user.refresh` (mode `0600`) as the host
+render time; it creates the lock directory, and does the same for `public.refresh` and
+`public.refresh.lock` after `gcb authorize --public`. Create an empty `user.refresh` (mode `0600`) as the host
 user who will run `authorize`, before running `gcb compose`; an empty file is treated as absent.
 If the sidecar uid differs, `chown` the token and lock directory to the sidecar uid after
 `authorize`, so the broker can read and rotate them. If Compose was rendered while the file was
@@ -795,8 +817,58 @@ The user token is used where the person identity is required or preferred: autho
 submitting a review, resolving a review thread (GraphQL refuses that for an app), replying to or
 editing a review comment, and creating an issue through the broker action path.
 
-The token and its `user.refresh.lock` directory need to be **writable by the broker**, unlike the
-key: GitHub rotates the refresh token on every exchange, so mount both read-write
+`allowPublicRead` can also use a separate, scope-less **public-read OAuth App**. Register an OAuth App
+(no scopes are requested; a client secret is not used), enable Device Flow and **Expire user
+authorization tokens** (GitHub only issues a refresh token while that is enabled, and authorization
+requires one), and set its client id as `publicClientId` in the `github.com` host block
+(`publicClientId` is supported only for `github.com`; gcb's OAuth device-flow endpoints are
+`github.com`-only). Then authorize it once:
+
+```sh
+gcb authorize --public --config /srv/git-cred-broker/broker.config.yml
+
+# when the configuration and key are mounted into the sidecar, run on the host with --broker-container
+gcb authorize --public --broker-container --config /srv/git-cred-broker/broker.config.yml
+```
+
+`--broker-container` acknowledges that the host directory is a broker-container bind mount; it must
+not also be mounted into the agent container, and the same placement checks as `user.refresh` apply.
+
+By default this stores `public.refresh` beside the configuration (the same placement and ownership
+rules as `user.refresh`) with its `public.refresh.lock` directory. The broker reads it beside the
+private key, so when those directories differ pass `--to <key directory>/public.refresh`. Public
+reads require a file-backed key: the broker locates the token beside `privateKeyPath`; with only
+`privateKeyPem` there is no directory to search, so the token cannot be used even after authorization
+succeeds. GitHub rotates that refresh token on every exchange, so mount both read-write in the
+sidecar, like the user token. Both routes require this public OAuth token for a global
+(no-`--repo`) search, and the client selects the accountless host route with `--host-channel`
+(which also works for repository-scoped read-only actions). For a repository-scoped public read
+admitted outside the allowlist, the public OAuth token is used when available; explicit person
+selection (bare `--as-user` through the socket route or a named `--as-user <login>` host account) is
+refused for that public exception rather than using a token that may reach private repositories.
+An allowlisted repository or fork-admitted non-search action keeps the ordinary app/person/host
+account path; repository-optional searches are not admitted by `allowFork`. Without the token, the
+socket route's app identity can still fall back to a metadata-only installation token for
+repository-scoped reads; the host route has no account fallback and requires the public OAuth token.
+Neither bare nor named `--as-user` can make a global search run. On GitHub Enterprise Server the
+host route cannot use this exception because `publicClientId` is `github.com`-only; allowlist those
+repositories (or use the socket route's metadata-only app fallback where the App is installed).
+If the socket daemon and the host broker both refresh
+the same public token, one refresh can invalidate an access token the other process already
+obtained; a request in that window may need to be retried.
+
+Once configured, a non-empty public token is authoritative for global searches and for
+repository-scoped public reads admitted outside the allowlist: if it cannot be read or renewed, the
+action fails rather than silently falling back. Explicit person selection is refused for public
+reads outside the allowlist. Repair or re-authorize the token to recover. Removing the public OAuth
+configuration restores only the socket route's metadata-only fallback for repository-scoped reads;
+it does not make a global search work and the host route still requires the public token.
+`public.refresh` is one file per key directory; give
+distinct public OAuth Apps separate key directories; configurations with different client ids
+must also point at different private-key directories, because the token lives beside the key.
+
+The token and its lock directory need to be **writable by the broker**, unlike the key: GitHub
+rotates the refresh token on every exchange, so mount both read-write
 (`./user.refresh:/etc/git-cred-broker/user.refresh:rw` and
 `./user.refresh.lock:/etc/git-cred-broker/user.refresh.lock:rw` in the sidecar). A read-only mount works until the first renewal, which is the worst moment to find out.
 
@@ -903,20 +975,21 @@ Top level:
 
 Per host, keyed exactly as git reports it (`github.com`, or `host:port` for other ports):
 
-| Key               | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`        | `github-app` or `static`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `allow`           | Default-deny list: `owner/repo`, or a whole-segment wildcard `owner/*`. Malformed entries (no slash, three segments, a partial wildcard like `wid*`, or a trailing `.git`) are rejected at load time rather than silently matching nothing.                                                                                                                                                                                                                                                         |
-| `allowPublicRead` | Default `false`. Let explicit `readOnly` actions run on a repository verified public without an allowlist entry, on both the app and host routes. The app identity uses a metadata-only token and requires the App to be installed with metadata read. Bare `--as-user` uses the authorized person token; `--as-user <login>` uses the host account token. Both may have private access; an exhausted 403/429 is reported as a rate limit, a plain 403 as a refusal, never as a private repository. |
-| `allowForkPush`   | Default `false`. Allow a **public** fork whose parent/source is an allowlisted repository. For `gcb push`, the host verifies the relation and uses the host account/SSH key; the App need not be installed on the fork. For the app credential path, the App must be installed with `contents: write`.                                                                                                                                                                                              |
-| `sshAccounts`     | Optional map from gh login to an SSH host alias for `gcb push`, e.g. `{ "example-user": "github-example-user" }`. SSH aliases keep their own key/port/proxy settings; a login without an entry is refused rather than falling back to the default key.                                                                                                                                                                                                                                              |
-| `actions`         | Optional per-host action policy, e.g. `{ "pr:close": { "deny": true } }`. A global top-level `actions` deny still wins; `pr:review.denyApprove` lists repository patterns where only `--approve` is refused.                                                                                                                                                                                                                                                                                        |
-| `allowFork`       | Default `false`. Allow a **catalogued action** (`gcb gh …`, `gcb issue …`) and lifecycle `gcb pr create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Wildcard entries are not used for inference.                                                                                                                                                                                                                                        |     |
+| Key               | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`        | `github-app` or `static`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `allow`           | Default-deny list: `owner/repo`, or a whole-segment wildcard `owner/*`. Malformed entries (no slash, three segments, a partial wildcard like `wid*`, or a trailing `.git`) are rejected at load time rather than silently matching nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `allowPublicRead` | Default `false`. Let explicit `readOnly` actions run on a repository verified public without an allowlist entry, on both the app and host routes. Both routes require a configured, authorized `publicClientId` OAuth App token (`public.refresh`) for a global (`--repo`-less) `search code` (the host route is selected with `--host-channel`). For repository-scoped public reads admitted outside the allowlist, the public OAuth token is used when available and the socket route's app identity may fall back to a metadata-only token; the host route requires the public OAuth token. Explicit person selection (bare `--as-user` on the socket route or `--as-user <login>` on the host route) is refused for that public exception, while an allowlisted repository or fork-admitted non-search action keeps the ordinary app/person/account path. Repository-optional searches are not admitted by `allowFork`. On GitHub Enterprise Server the host route cannot use this exception because `publicClientId` is `github.com`-only. An exhausted 403/429 is reported as a rate limit, a plain 403 as a refusal, never as a private repository. Without `--repo` search qualifiers are kept; with `--repo` repository qualifiers are still rejected. |
+| `allowForkPush`   | Default `false`. Allow a **public** fork whose parent/source is an allowlisted repository. For `gcb push`, the host verifies the relation and uses the host account/SSH key; the App need not be installed on the fork. For the app credential path, the App must be installed with `contents: write`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `sshAccounts`     | Optional map from gh login to an SSH host alias for `gcb push`, e.g. `{ "example-user": "github-example-user" }`. SSH aliases keep their own key/port/proxy settings; a login without an entry is refused rather than falling back to the default key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `actions`         | Optional per-host action policy, e.g. `{ "pr:close": { "deny": true } }`. A global top-level `actions` deny still wins; `pr:review.denyApprove` lists repository patterns where only `--approve` is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `allowFork`       | Default `false`. Allow a catalogued non-search **action** (`gcb gh …`, `gcb issue …`) and lifecycle `gcb pr create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Repository-optional searches (`search:code`) are not admitted by `allowFork`; add the parent to `allow` or use `allowPublicRead`. Wildcard entries are not used for inference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-`github-app`: `clientId` (preferred `iss`), `appId` (fallback), `privateKeyPath` or `privateKeyPem`,
-`permissions`, `apiBaseUrl` (GitHub Enterprise, must be HTTPS), `apiVersion`, `installationCacheSeconds`,
-`verifyAppPermissions` (default `true`). `permissions` must be a subset of what the app was actually
-granted; the broker checks once per process and names any missing permission.
+`github-app`: `clientId` (preferred `iss`), `appId` (fallback), `publicClientId` (optional public-read
+OAuth App client id, `github.com` only), `privateKeyPath` or `privateKeyPem`, `permissions`, `apiBaseUrl` (GitHub
+Enterprise, must be HTTPS), `apiVersion`, `installationCacheSeconds`, `verifyAppPermissions`
+(default `true`). `permissions` must be a subset of what the app was actually granted; the broker
+checks once per process and names any missing permission.
 
 `static`: `username`, `password`, `passwordPath` or `passwordEnv`, `expiresInSeconds`.
 
@@ -1140,6 +1213,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `label create`                       | `issues: write`                                                           |
 | `label edit`                         | `issues: write`                                                           |
 | `label delete`                       | `issues: write`                                                           |
+| `search code`                        | `contents: read`                                                          |
 | `search issues`                      | `issues: read`                                                            |
 | `search prs`                         | `pull_requests: read`                                                     |
 | `repo file`                          | `contents: read`                                                          |

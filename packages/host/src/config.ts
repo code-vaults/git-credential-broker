@@ -68,6 +68,9 @@ export type DeploymentMode = 'host' | 'sidecar'
  */
 export const USER_TOKEN_FILE = 'user.refresh'
 
+/** The file name the public-read OAuth App's refresh token is kept under. */
+export const PUBLIC_TOKEN_FILE = 'public.refresh'
+
 /**
  * Where the authorized person's refresh token is, given the key it sits beside.
  *
@@ -81,12 +84,18 @@ export function userTokenPath(privateKeyPath: string): string {
   return posix.join(posix.dirname(privateKeyPath), USER_TOKEN_FILE)
 }
 
+/** Where the public-read OAuth App's refresh token is, given the key it sits beside. */
+export function publicTokenPath(privateKeyPath: string): string {
+  return posix.join(posix.dirname(privateKeyPath), PUBLIC_TOKEN_FILE)
+}
+
 export const SIDECAR = {
   configPath: '/etc/git-cred-broker/config/broker.config.yml',
   keyPath: '/etc/git-cred-broker/app.pem',
   // Beside the key, because that is how the provider derives it without being told.
   // Derived from the key rather than written again: the mount target and the reader's path at once.
   userTokenPath: posix.join(posix.dirname('/etc/git-cred-broker/app.pem'), USER_TOKEN_FILE),
+  publicTokenPath: posix.join(posix.dirname('/etc/git-cred-broker/app.pem'), PUBLIC_TOKEN_FILE),
   auditDir: '/var/log/git-cred-broker',
   auditPath: '/var/log/git-cred-broker/audit.jsonl',
   socketDir: '/run/git-broker',
@@ -571,6 +580,7 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
           sshAccounts: sshAccountsField(blockRaw['sshAccounts'], errors, at),
           actions: actionPoliciesField(blockRaw['actions'], errors, `${at}.actions`),
           clientId: stringField(blockRaw, 'clientId', errors, at),
+          publicClientId: stringField(blockRaw, 'publicClientId', errors, at),
           appId: stringOrNumberField(blockRaw, 'appId', errors, at),
           privateKeyPath: stringField(blockRaw, 'privateKeyPath', errors, at),
           privateKeyPem: stringField(blockRaw, 'privateKeyPem', errors, at),
@@ -579,6 +589,11 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
           apiVersion: stringField(blockRaw, 'apiVersion', errors, at),
           installationCacheSeconds: numberField(blockRaw, 'installationCacheSeconds', errors, at),
           verifyAppPermissions: booleanField(blockRaw, 'verifyAppPermissions', errors, at),
+        }
+        if (block.publicClientId !== undefined && normalizedHost !== 'github.com') {
+          errors.push(
+            `${at}.publicClientId is supported only for github.com; gcb's OAuth device flow uses github.com endpoints`,
+          )
         }
         hosts[host] = block
       }
