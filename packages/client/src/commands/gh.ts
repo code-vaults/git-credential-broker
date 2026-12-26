@@ -226,7 +226,16 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
     rest.push(`${argument}=${next}`)
     index += 1
   }
-  return { rest, missingValue, help, allowed, asUser, account, identityError, repoOption }
+  return {
+    rest,
+    missingValue,
+    help,
+    allowed,
+    asUser,
+    account,
+    identityError,
+    repoOption,
+  }
 }
 
 /** Whether a catalogued action's argv carries either --as-user form, in option position. */
@@ -251,7 +260,9 @@ gcb pr <subcommand>, gcb run <subcommand>, gcb issue <subcommand> and gcb discus
 are shorthands for the same actions.
 
 Common
-  -R, --repo <owner/name>  Repository the action belongs to (default: origin remote)
+  -R, --repo <owner/name>  Repository the action belongs to (default: origin remote;
+                           optional for gcb gh search code only with allowPublicRead and the
+                           public OAuth token)
   --host <host>            Host as configured, e.g. github.com (default: github.com)
   --socket <path>          Broker socket (default: GIT_BROKER_SOCKET)
   --proxy <url>            Use this proxy for this action
@@ -367,7 +378,7 @@ export async function runGh(
     if (repo !== undefined) {
       fail(`gcb gh ${domain} ${command} does not take --repo`)
     }
-  } else if (repo === undefined) {
+  } else if (repo === undefined && action.repoOptional !== true) {
     const found = repoFromCheckout(process.cwd())
     if (found === undefined) {
       fail('--repo is required when the checkout has no usable origin remote')
@@ -379,7 +390,6 @@ export async function runGh(
     }
     repo = found.repo
   }
-
   for (const argument of rest) {
     if (argument === '--') {
       break
@@ -496,7 +506,7 @@ export async function runGh(
       ...(repo === undefined ? {} : { repo }),
       host,
       values,
-      account,
+      ...(account === undefined ? {} : { account }),
       proxy,
       session: 'gh',
       pid: process.pid,

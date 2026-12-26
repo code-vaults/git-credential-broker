@@ -12,7 +12,11 @@ import {
   refreshTokenPath,
   resolveAuthorizationPlacement,
 } from '../../packages/host/src/commands/authorize.ts'
-import { userTokenPath } from '../../packages/host/src/config.ts'
+import {
+  PUBLIC_TOKEN_FILE,
+  publicTokenPath,
+  userTokenPath,
+} from '../../packages/host/src/config.ts'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const hostBin = fileURLToPath(new URL('../../packages/host/bin/gcb.js', import.meta.url))
@@ -26,6 +30,7 @@ describe('gcb authorize', () => {
       { cwd: root, encoding: 'utf8' },
     )
     assert.match(output, /--broker-container/u)
+    assert.match(output, /--public/u)
     assert.match(output, /shared with the agent container/u)
   })
 
@@ -91,6 +96,14 @@ describe('gcb authorize', () => {
 
   it('agrees with the broker when the key and configuration share a directory', () => {
     assert.equal(refreshTokenPath('/deploy/broker.config.yml'), userTokenPath('/deploy/app.pem'))
+    assert.equal(
+      refreshTokenPath('/deploy/broker.config.yml', PUBLIC_TOKEN_FILE),
+      publicTokenPath('/deploy/app.pem'),
+    )
+    assert.equal(
+      brokerReadsPath('/deploy/app.pem', PUBLIC_TOKEN_FILE),
+      publicTokenPath('/deploy/app.pem'),
+    )
   })
 
   it('does not anchor the target on the key directory', () => {

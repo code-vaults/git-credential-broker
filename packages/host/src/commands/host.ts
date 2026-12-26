@@ -78,9 +78,8 @@ import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
-import { applyProxyChoice, fetcherFor, parseProxy, type ProxyChoice } from '../http.ts'
+import { applyProxyChoice, parseProxy, type ProxyChoice } from '../http.ts'
 import { hostConfig, parseAllowEntry, repoAllowed, reviewApproveDenied } from '../policy.ts'
-import { isPublicRepository } from '../public-repo.ts'
 import { ConfigWatcher } from '../reload.ts'
 
 const run = promisify(execFile)
@@ -734,7 +733,8 @@ async function sweep(
     let repoLessAction = false
     if (request.kind === 'action') {
       try {
-        repoLessAction = getGhAction(request.action).noRepo === true
+        const action = getGhAction(request.action)
+        repoLessAction = action.noRepo === true
       } catch {
         // The action route reports an unknown action; this is only the channel check.
       }
@@ -976,20 +976,6 @@ function hostEnv(
   }
   applyProxyChoice(env, proxy)
   return env
-}
-
-/** Unauthenticated public-repository check for the host route. */
-async function repoIsPublic(
-  host: string,
-  repository: string,
-  proxy: ProxyChoice,
-  apiBaseUrl?: string,
-  apiVersion = '2022-11-28',
-): Promise<boolean> {
-  const base =
-    apiBaseUrl ??
-    (host.toLowerCase() === 'github.com' ? 'https://api.github.com' : `https://${host}/api/v3`)
-  return isPublicRepository(fetcherFor(proxy), base, repository, apiVersion)
 }
 
 /**
@@ -1716,7 +1702,11 @@ async function openOne(
       return { error: `action ${request.action} needs a repository` }
     }
     let allowedByFork = false
-    if (!repoAllowed(hostBlock.allow, targetRepo) && hostBlock.allowFork === true) {
+    if (
+      !repoAllowed(hostBlock.allow, targetRepo) &&
+      action.repoOptional !== true &&
+      hostBlock.allowFork === true
+    ) {
       allowedByFork = await forkAllows(
         host,
         hostBlock.allow,
@@ -1729,27 +1719,7 @@ async function openOne(
       )
     }
     if (!repoAllowed(hostBlock.allow, targetRepo) && !allowedByFork) {
-      const allowedPublic = action.readOnly === true && hostBlock.allowPublicRead === true
-      if (!allowedPublic) {
-        return { error: `repository ${targetRepo} is not in the allowlist for ${host}` }
-      }
-      try {
-        const apiBaseUrl = 'apiBaseUrl' in hostBlock ? hostBlock.apiBaseUrl : undefined
-        const apiVersion = 'apiVersion' in hostBlock ? hostBlock.apiVersion : undefined
-        if (!(await repoIsPublic(host, targetRepo, request.proxy, apiBaseUrl, apiVersion))) {
-          return { error: `repository ${targetRepo} is not public` }
-        }
-      } catch (error) {
-        return { error: (error as Error).message }
-      }
-      try {
-        return await runAction(
-          forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken),
-          allowRelatedRepository,
-        )
-      } catch (error) {
-        return { error: (error as Error).message }
-      }
+      return { error: `repository ${targetRepo} is not in the allowlist for ${host}` }
     }
 
     return personRun(host, targetRepo, allowedByFork ? () => true : allowed, async host =>

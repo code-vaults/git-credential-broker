@@ -913,6 +913,30 @@ describe('gcb gh', () => {
     }
   })
 
+  it('does not fall back to the checkout for a repository-optional search', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-global-search-'))
+    try {
+      const checkout = path.join(root, 'checkout')
+      fs.mkdirSync(checkout)
+      execFileSync('git', ['init', '--quiet'], { cwd: checkout })
+      execFileSync('git', ['remote', 'add', 'origin', 'git@gitlab.com:acme/widget.git'], {
+        cwd: checkout,
+      })
+      const result = await runGhCli(
+        ['search', 'code', 'deque', '--socket', path.join(root, 'broker.sock')],
+        checkout,
+      )
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /cannot reach the broker/u)
+      assert.doesNotMatch(
+        result.stderr,
+        /no usable origin remote|the checkout's remote is on|needs --repo/u,
+      )
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('refuses a checkout remote on another host', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-remote-host-'))
     try {

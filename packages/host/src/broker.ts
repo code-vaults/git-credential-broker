@@ -289,12 +289,16 @@ export function createRequestHandler(
       }
     }
     const repoLessAction = requestedSpec?.noRepo === true
-    const repo = repoLessAction ? undefined : (normalizeRepoPath(message['path']) ?? undefined)
-    if (!repo && !repoLessAction) {
-      const reason =
-        typeof message['path'] === 'string' && message['path']
-          ? `unparsable path ${JSON.stringify(message['path'])}`
-          : 'no path sent: git omits it unless credential.useHttpPath is enabled'
+    const repoOptionalAction = requestedSpec?.repoOptional === true
+    const repoAbsentAllowed = repoLessAction || repoOptionalAction
+    const rawPath = message['path']
+    const explicitPath = Object.prototype.hasOwnProperty.call(message, 'path')
+    const repo = repoLessAction ? undefined : (normalizeRepoPath(rawPath) ?? undefined)
+    const badExplicitPath = !repoLessAction && explicitPath && repo === undefined
+    if (!repo && (badExplicitPath || !repoAbsentAllowed)) {
+      const reason = badExplicitPath
+        ? `unparsable path ${JSON.stringify(rawPath)}`
+        : 'no path sent: git omits it unless credential.useHttpPath is enabled'
       return deny(
         context,
         CODES.PATH_REQUIRED,
@@ -342,6 +346,7 @@ export function createRequestHandler(
       repo !== undefined &&
       !allowedRepo &&
       message['op'] === 'action' &&
+      requestedSpec?.repoOptional !== true &&
       block.allowFork === true &&
       provider.isForkOf !== undefined
     ) {
@@ -377,7 +382,13 @@ export function createRequestHandler(
         auditEvent,
       )
     }
-    if (!allowedRepo && !publicAction && !forkAction && !repoLessAction) {
+    if (
+      !allowedRepo &&
+      !publicAction &&
+      !forkAction &&
+      !repoLessAction &&
+      !(repoOptionalAction && repo === undefined)
+    ) {
       if (
         message['op'] === 'credential' &&
         block.allowForkPush === true &&
@@ -514,6 +525,23 @@ export function createRequestHandler(
         )
       }
       let publicRead = false
+      if (repo === undefined && repoOptionalAction) {
+        if (requestedSpec?.readOnly !== true) {
+          return denyAction(
+            CODES.BAD_REQUEST,
+            'repository-optional actions must be read-only',
+            `action ${ghAction} needs a repository`,
+          )
+        }
+        if (block.allowPublicRead !== true) {
+          return denyAction(
+            CODES.REPO_NOT_ALLOWED,
+            'global public search requires allowPublicRead',
+            `a global ${ghAction} search requires allowPublicRead: true for ${block.host}`,
+          )
+        }
+        publicRead = true
+      }
       if (repo !== undefined && !repoLessAction && !allowedRepo && !forkAction) {
         if (provider.isPublicRepository === undefined) {
           return denyAction(
@@ -543,6 +571,13 @@ export function createRequestHandler(
           )
         }
         publicRead = true
+      }
+      if (publicRead && identity === 'user') {
+        return denyAction(
+          CODES.BAD_REQUEST,
+          'public reads outside the allowlist cannot use --as-user',
+          'public reads outside the allowlist use the public OAuth token or app metadata, not --as-user',
+        )
       }
       if (actionRateLimited(block.host)) {
         return denyAction(

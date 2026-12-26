@@ -146,6 +146,16 @@ describe('collecting the token', () => {
     assert.ok((calls[0]?.body ?? '').includes(expected), `the body should carry ${expected}`)
   })
 
+  it('reports the scopes GitHub granted', async () => {
+    const { fetcher } = stubFetch([
+      { body: '{"access_token":"t","refresh_token":"r","expires_in":28800,"scope":"repo,gist"}' },
+    ])
+
+    const token = await collectUserToken('id', CODE, fetcher, stubSleep().sleep)
+
+    assert.equal(token.scope, 'repo,gist')
+  })
+
   it('waits longer when GitHub says to slow down', async () => {
     const { fetcher } = stubFetch([
       { body: '{"error":"slow_down"}' },
@@ -209,6 +219,16 @@ describe('refreshing the token', () => {
     const { fetcher } = stubFetch([{ body: '{"access_token":"t2"}' }])
 
     assert.equal((await refreshUserToken('id', 'r1', fetcher)).refreshToken, 'r1')
+  })
+
+  it('reports the scopes GitHub granted on a refresh', async () => {
+    const { fetcher } = stubFetch([
+      { body: '{"access_token":"t2","refresh_token":"r2","expires_in":28800,"scope":"repo"}' },
+    ])
+
+    const token = await refreshUserToken('id', 'r1', fetcher)
+
+    assert.equal(token.scope, 'repo')
   })
 
   it('fails loudly when the refresh is refused, which means authorizing again', async () => {
