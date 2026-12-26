@@ -9,8 +9,15 @@
 #   docker build --target host   -t code-vaults/gcb-host:dev .
 
 FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
+ARG NPM_REGISTRY=https://registry.npmmirror.com/
 WORKDIR /src
-# Node 26 no longer ships corepack; the package still provides it.
+# Node 26 no longer ships corepack; the package still provides it. Corepack and Yarn resolve through
+# the npm mirror: Corepack does not read proxy variables Docker passes unless NODE_USE_ENV_PROXY is
+# set, so a build host whose direct egress is reset would stall on repo.yarnpkg.com.
+ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
+  COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+  NPM_CONFIG_REGISTRY=${NPM_REGISTRY} \
+  YARN_NPM_REGISTRY_SERVER=${NPM_REGISTRY}
 RUN npm install -g corepack && corepack enable
 COPY package.json yarn.lock .yarnrc.yml tsconfig.json tsconfig.build.base.json tsconfig.build.json ./
 COPY packages ./packages
