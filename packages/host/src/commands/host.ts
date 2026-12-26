@@ -1793,18 +1793,20 @@ async function openOne(
       } catch (error) {
         return { error: (error as Error).message }
       }
-      try {
-        const publicReadToken =
-          request.account === undefined
-            ? await publicTokenFor(host, hostBlock, request.proxy)
-            : undefined
-        const env =
-          publicReadToken === undefined
-            ? forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken)
-            : forkEnv(request.proxy, undefined, host, command, extra, noRefreshToken)
-        if (publicReadToken !== undefined) {
-          setHostToken(env, host, publicReadToken)
+      if (request.account !== undefined) {
+        return {
+          error: `a public read outside the allowlist uses the public OAuth token, not --as-user <login>; add the repository to the allowlist or omit --as-user`,
         }
+      }
+      try {
+        const publicReadToken = await publicTokenFor(host, hostBlock, request.proxy)
+        if (publicReadToken === undefined) {
+          return {
+            error: `a public read outside the allowlist needs the public OAuth token; set publicClientId and run gcb authorize --public on the host, or add the repository to the allowlist`,
+          }
+        }
+        const env = forkEnv(request.proxy, undefined, host, command, extra, noRefreshToken)
+        setHostToken(env, host, publicReadToken)
         return await runAction(env, allowRelatedRepository)
       } catch (error) {
         return { error: (error as Error).message }

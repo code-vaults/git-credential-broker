@@ -110,13 +110,13 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   With `allowPublicRead` on, a configured, authorized `publicClientId` public-read OAuth App token
   (`public.refresh`, obtained with `gcb authorize --public`) is required on both routes for a global
   (no-`--repo`) `search:code`, and the client selects the accountless host route with
-  `--host-channel`. For repository-scoped public reads, that token is used only when the repository
-  is admitted outside the allowlist as public and no explicit person is selected (bare `--as-user`
-  on the socket route or a named `--as-user <login>` host account); allowlisted repositories, fork
-  actions, and explicit person selection take the ordinary app/person/host account path. Without the
-  token, repository-scoped public reads fall back to the metadata-only app token or the authorized
-  person/host account. A global search runs only with the public OAuth token; explicit `--as-user`
-  (bare or named) cannot run one. Without `--repo` repository
+  `--host-channel`. For repository-scoped public reads admitted outside the allowlist as public,
+  `--as-user` (bare on the socket route or a named host account) is refused rather than using a
+  credential that may reach private repositories; the socket route's app identity may still fall
+  back to a metadata-only installation token when the token is absent, while the host route requires
+  the public OAuth token. Allowlisted repositories and fork-admitted actions keep the ordinary
+  app/person/host account path. A global search runs only with the public OAuth token; explicit
+  `--as-user` (bare or named) cannot run one. Without `--repo` repository
   qualifiers (`repo:`, `org:`, `user:`) are kept, with `--repo` the broker still rejects them.
   `auth:status` also carries fixed `--no-refresh` and `--active` (so the
   probe cannot refresh or write `gh`'s stored credential; the app-broker person route may still renew the
@@ -329,7 +329,7 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   somewhere else and leaves a refresh token beside the key, which the broker renews by itself. The user
   token is used where the person's identity is required or preferred: authoring or editing a pull
   request, submitting a review, resolving a review thread (GraphQL refuses that for an app), replying,
-  editing or commenting on a review, reading a public repository through `allowPublicRead`, and
+  editing or commenting on a review, reading an allowlisted or fork-admitted public repository, and
   creating an issue through the action path. It needs the client id
   in the configuration and **Enable Device Flow** in the app settings, and no client secret at all. The
   refresh token is rotated on every exchange and written back; not writing it back would work once.

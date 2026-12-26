@@ -590,6 +590,11 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
           installationCacheSeconds: numberField(blockRaw, 'installationCacheSeconds', errors, at),
           verifyAppPermissions: booleanField(blockRaw, 'verifyAppPermissions', errors, at),
         }
+        if (block.publicClientId !== undefined && normalizedHost !== 'github.com') {
+          errors.push(
+            `${at}.publicClientId is supported only for github.com; gcb's OAuth device flow uses github.com endpoints`,
+          )
+        }
         hosts[host] = block
       }
     }

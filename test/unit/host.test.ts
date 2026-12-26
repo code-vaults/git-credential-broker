@@ -1770,10 +1770,12 @@ describe('the host action route', () => {
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
     writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    writeFileSync(join(root, 'app.pem'), 'not-a-real-key', 'utf8')
+    writeFileSync(join(root, 'public.refresh'), 'public-refresh-1\n', 'utf8')
     const config = join(root, 'broker.config.yml')
     writeFileSync(
       config,
-      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  ghe.example:\n    provider: github-app\n    clientId: Iv1.clientid\n    privateKeyPem: x\n    apiBaseUrl: https://ghe.example/custom/v3\n    apiVersion: '2024-01-01'\n    allowPublicRead: true\n    allow:\n      - acme/widget\n`,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: github-app\n    clientId: Iv1.clientid\n    publicClientId: Ov23li-public\n    privateKeyPath: ${join(root, 'app.pem')}\n    apiBaseUrl: https://ghe.example/custom/v3\n    apiVersion: '2024-01-01'\n    allowPublicRead: true\n    allow:\n      - acme/widget\n`,
       'utf8',
     )
     const dir = channelDir(join(repo, '.git'))
@@ -1782,11 +1784,20 @@ describe('the host action route', () => {
     chmodSync(command, 0o755)
     const originalFetch = globalThis.fetch
     let publicRepo = true
-    let requested = ''
-    let version = ''
+    const requests: { url: string; version: string }[] = []
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      requested = String(input)
-      version = new Headers(init?.headers).get('x-github-api-version') ?? ''
+      const url = String(input)
+      if (url.includes('/login/oauth/access_token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'public-token',
+            refresh_token: 'public-rotated',
+            expires_in: 28_800,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      requests.push({ url, version: new Headers(init?.headers).get('x-github-api-version') ?? '' })
       return new Response(JSON.stringify({ private: !publicRepo }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -1797,7 +1808,7 @@ describe('the host action route', () => {
         kind: 'action',
         action: 'pr:view',
         repo: 'cli/cli',
-        host: 'ghe.example',
+        host: 'github.com',
         values: { number: 7 },
       })
       assert.equal(
@@ -1805,15 +1816,15 @@ describe('the host action route', () => {
         0,
       )
       assert.equal(readResult(dir, id)?.stdout, 'public action\n')
-      assert.match(requested, /^https:\/\/ghe\.example\/custom\/v3\/repos\//u)
-      assert.equal(version, '2024-01-01')
+      assert.match(requests[0]?.url ?? '', /^https:\/\/ghe\.example\/custom\/v3\/repos\//u)
+      assert.equal(requests[0]?.version, '2024-01-01')
 
       publicRepo = false
       const privateId = writeRequest(dir, {
         kind: 'action',
         action: 'pr:view',
         repo: 'cli/private',
-        host: 'ghe.example',
+        host: 'github.com',
         values: { number: 7 },
       })
       assert.equal(
@@ -1827,7 +1838,7 @@ describe('the host action route', () => {
         kind: 'action',
         action: 'issue:comment',
         repo: 'cli/public',
-        host: 'ghe.example',
+        host: 'github.com',
         values: { number: 7, body: 'x' },
       })
       assert.equal(
@@ -1841,7 +1852,7 @@ describe('the host action route', () => {
     }
   })
 
-  it('writes the forkEnv failure for a public read with a missing account', async () => {
+  it('refuses a named host account for a public read outside the allowlist', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-public-account-'))
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
@@ -1875,7 +1886,10 @@ describe('the host action route', () => {
         await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
         0,
       )
-      assert.match(readResult(dir, id)?.error ?? '', /no gh config for account/u)
+      assert.match(
+        readResult(dir, id)?.error ?? '',
+        /public read outside the allowlist uses the public OAuth token, not --as-user <login>/u,
+      )
     } finally {
       globalThis.fetch = originalFetch
       for (const [key, value] of Object.entries(previousTokens)) {
@@ -1884,6 +1898,49 @@ describe('the host action route', () => {
         } else {
           process.env[key] = value
         }
+      }
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a public read outside the allowlist without the public OAuth token', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-public-no-token-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = forkConfig(root, 'acme/widget', 'github.com', true)
+    const dir = channelDir(join(repo, '.git'))
+    const command = join(root, 'not-gh')
+    writeFileSync(command, '#!/bin/sh\necho SHOULD_NOT_RUN\n', 'utf8')
+    chmodSync(command, 0o755)
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ private: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch
+    const previousToken = process.env['GH_TOKEN']
+    process.env['GH_TOKEN'] = 'ambient-token'
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'pr:view',
+        repo: 'cli/public',
+        values: { number: 7 },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      const result = readResult(dir, id)
+      assert.match(result?.error ?? '', /needs the public OAuth token/u)
+      assert.doesNotMatch(result?.stdout ?? '', /SHOULD_NOT_RUN/u)
+    } finally {
+      globalThis.fetch = originalFetch
+      if (previousToken === undefined) {
+        delete process.env['GH_TOKEN']
+      } else {
+        process.env['GH_TOKEN'] = previousToken
       }
       rmSync(root, { recursive: true, force: true })
     }
@@ -2042,7 +2099,7 @@ describe('the host action route', () => {
     }
   })
 
-  it('honors a named host account over the public OAuth token for a repository read', async () => {
+  it('uses the public OAuth token for a repository read outside the allowlist', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-public-account-'))
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
@@ -2069,13 +2126,24 @@ describe('the host action route', () => {
     const previousHome = process.env['HOME']
     const previousToken = process.env['GH_TOKEN']
     const previousGithubToken = process.env['GITHUB_TOKEN']
-    const fetches: string[] = []
     process.env['HOME'] = root
     delete process.env['GH_TOKEN']
     delete process.env['GITHUB_TOKEN']
-    globalThis.fetch = (async (input: string | URL | Request) => {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
-      fetches.push(url)
+      if (
+        url.includes('/login/oauth/access_token') &&
+        String(init?.body).includes('client_id=Ov23li-public')
+      ) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'public-token',
+            refresh_token: 'public-rotated',
+            expires_in: 28_800,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
       if (url.startsWith('https://api.github.com/repos/cli/public')) {
         return new Response(JSON.stringify({ private: false }), {
           status: 200,
@@ -2090,7 +2158,6 @@ describe('the host action route', () => {
         action: 'pr:view',
         repo: 'cli/public',
         host: 'github.com',
-        account: 'alice',
         values: { number: 7 },
       })
       assert.equal(
@@ -2098,12 +2165,9 @@ describe('the host action route', () => {
         0,
       )
       const result = readResult(dir, id)
-      assert.match(result?.stdout ?? '', /gh-alice\|/u)
-      assert.equal(
-        fetches.some(url => url.includes('/login/oauth/access_token')),
-        false,
-        'the named account must not exchange the public token',
-      )
+      assert.match(result?.stdout ?? '', /\|public-token\n?$/u)
+      assert.doesNotMatch(result?.stdout ?? '', /gh-alice/u)
+      assert.equal(readFileSync(join(root, 'public.refresh'), 'utf8').trim(), 'public-rotated')
     } finally {
       globalThis.fetch = originalFetch
       if (previousHome === undefined) {

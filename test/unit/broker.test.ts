@@ -939,14 +939,14 @@ describe('broker actions', () => {
     assert.equal(calls, 0)
   })
 
-  it('keeps the user identity on a public read requested with --as-user', async () => {
-    let seen: unknown
+  it('refuses --as-user for a public read outside the allowlist', async () => {
+    let called = false
     const provider: Provider = {
       name: 'static',
       getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
       isPublicRepository: async () => true,
-      runAction: async request => {
-        seen = request
+      runAction: async () => {
+        called = true
         return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
       },
     }
@@ -959,13 +959,12 @@ describe('broker actions', () => {
       values: { runId: 42 },
       identity: 'user',
     })
-    assert.equal(response.ok, true)
-    assert.equal(
-      (seen as { publicRead?: boolean; identity?: string } | undefined)?.publicRead,
-      true,
+    assert.equal(response.ok, false)
+    assert.match(
+      String(response.reason),
+      /public reads outside the allowlist use the public OAuth token or app metadata, not --as-user/u,
     )
-    assert.equal((seen as { identity?: string } | undefined)?.identity, 'user')
-    assert.equal(harness.events.at(-1)?.['identity'], 'user')
+    assert.equal(called, false)
   })
 
   it('runs a global repository-optional action with allowPublicRead', async () => {

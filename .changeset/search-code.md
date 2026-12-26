@@ -13,9 +13,11 @@ Add optional `publicClientId` support for a scope-less public-read OAuth App. `g
 stores its rotated token in `public.refresh` beside `user.refresh`; compose mounts it when present.
 Both routes require that token for a global `search:code` (the host route is selected with
 `--host-channel`), and an explicit `--as-user` (bare or named) cannot run a global search.
-Repository-scoped public reads use it only when the repository is admitted outside the allowlist and
-no explicit person is selected; allowlisted repositories, fork-admitted actions, and explicit person
-selection keep the ordinary app/person/host account path. The token write-back
+Repository-scoped public reads admitted outside the allowlist require it and refuse explicit
+`--as-user` (bare or named), so a public exception never uses a credential that may reach private
+repositories; allowlisted repositories and fork-admitted actions keep the ordinary app/person/host
+account path, and the socket route's app identity may still fall back to a metadata-only token when
+the public token is absent. The token write-back
 updates the contents before truncating, so a failed rotation does not leave an empty file that looks
 like an unconfigured token. A named `--as-user <login>` account is not a global-search fallback. A
 global search keeps its repository qualifiers, while `--repo` searches still reject them.

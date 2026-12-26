@@ -571,6 +571,13 @@ export function createRequestHandler(
         }
         publicRead = true
       }
+      if (publicRead && identity === 'user') {
+        return denyAction(
+          CODES.BAD_REQUEST,
+          'public reads outside the allowlist cannot use --as-user',
+          'public reads outside the allowlist use the public OAuth token or app metadata, not --as-user',
+        )
+      }
       if (actionRateLimited(block.host)) {
         return denyAction(
           CODES.RATE_LIMITED,

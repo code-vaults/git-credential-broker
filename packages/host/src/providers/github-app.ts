@@ -779,14 +779,14 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       if (spec.personOnly === true && identity !== 'user') {
         throw new ProviderConfigError(`${request.action} requires --as-user`)
       }
-      if (request.publicRead === true && identity === 'user' && request.full === '') {
+      if (request.publicRead === true && identity === 'user') {
         throw new ProviderConfigError(
-          'global public search runs only with the public OAuth token; omit --as-user',
+          'public reads outside the allowlist cannot use --as-user; omit --as-user',
         )
       }
       let token = ''
       let minted = false
-      if (request.publicRead === true && identity !== 'user') {
+      if (request.publicRead === true) {
         const publicReadToken = await publicToken(fetchImpl)
         if (publicReadToken !== undefined) {
           token = publicReadToken
@@ -816,15 +816,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
             }
           }
         }
-        if (request.publicRead === true && identity === 'user') {
-          const person = await personalToken()
-          if (person === undefined) {
-            throw new ProviderConfigError(
-              'no authorized user token for this action; run gcb authorize',
-            )
-          }
-          token = person
-        } else if (request.publicRead === true) {
+        if (request.publicRead === true) {
           try {
             const installationId = await resolveInstallationId(request.owner)
             const { json } = await call(

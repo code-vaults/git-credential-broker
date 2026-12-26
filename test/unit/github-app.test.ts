@@ -850,32 +850,29 @@ describe('createGithubAppProvider', () => {
     }
   })
 
-  it('uses the person token for a public read requested with --as-user', async () => {
+  it('refuses the person identity for a public read', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gcb-public-user-'))
     writeFileSync(join(dir, 'user.refresh'), 'refresh-from-authorize\n', 'utf8')
     const gh = join(dir, 'gh')
-    writeFileSync(gh, '#!/bin/sh\nprintf "TOKEN=%s\\n" "$GH_TOKEN"\n')
+    writeFileSync(gh, '#!/bin/sh\necho SHOULD_NOT_RUN\n')
     chmodSync(gh, 0o755)
     const stub = createStubFetch({ installations: [{ id: 42, account: { login: 'Acme' } }], nowMs })
     const provider = providerFor(stub, { privateKeyPath: join(dir, 'app.pem') }, gh)
     try {
-      const result = await provider.runAction?.({
-        host: 'github.com',
-        owner: 'acme',
-        repo: 'widget',
-        full: 'acme/widget',
-        action: 'pr:view',
-        values: { number: 7 },
-        identity: 'user',
-        publicRead: true,
-      })
-      assert.equal(result?.code, 0)
-      assert.match(result?.stdout ?? '', /TOKEN=person-token/u)
-      assert.equal(
-        stub.calls.some(call => call.url.includes('/access_tokens')),
-        false,
-        'a public read with --as-user must not mint an installation token',
+      await assert.rejects(
+        provider.runAction?.({
+          host: 'github.com',
+          owner: 'acme',
+          repo: 'widget',
+          full: 'acme/widget',
+          action: 'pr:view',
+          values: { number: 7 },
+          identity: 'user',
+          publicRead: true,
+        }) ?? Promise.resolve(undefined),
+        /public reads outside the allowlist cannot use --as-user/u,
       )
+      assert.equal(stub.calls.length, 0, 'the refusal must happen before any network request')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -940,57 +937,6 @@ describe('createGithubAppProvider', () => {
     }
   })
 
-  it('does not use the public OAuth token for a public read requested with --as-user', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gcb-public-user-token-'))
-    writeFileSync(join(dir, 'user.refresh'), 'refresh-from-authorize\n', 'utf8')
-    writeFileSync(join(dir, 'public.refresh'), 'public-refresh-1\n', 'utf8')
-    writeFileSync(join(dir, 'app.pem'), 'not-a-real-key', 'utf8')
-    const gh = join(dir, 'gh')
-    writeFileSync(gh, '#!/bin/sh\nprintf "TOKEN=%s\\n" "$GH_TOKEN"\n')
-    chmodSync(gh, 0o755)
-    const stub = createStubFetch({ installations: [{ id: 42, account: { login: 'Acme' } }], nowMs })
-    let publicExchange = false
-    const fetchImpl: FetchLike = (url, init) => {
-      if (
-        url.includes('/login/oauth/access_token') &&
-        String(init.body).includes('client_id=Ov23li-public')
-      ) {
-        publicExchange = true
-      }
-      return stub.fetchImpl(url, init)
-    }
-    const provider = providerFor(
-      { calls: stub.calls, fetchImpl },
-      {
-        privateKeyPath: join(dir, 'app.pem'),
-        publicClientId: 'Ov23li-public',
-      },
-      gh,
-    )
-    try {
-      const result = await provider.runAction?.({
-        host: 'github.com',
-        owner: 'acme',
-        repo: 'widget',
-        full: 'acme/widget',
-        action: 'pr:view',
-        values: { number: 7 },
-        identity: 'user',
-        publicRead: true,
-      })
-      assert.equal(result?.code, 0)
-      assert.match(result?.stdout ?? '', /TOKEN=person-token/u)
-      assert.equal(publicExchange, false, 'an explicit person must not renew the public token')
-      assert.equal(
-        readFileSync(join(dir, 'public.refresh'), 'utf8').trim(),
-        'public-refresh-1',
-        'an explicit person must not rotate the public token',
-      )
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
   it('refuses a global public search requested with the person identity', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gcb-public-global-user-'))
     writeFileSync(join(dir, 'user.refresh'), 'refresh-from-authorize\n', 'utf8')
@@ -1030,7 +976,7 @@ describe('createGithubAppProvider', () => {
           identity: 'user',
           publicRead: true,
         }) ?? Promise.resolve(undefined),
-        /global public search runs only with the public OAuth token/u,
+        /public reads outside the allowlist cannot use --as-user/u,
       )
       assert.equal(publicExchange, false, 'the refusal must happen before any token exchange')
     } finally {

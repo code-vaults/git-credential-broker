@@ -194,6 +194,26 @@ describe('validateConfig', () => {
     )
   })
 
+  it('rejects publicClientId outside github.com', () => {
+    assert.throws(
+      () =>
+        validateConfig(
+          base({
+            hosts: {
+              'ghe.example': {
+                provider: 'github-app',
+                allow: ['a/b'],
+                clientId: 'Iv1.app',
+                publicClientId: 'Ov23li-public',
+                privateKeyPem: 'x',
+              },
+            },
+          }),
+        ),
+      /publicClientId is supported only for github.com/u,
+    )
+  })
+
   it('validates field types rather than coercing them', () => {
     assert.throws(
       () => validateConfig(base({ socketMode: '432' })),
