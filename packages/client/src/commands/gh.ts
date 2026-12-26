@@ -91,7 +91,6 @@ interface ActionScan {
   readonly allowed: ReadonlySet<string>
   readonly asUser: boolean
   readonly account: string | undefined
-  readonly hostChannel: boolean
   readonly identityError: string | undefined
   readonly repoOption: boolean
 }
@@ -129,7 +128,6 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
     'host',
     'socket',
     'proxy',
-    'host-channel',
     'no-proxy',
   ])
   const knownFlags = new Set([...allowed, 'help', 'as-user'])
@@ -139,7 +137,6 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
   let help = false
   let asUser = false
   let account: string | undefined
-  let hostChannel = false
   let identityError: string | undefined
   let repoOption = false
 
@@ -174,14 +171,6 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
       } else {
         asUser = true
       }
-      continue
-    }
-    if (argument === '--host-channel') {
-      hostChannel = true
-      continue
-    }
-    if (argument.startsWith('--host-channel=')) {
-      identityError ??= '--host-channel does not take a value'
       continue
     }
     if (argument.startsWith('--as-user=')) {
@@ -244,7 +233,6 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
     allowed,
     asUser,
     account,
-    hostChannel,
     identityError,
     repoOption,
   }
@@ -277,8 +265,6 @@ Common
                            public OAuth token)
   --host <host>            Host as configured, e.g. github.com (default: github.com)
   --socket <path>          Broker socket (default: GIT_BROKER_SOCKET)
-  --host-channel           Run a read-only action through gcb host without selecting a gh
-                           account; public reads use its public OAuth token
   --proxy <url>            Use this proxy for this action
   --body-file <path>       Read a body from a file, or '-' for stdin, for actions that accept --body
   --no-proxy               Reach GitHub directly for this action
@@ -333,17 +319,7 @@ export async function runGh(
   }
 
   const scan = scanActionArgs(action, rawRest)
-  const {
-    rest,
-    missingValue,
-    help,
-    allowed,
-    asUser,
-    account,
-    hostChannel,
-    identityError,
-    repoOption,
-  } = scan
+  const { rest, missingValue, help, allowed, asUser, account, identityError, repoOption } = scan
   if (help) {
     say(GH_USAGE)
     return 0
@@ -500,17 +476,6 @@ export async function runGh(
   if (account !== undefined && args.value('socket') !== undefined) {
     fail('--socket is the app broker route; --as-user <login> uses the checkout channel')
   }
-  if (hostChannel) {
-    if (account !== undefined || asUser) {
-      fail('--host-channel cannot be combined with --as-user')
-    }
-    if (args.value('socket') !== undefined) {
-      fail('--socket is the app broker route; --host-channel uses gcb host')
-    }
-    if (action.readOnly !== true || action.noRepo === true) {
-      fail('--host-channel is only for read-only actions that take or may omit a repository')
-    }
-  }
   const hostProblem = actionHostProblem(actionName, values as ActionValues, host)
   if (hostProblem !== undefined) {
     fail(hostProblem)
@@ -534,7 +499,7 @@ export async function runGh(
     fail((error as Error).message)
   }
 
-  if (account !== undefined || hostChannel) {
+  if (account !== undefined) {
     return submitActionToHostBroker({
       kind: 'action',
       action: actionName,
