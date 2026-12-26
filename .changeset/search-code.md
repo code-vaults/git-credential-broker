@@ -16,7 +16,7 @@ The app broker socket route requires that token for a global `search:code`, and 
 outside the allowlist use the public token when available and refuse explicit `--as-user` (bare or
 named), so a public exception never uses a credential that may reach private repositories; the
 socket route's app identity may fall back to a metadata-only token when the public token is absent.
-Allowlisted repositories and fork-admitted non-search actions keep the ordinary app/person/host
+Allowlisted repositories and fork-admitted actions that are not repository-optional keep the ordinary app/person/host
 account path; repository-optional searches are not admitted by `allowFork`. The host route does
 not admit `allowPublicRead` and remains available for `--as-user <login>` host-account operations.
 On GitHub Enterprise Server the public OAuth token cannot be used because `publicClientId` is
