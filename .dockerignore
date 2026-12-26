@@ -13,6 +13,6 @@ coverage
 *.key
 **/*.pem
 **/*.key
-user.refresh
-user.token
-public.refresh
+**/user.refresh
+**/user.token
+**/public.refresh

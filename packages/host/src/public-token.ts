@@ -5,7 +5,7 @@
  * the token can only read public information, and it never has to be an installation token. Only
  * hosts configured with `publicClientId` use it, and only when `allowPublicRead` applies.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 
 import type { FetchLike, GithubAppHostConfig } from 'gcb-core'
 
@@ -61,8 +61,13 @@ export function createPublicTokenSource(
       return undefined
     }
     const path = publicTokenPath(cfg.privateKeyPath)
-    if (!existsSync(path)) {
-      return undefined
+    try {
+      statSync(path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return undefined
+      }
+      throw error
     }
     return withTokenLock(path, () => renewLocked(path, cfg.publicClientId!, fetchImpl))
   }
