@@ -1,5 +1,7 @@
 ---
 "gcb-core": patch
+"gcb-client": patch
+"gcb-host": patch
 ---
 
 Add a code search action: `search:code` (`contents: read`). The broker injects `--repo` and rejects
