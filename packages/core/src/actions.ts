@@ -114,8 +114,8 @@ export interface GhAction {
   /** This action targets the host, not a repository: no `--repo` and no repository allowlist. */
   readonly noRepo?: true
   /**
-   * The repository is optional when the caller passes no `--repo`: a global search that the host
-   * route allows only with a named account when `allowPublicRead` is on.
+   * The repository is optional when the caller passes no `--repo`: a global search that both routes
+   * allow only with the public-read OAuth App token when `allowPublicRead` is on.
    */
   readonly repoOptional?: true
   /** The action requires `--as-user`; the app identity cannot run it. */

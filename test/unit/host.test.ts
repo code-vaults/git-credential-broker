@@ -1889,7 +1889,7 @@ describe('the host action route', () => {
     }
   })
 
-  it('runs a global search:code only with a named account and allowPublicRead', async () => {
+  it('refuses a global search:code with a named account even when allowPublicRead is on', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-global-search-'))
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
@@ -1923,22 +1923,19 @@ describe('the host action route', () => {
         action: 'search:code',
         host: 'github.com',
         account: 'alice',
-        values: { query: ['deque', 'repo:cli/cli'] },
+        values: { query: ['deque'] },
       })
       assert.equal(
         await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
         0,
       )
-      assert.equal(readResult(dir, id)?.stdout, 'global-found\n')
-      assert.deepEqual(readFileSync(argvFile, 'utf8').trim().split('\n'), [
-        'search',
-        'code',
-        '--',
-        'deque',
-        'repo:cli/cli',
-      ])
+      assert.match(
+        readResult(dir, id)?.error ?? '',
+        /uses the public OAuth token, not --as-user <login>/u,
+      )
+      assert.equal(existsSync(argvFile), false, 'a named host account must not be launched')
 
-      const missingAccount = writeRequest(dir, {
+      const noToken = writeRequest(dir, {
         kind: 'action',
         action: 'search:code',
         host: 'github.com',
@@ -1948,31 +1945,7 @@ describe('the host action route', () => {
         await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
         0,
       )
-      assert.match(
-        readResult(dir, missingAccount)?.error ?? '',
-        /needs --as-user <login> or a public OAuth token for a global public-only search/u,
-      )
-
-      process.env['GH_TOKEN'] = 'inherited-private'
-      try {
-        const inheritedAccount = writeRequest(dir, {
-          kind: 'action',
-          action: 'search:code',
-          host: 'github.com',
-          account: 'no-such-account',
-          values: { query: ['deque'] },
-        })
-        assert.equal(
-          await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
-          0,
-        )
-        assert.match(
-          readResult(dir, inheritedAccount)?.error ?? '',
-          /no gh config for account "no-such-account".*an inherited token is not accepted/u,
-        )
-      } finally {
-        delete process.env['GH_TOKEN']
-      }
+      assert.match(readResult(dir, noToken)?.error ?? '', /needs a configured public OAuth token/u)
 
       forkConfig(root, 'acme/widget', 'github.com', false)
       const noPublicRead = writeRequest(dir, {

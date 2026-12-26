@@ -252,7 +252,8 @@ are shorthands for the same actions.
 
 Common
   -R, --repo <owner/name>  Repository the action belongs to (default: origin remote;
-                           optional for gcb gh search code when allowPublicRead is configured)
+                           optional for gcb gh search code only with allowPublicRead and the
+                           public OAuth token)
   --host <host>            Host as configured, e.g. github.com (default: github.com)
   --socket <path>          Broker socket (default: GIT_BROKER_SOCKET)
   --proxy <url>            Use this proxy for this action

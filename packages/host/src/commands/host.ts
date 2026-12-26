@@ -1733,22 +1733,21 @@ async function openOne(
           error: `a global ${request.action} search requires allowPublicRead: true for ${host}`,
         }
       }
+      if (request.account !== undefined) {
+        return {
+          error: `a global ${request.action} search uses the public OAuth token, not --as-user <login>; pass --repo to search as a host account`,
+        }
+      }
       try {
         const publicReadToken = await publicTokenFor(host, hostBlock, request.proxy)
-        if (publicReadToken !== undefined) {
-          const env = forkEnv(request.proxy, undefined, host, command, extra, noRefreshToken)
-          setHostToken(env, host, publicReadToken)
-          return await runAction(env, allowRelatedRepository)
-        }
-        if (request.account === undefined) {
+        if (publicReadToken === undefined) {
           return {
-            error: `action ${request.action} needs --as-user <login> or a public OAuth token for a global public-only search`,
+            error: `a global ${request.action} search needs a configured public OAuth token; set publicClientId and run gcb authorize --public on the host`,
           }
         }
-        return await runAction(
-          forkEnv(request.proxy, request.account, host, command, extra, true),
-          allowRelatedRepository,
-        )
+        const env = forkEnv(request.proxy, undefined, host, command, extra, noRefreshToken)
+        setHostToken(env, host, publicReadToken)
+        return await runAction(env, allowRelatedRepository)
       } catch (error) {
         return { error: (error as Error).message }
       }
