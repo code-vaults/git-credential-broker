@@ -1794,7 +1794,10 @@ async function openOne(
         return { error: (error as Error).message }
       }
       try {
-        const publicReadToken = await publicTokenFor(host, hostBlock, request.proxy)
+        const publicReadToken =
+          request.account === undefined
+            ? await publicTokenFor(host, hostBlock, request.proxy)
+            : undefined
         const env =
           publicReadToken === undefined
             ? forkEnv(request.proxy, request.account, host, command, extra, noRefreshToken)

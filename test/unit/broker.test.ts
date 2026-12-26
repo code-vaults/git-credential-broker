@@ -1005,6 +1005,32 @@ describe('broker actions', () => {
     assert.match(String(refused.reason), /requires allowPublicRead/u)
   })
 
+  it('refuses an explicit unusable path for a repository-optional action', async () => {
+    let calls = 0
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isPublicRepository: async () => true,
+      runAction: async () => {
+        calls += 1
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
+    for (const value of ['acme/..', '../../etc/passwd']) {
+      const response = await harness.handle({
+        op: 'action',
+        host: HOST,
+        path: value,
+        ghAction: 'search:code',
+        values: { query: ['deque'] },
+      })
+      assert.equal(response.ok, false)
+      assert.equal(response.code, CODES.PATH_REQUIRED)
+    }
+    assert.equal(calls, 0)
+  })
+
   it('requires the public-read opt-in for an unlisted read', async () => {
     let calls = 0
     const provider: Provider = {

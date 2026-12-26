@@ -291,12 +291,14 @@ export function createRequestHandler(
     const repoLessAction = requestedSpec?.noRepo === true
     const repoOptionalAction = requestedSpec?.repoOptional === true
     const repoAbsentAllowed = repoLessAction || repoOptionalAction
-    const repo = repoLessAction ? undefined : (normalizeRepoPath(message['path']) ?? undefined)
-    if (!repo && !repoAbsentAllowed) {
-      const reason =
-        typeof message['path'] === 'string' && message['path']
-          ? `unparsable path ${JSON.stringify(message['path'])}`
-          : 'no path sent: git omits it unless credential.useHttpPath is enabled'
+    const rawPath = message['path']
+    const explicitPath = typeof rawPath === 'string' && rawPath !== ''
+    const repo = repoLessAction ? undefined : (normalizeRepoPath(rawPath) ?? undefined)
+    const badExplicitPath = !repoLessAction && explicitPath && repo === undefined
+    if (!repo && (badExplicitPath || !repoAbsentAllowed)) {
+      const reason = badExplicitPath
+        ? `unparsable path ${JSON.stringify(rawPath)}`
+        : 'no path sent: git omits it unless credential.useHttpPath is enabled'
       return deny(
         context,
         CODES.PATH_REQUIRED,

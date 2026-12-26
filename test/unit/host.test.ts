@@ -2042,6 +2042,89 @@ describe('the host action route', () => {
     }
   })
 
+  it('honors a named host account over the public OAuth token for a repository read', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-public-account-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    writeFileSync(join(root, 'app.pem'), 'not-a-real-key', 'utf8')
+    mkdirSync(join(root, '.config', 'gh-alice'), { recursive: true })
+    writeFileSync(
+      join(root, '.config', 'gh-alice', 'hosts.yml'),
+      'github.com:\n  users:\n    alice:\n      oauth_token: not-a-secret\n  user: alice\n',
+      'utf8',
+    )
+    writeFileSync(join(root, 'public.refresh'), 'public-refresh-1\n', 'utf8')
+    const config = join(root, 'broker.config.yml')
+    writeFileSync(
+      config,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: github-app\n    clientId: Iv1.clientid\n    publicClientId: Ov23li-public\n    privateKeyPath: ${join(root, 'app.pem')}\n    allowPublicRead: true\n    allow:\n      - acme/widget\n`,
+      'utf8',
+    )
+    const dir = channelDir(join(repo, '.git'))
+    const command = join(root, 'not-gh')
+    writeFileSync(command, '#!/bin/sh\nprintf "%s|%s\\n" "$GH_CONFIG_DIR" "$GH_TOKEN"\n', 'utf8')
+    chmodSync(command, 0o755)
+    const originalFetch = globalThis.fetch
+    const previousHome = process.env['HOME']
+    const previousToken = process.env['GH_TOKEN']
+    const previousGithubToken = process.env['GITHUB_TOKEN']
+    const fetches: string[] = []
+    process.env['HOME'] = root
+    delete process.env['GH_TOKEN']
+    delete process.env['GITHUB_TOKEN']
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input)
+      fetches.push(url)
+      if (url.startsWith('https://api.github.com/repos/cli/public')) {
+        return new Response(JSON.stringify({ private: false }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'pr:view',
+        repo: 'cli/public',
+        host: 'github.com',
+        account: 'alice',
+        values: { number: 7 },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      const result = readResult(dir, id)
+      assert.match(result?.stdout ?? '', /gh-alice\|/u)
+      assert.equal(
+        fetches.some(url => url.includes('/login/oauth/access_token')),
+        false,
+        'the named account must not exchange the public token',
+      )
+    } finally {
+      globalThis.fetch = originalFetch
+      if (previousHome === undefined) {
+        delete process.env['HOME']
+      } else {
+        process.env['HOME'] = previousHome
+      }
+      if (previousToken === undefined) {
+        delete process.env['GH_TOKEN']
+      } else {
+        process.env['GH_TOKEN'] = previousToken
+      }
+      if (previousGithubToken === undefined) {
+        delete process.env['GITHUB_TOKEN']
+      } else {
+        process.env['GITHUB_TOKEN'] = previousGithubToken
+      }
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('writes a result when the config cannot be loaded', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-missing-config-'))
     const repo = join(root, 'checkout')

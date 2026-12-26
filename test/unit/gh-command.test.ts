@@ -555,6 +555,72 @@ describe('gcb gh', () => {
     }
   })
 
+  it('runs a global search through the host channel without an account', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-host-global-'))
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const dir = channelDir(path.join(root, '.git'))
+    writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
+    try {
+      const pending = runGhCli(['search', 'code', 'deque', '--host-channel'], root)
+      let id: string | undefined
+      let request
+      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+        ;[id] = listRequests(dir)
+        request = id === undefined ? undefined : readRequest(dir, id)
+        if (request === undefined) {
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+      }
+      assert.ok(request, 'the global search reached the host broker')
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.kind === 'action' ? request.action : undefined, 'search:code')
+      assert.equal(request?.account, undefined)
+      assert.equal(request?.repo, undefined)
+      writeResult(dir, id as string, { stdout: 'ok\n', stderr: '', code: 0 })
+      const result = await pending
+      assert.equal(result.status, 0)
+      assert.equal(result.stdout, 'ok\n')
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses --host-channel with an account, socket or repository', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-host-channel-'))
+    try {
+      const cases: readonly (readonly [string[], RegExp])[] = [
+        [
+          ['search', 'code', 'deque', '--host-channel', '--as-user', 'alice'],
+          /cannot be combined with --as-user/u,
+        ],
+        [
+          ['search', 'code', 'deque', '--host-channel', '--as-user'],
+          /cannot be combined with --as-user/u,
+        ],
+        [
+          ['search', 'code', 'deque', '--host-channel', '--repo', 'acme/widget'],
+          /only for a global repository-optional action/u,
+        ],
+        [
+          ['pr', 'view', '7', '--host-channel', '--repo', 'acme/widget'],
+          /only for a global repository-optional action/u,
+        ],
+        [
+          ['search', 'code', 'deque', '--host-channel', '--socket', path.join(root, 'broker.sock')],
+          /--socket is the app broker route/u,
+        ],
+      ]
+      for (const [args, expected] of cases) {
+        const result = await runGhCli(args, root)
+        assert.equal(result.status, 1, `expected refusal for ${args.join(' ')}`)
+        assert.match(result.stderr, expected)
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('refuses the login form and appUser-less actions', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-login-'))
     fs.mkdirSync(path.join(root, '.git'), { recursive: true })
