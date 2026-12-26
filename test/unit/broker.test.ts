@@ -1100,6 +1100,34 @@ describe('broker actions', () => {
     assert.equal(called, true)
   })
 
+  it('does not admit a repository-optional search through allowFork', async () => {
+    let forkChecked = false
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        forkChecked = true
+        return true
+      },
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, { allowFork: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/widget',
+      ghAction: 'search:code',
+      values: { query: ['deque'] },
+    })
+    assert.equal(response.ok, false)
+    assert.equal(forkChecked, false)
+    assert.equal(called, false)
+  })
+
   it('lets a later fork entry win after an earlier check fails', async () => {
     let called = false
     const provider: Provider = {

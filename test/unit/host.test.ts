@@ -2037,6 +2037,41 @@ describe('the host action route', () => {
     }
   })
 
+  it('does not admit a repository-optional search through allowFork', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-search-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = join(root, 'broker.config.yml')
+    writeFileSync(
+      config,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: static\n    username: x\n    password: y\n    allowFork: true\n    allow:\n      - alice/widget\n`,
+      'utf8',
+    )
+    const dir = channelDir(join(repo, '.git'))
+    const marker = join(root, 'ran')
+    const command = join(root, 'not-gh')
+    writeFileSync(command, '#!/bin/sh\ntouch ' + marker + '\n', 'utf8')
+    chmodSync(command, 0o755)
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'search:code',
+        repo: 'acme/widget',
+        host: 'github.com',
+        values: { query: ['deque'] },
+      })
+      assert.equal(
+        await runHostBroker(['--repo', repo, '--command', command, '--config', config, '--once']),
+        0,
+      )
+      assert.match(readResult(dir, id)?.error ?? '', /not in the allowlist/u)
+      assert.equal(existsSync(marker), false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('uses the public OAuth token for a global search without a named account', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-public-oauth-'))
     const repo = join(root, 'checkout')

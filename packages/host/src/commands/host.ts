@@ -1767,7 +1767,11 @@ async function openOne(
       return { error: `action ${request.action} needs a repository` }
     }
     let allowedByFork = false
-    if (!repoAllowed(hostBlock.allow, targetRepo) && hostBlock.allowFork === true) {
+    if (
+      !repoAllowed(hostBlock.allow, targetRepo) &&
+      action.repoOptional !== true &&
+      hostBlock.allowFork === true
+    ) {
       allowedByFork = await forkAllows(
         host,
         hostBlock.allow,

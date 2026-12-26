@@ -110,12 +110,15 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   With `allowPublicRead` on, a configured, authorized `publicClientId` public-read OAuth App token
   (`public.refresh`, obtained with `gcb authorize --public`) is required on both routes for a global
   (no-`--repo`) `search:code`, and the client selects the accountless host route with
-  `--host-channel`. For repository-scoped public reads admitted outside the allowlist as public,
+  `--host-channel` (which also works for repository-scoped read-only actions). For
+  repository-scoped public reads admitted outside the allowlist as public,
   `--as-user` (bare on the socket route or a named host account) is refused rather than using a
   credential that may reach private repositories; the socket route's app identity may still fall
   back to a metadata-only installation token when the token is absent, while the host route requires
-  the public OAuth token. Allowlisted repositories and fork-admitted actions keep the ordinary
-  app/person/host account path. A global search runs only with the public OAuth token; explicit
+  the public OAuth token. Allowlisted repositories and fork-admitted non-search actions keep the
+  ordinary app/person/host account path; repository-optional searches are not admitted by
+  `allowFork`. On GitHub Enterprise Server the host route cannot use this exception because
+  `publicClientId` is `github.com`-only. A global search runs only with the public OAuth token; explicit
   `--as-user` (bare or named) cannot run one. Without `--repo` repository
   qualifiers (`repo:`, `org:`, `user:`) are kept, with `--repo` the broker still rejects them.
   `auth:status` also carries fixed `--no-refresh` and `--active` (so the

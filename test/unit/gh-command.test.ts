@@ -586,7 +586,38 @@ describe('gcb gh', () => {
     }
   })
 
-  it('refuses --host-channel with an account, socket or repository', async () => {
+  it('runs a repository-scoped read through the host channel without an account', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-host-repo-'))
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const dir = channelDir(path.join(root, '.git'))
+    writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
+    try {
+      const pending = runGhCli(['pr', 'view', '7', '--host-channel', '--repo', 'acme/widget'], root)
+      let id: string | undefined
+      let request
+      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+        ;[id] = listRequests(dir)
+        request = id === undefined ? undefined : readRequest(dir, id)
+        if (request === undefined) {
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+      }
+      assert.ok(request, 'the repository read reached the host broker')
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.kind === 'action' ? request.action : undefined, 'pr:view')
+      assert.equal(request?.repo, 'acme/widget')
+      assert.equal(request?.account, undefined)
+      writeResult(dir, id as string, { stdout: 'ok\n', stderr: '', code: 0 })
+      const result = await pending
+      assert.equal(result.status, 0)
+      assert.equal(result.stdout, 'ok\n')
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses --host-channel with an account, socket or write action', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-host-channel-'))
     try {
       const cases: readonly (readonly [string[], RegExp])[] = [
@@ -599,12 +630,8 @@ describe('gcb gh', () => {
           /cannot be combined with --as-user/u,
         ],
         [
-          ['search', 'code', 'deque', '--host-channel', '--repo', 'acme/widget'],
-          /only for a global repository-optional action/u,
-        ],
-        [
-          ['pr', 'view', '7', '--host-channel', '--repo', 'acme/widget'],
-          /only for a global repository-optional action/u,
+          ['issue', 'comment', '7', '--body', 'x', '--repo', 'acme/widget', '--host-channel'],
+          /only for read-only actions/u,
         ],
         [
           ['search', 'code', 'deque', '--host-channel', '--socket', path.join(root, 'broker.sock')],

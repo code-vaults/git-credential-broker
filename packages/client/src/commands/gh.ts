@@ -277,8 +277,8 @@ Common
                            public OAuth token)
   --host <host>            Host as configured, e.g. github.com (default: github.com)
   --socket <path>          Broker socket (default: GIT_BROKER_SOCKET)
-  --host-channel           Run a global 'search code' through gcb host with its public OAuth
-                           token, without selecting a gh account
+  --host-channel           Run a read-only action through gcb host without selecting a gh
+                           account; public reads use its public OAuth token
   --proxy <url>            Use this proxy for this action
   --body-file <path>       Read a body from a file, or '-' for stdin, for actions that accept --body
   --no-proxy               Reach GitHub directly for this action
@@ -507,8 +507,8 @@ export async function runGh(
     if (args.value('socket') !== undefined) {
       fail('--socket is the app broker route; --host-channel uses gcb host')
     }
-    if (action.repoOptional !== true || action.noRepo === true || repo !== undefined) {
-      fail('--host-channel is only for a global repository-optional action without --repo')
+    if (action.readOnly !== true || action.noRepo === true) {
+      fail('--host-channel is only for read-only actions that take or may omit a repository')
     }
   }
   const hostProblem = actionHostProblem(actionName, values as ActionValues, host)
