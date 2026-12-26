@@ -802,8 +802,9 @@ submitting a review, resolving a review thread (GraphQL refuses that for an app)
 editing a review comment, and creating an issue through the broker action path.
 
 `allowPublicRead` can also use a separate, scope-less **public-read OAuth App**. Register an OAuth App
-(no scopes are requested; a client secret is not used), enable Device Flow, and set its client id as
-`publicClientId` in the host block. Then authorize it once:
+(no scopes are requested; a client secret is not used), enable Device Flow and **Expire user
+authorization tokens** (GitHub only issues a refresh token while that is enabled, and authorization
+requires one), and set its client id as `publicClientId` in the host block. Then authorize it once:
 
 ```sh
 gcb authorize --public --config /srv/git-cred-broker/broker.config.yml
@@ -811,14 +812,23 @@ gcb authorize --public --config /srv/git-cred-broker/broker.config.yml
 
 By default this stores `public.refresh` beside the configuration (the same placement and ownership
 rules as `user.refresh`) with its `public.refresh.lock` directory. The broker reads it beside the
-private key, so when those directories differ pass `--to <key directory>/public.refresh`. GitHub
-rotates that refresh token on every exchange, so mount both read-write in the sidecar, like the user
-token. When present, `allowPublicRead` prefers this public OAuth token on both routes; without it,
+private key, so when those directories differ pass `--to <key directory>/public.refresh`. Public
+reads require a file-backed key: the broker locates the token beside `privateKeyPath`; with only
+`privateKeyPem` there is no directory to search, so the token cannot be used even after authorization
+succeeds. GitHub rotates that refresh token on every exchange, so mount both read-write in the
+sidecar, like the user token. When present, `allowPublicRead` prefers this public OAuth token on
+both routes; without it,
 repository-scoped public reads keep the existing fallbacks (metadata-only app token, bare `--as-user`,
 or the host account), and the host global search requires `--as-user <login>`. The app route's
 global search requires the public OAuth token. If the socket daemon and the host broker both refresh
 the same public token, one refresh can invalidate an access token the other process already
 obtained; a request in that window may need to be retried.
+
+Once configured, a non-empty public token is authoritative for public reads: if it cannot be read or
+renewed, the action fails rather than silently falling back, so remove the public OAuth configuration
+or repair/re-authorize the token to recover. `public.refresh` is one file per key directory; give
+distinct public OAuth Apps separate key directories or configurations rather than sharing one
+directory between client ids.
 
 The token and its lock directory need to be **writable by the broker**, unlike the key: GitHub
 rotates the refresh token on every exchange, so mount both read-write
