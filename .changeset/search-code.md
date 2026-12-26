@@ -13,9 +13,10 @@ Add optional `publicClientId` support for a scope-less public-read OAuth App. `g
 stores its rotated token in `public.refresh` beside `user.refresh`; compose mounts it when present.
 The app broker socket route requires that token for a global `search:code`, and an explicit
 `--as-user` (bare or named) cannot run a global search. Repository-scoped public reads admitted
-outside the allowlist use the public token when available and refuse bare `--as-user`, so a public
-exception never uses a credential that may reach private repositories; the socket route's app
-identity may fall back to a metadata-only token when the public token is absent.
+outside the allowlist use the public token when available and refuse bare `--as-user`; the socket
+route's app identity may fall back to a metadata-only token when the public token is absent.
+Authorization and renewal refuse a public token whose token response reports scopes, so a dedicated
+scope-less OAuth App is required.
 Allowlisted repositories and fork-admitted actions that are not repository-optional keep the ordinary app/person/host
 account path; repository-optional searches are not admitted by `allowFork`. The host route does
 not admit `allowPublicRead` and remains available for `--as-user <login>` host-account operations.

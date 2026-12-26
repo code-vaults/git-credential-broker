@@ -1,9 +1,10 @@
 /**
  * A public-read OAuth App token, renewed from the token file beside the private key.
  *
- * This is a separate credential from the authorized person's token: the OAuth App has no scopes, so
- * the token can only read public information, and it never has to be an installation token. Only
- * hosts configured with `publicClientId` use it, and only when `allowPublicRead` applies.
+ * This is a separate credential from the authorized person's token: the OAuth App requests no
+ * scopes, and the token responses must not report any, so the token can only read public
+ * information, and it never has to be an installation token. Only hosts configured with
+ * `publicClientId` use it, and only when `allowPublicRead` applies.
  */
 import { readFileSync, statSync } from 'node:fs'
 
@@ -92,6 +93,11 @@ export function createPublicTokenSource(
       throw new Error(
         `could not renew the public OAuth token for ${host} from ${path}: ${(error as Error).message}`,
         { cause: error },
+      )
+    }
+    if (typeof next.scope === 'string' && next.scope.trim() !== '') {
+      throw new Error(
+        `the public OAuth token for ${host} has scopes (${next.scope}); public reads require a scope-less OAuth App`,
       )
     }
     if (next.refreshToken !== undefined) {

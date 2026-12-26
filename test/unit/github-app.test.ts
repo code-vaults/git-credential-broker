@@ -937,6 +937,51 @@ describe('createGithubAppProvider', () => {
     }
   })
 
+  it('refuses a public OAuth token whose response reports scopes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gcb-public-scoped-'))
+    writeFileSync(join(dir, 'public.refresh'), 'public-refresh-1\n', 'utf8')
+    writeFileSync(join(dir, 'app.pem'), 'not-a-real-key', 'utf8')
+    const gh = join(dir, 'gh')
+    writeFileSync(gh, '#!/bin/sh\necho SHOULD_NOT_RUN\n')
+    chmodSync(gh, 0o755)
+    const stub = createStubFetch({ installations: [{ id: 42, account: { login: 'Acme' } }], nowMs })
+    const fetchImpl: FetchLike = (url, init) => {
+      if (url.includes('/login/oauth/access_token')) {
+        return Promise.resolve(
+          jsonResponse({
+            access_token: 'public-token',
+            refresh_token: 'public-rotated',
+            expires_in: 28_800,
+            scope: 'repo',
+          }),
+        )
+      }
+      return stub.fetchImpl(url, init)
+    }
+    const provider = providerFor(
+      { calls: stub.calls, fetchImpl },
+      { privateKeyPath: join(dir, 'app.pem'), publicClientId: 'Ov23li-public' },
+      gh,
+    )
+    try {
+      await assert.rejects(
+        provider.runAction?.({
+          host: 'github.com',
+          owner: 'acme',
+          repo: 'widget',
+          full: 'acme/widget',
+          action: 'pr:view',
+          values: { number: 7 },
+          publicRead: true,
+        }) ?? Promise.resolve(undefined),
+        /public OAuth token for github\.com has scopes \(repo\)/u,
+      )
+      assert.equal(readFileSync(join(dir, 'public.refresh'), 'utf8').trim(), 'public-refresh-1')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('refuses a global public search requested with the person identity', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gcb-public-global-user-'))
     writeFileSync(join(dir, 'user.refresh'), 'refresh-from-authorize\n', 'utf8')

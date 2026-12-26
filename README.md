@@ -817,7 +817,10 @@ editing a review comment, and creating an issue through the broker action path.
 authorization tokens** (GitHub only issues a refresh token while that is enabled, and authorization
 requires one), and set its client id as `publicClientId` in the `github.com` host block
 (`publicClientId` is supported only for `github.com`; gcb's OAuth device-flow endpoints are
-`github.com`-only). Then authorize it once:
+`github.com`-only). GitHub can reuse scopes previously authorized for the same OAuth App, so use a
+dedicated app and not one authorized elsewhere; gcb refuses an authorization or renewal whose token
+response reports any scopes (use a different OAuth App or revoke the old authorization). Then
+authorize it once:
 
 ```sh
 gcb authorize --public --config /srv/git-cred-broker/broker.config.yml

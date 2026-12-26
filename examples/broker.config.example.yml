@@ -48,7 +48,7 @@ hosts:
     clientId: Iv23lifamTDN4XTLvLuk
     # Optional scope-less public-read OAuth App client id. Run `gcb authorize --public` once to
     # store its token in public.refresh; allowPublicRead prefers that token on the socket route.
-    # No client secret is used and no scopes are requested.
+    # No client secret is used; no scopes are requested, and a token response reporting scopes is refused.
     # publicClientId: Ov23li...
     appId: 5138420
     privateKeyPath: /volume1/docker/git-cred-broker/app.pem

@@ -51,7 +51,8 @@ prints where; nothing else needs running after that, because the broker renews t
 The app needs its client id configured (the App ID will not do), and "Enable Device Flow" selected in
 its settings. GitHub returns a refresh token only while "Expire user authorization tokens" is selected,
 which is its default and what this wants. The public OAuth App needs its publicClientId configured and
-Device Flow enabled; it needs no client secret and asks for no scopes.
+Device Flow enabled; it needs no client secret and asks for no scopes, and a token response reporting
+scopes is refused.
 `
 
 /**
@@ -268,6 +269,12 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
       throw new Error(
         'GitHub returned no refresh token, so the token would expire in eight hours with no way to renew.\n' +
           '  Select "Expire user authorization tokens" in the app settings and authorize again.',
+      )
+    }
+    if (publicFlow && typeof token.scope === 'string' && token.scope.trim() !== '') {
+      throw new Error(
+        `GitHub granted scopes (${token.scope}) to the public OAuth App; public reads require a dedicated scope-less OAuth App.\n` +
+          '  Revoke the existing app authorization or use a different OAuth App, then authorize again.',
       )
     }
     const fd = tokenFd

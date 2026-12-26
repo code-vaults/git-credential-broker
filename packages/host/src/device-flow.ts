@@ -38,6 +38,8 @@ export interface UserToken {
   /** Present when the app expires user tokens, which is the default and what is wanted here. */
   readonly refreshToken?: string
   readonly expiresInSeconds?: number
+  /** The scopes GitHub reports granting; absent when the response does not name any. */
+  readonly scope?: string
 }
 
 /** GitHub's endpoints. A constant so a test can see what is being called. */
@@ -144,6 +146,7 @@ export async function collectUserToken(
       access_token?: string
       refresh_token?: string
       expires_in?: number
+      scope?: string
       error?: string
     }
 
@@ -152,6 +155,7 @@ export async function collectUserToken(
         token: parsed.access_token,
         refreshToken: parsed.refresh_token,
         expiresInSeconds: parsed.expires_in,
+        ...(typeof parsed.scope === 'string' ? { scope: parsed.scope } : {}),
       }
     }
     if (parsed.error === 'authorization_pending') {
@@ -202,6 +206,7 @@ export async function refreshUserToken(
     access_token?: string
     refresh_token?: string
     expires_in?: number
+    scope?: string
     error?: string
   }
   if (!parsed.access_token) {
@@ -211,5 +216,6 @@ export async function refreshUserToken(
     token: parsed.access_token,
     refreshToken: parsed.refresh_token ?? refreshToken,
     expiresInSeconds: parsed.expires_in,
+    ...(typeof parsed.scope === 'string' ? { scope: parsed.scope } : {}),
   }
 }
