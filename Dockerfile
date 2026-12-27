@@ -8,8 +8,10 @@
 #   docker build --target client -t code-vaults/gcb-client:dev .
 #   docker build --target host   -t code-vaults/gcb-host:dev .
 
-FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 ARG NPM_REGISTRY=https://registry.npmmirror.com/
+
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
+ARG NPM_REGISTRY
 WORKDIR /src
 # Node 26 no longer ships corepack; the package still provides it. Corepack and Yarn resolve through
 # the npm mirror: Corepack does not read proxy variables Docker passes unless NODE_USE_ENV_PROXY is
@@ -28,8 +30,9 @@ RUN yarn install --immutable \
   && npm pack ./packages/core ./packages/client ./packages/host --pack-destination /packs
 
 FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS client
+ARG NPM_REGISTRY
 COPY --from=build /packs /packs
-RUN npm install -g --omit=dev /packs/gcb-core-*.tgz /packs/gcb-client-*.tgz \
+RUN NPM_CONFIG_REGISTRY=${NPM_REGISTRY} npm install -g --omit=dev /packs/gcb-core-*.tgz /packs/gcb-client-*.tgz \
   && rm -rf /packs /root/.npm /tmp/* \
   && find /usr/local/lib/node_modules/gcb-*/lib -type f -name '*.map' -delete \
   && npm cache clean --force
@@ -57,8 +60,9 @@ RUN --mount=type=cache,id=apt_cache,target=/var/cache/apt,sharing=locked \
  && gh --version
 
 FROM host-base AS host
+ARG NPM_REGISTRY
 COPY --from=build /packs /packs
-RUN npm install -g --omit=dev /packs/gcb-core-*.tgz /packs/gcb-host-*.tgz \
+RUN NPM_CONFIG_REGISTRY=${NPM_REGISTRY} npm install -g --omit=dev /packs/gcb-core-*.tgz /packs/gcb-host-*.tgz \
   && rm -rf /packs /root/.npm /tmp/* \
   && find /usr/local/lib/node_modules/gcb-*/lib -type f -name '*.map' -delete \
   && npm cache clean --force
