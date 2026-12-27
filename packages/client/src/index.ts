@@ -46,7 +46,6 @@ Commands
   issue      Run an issue action: ${cataloguedSubcommands('issue')}
   push       Push the current branch from the host, without a token here
   discussion Run a discussion action: ${cataloguedSubcommands('discussion')}
-  repo       Create a fork as a person: fork
   gh         Run a catalogued GitHub action through the broker
              Other catalogued domains (such as search) are shorthands for gcb gh.
 
@@ -142,16 +141,6 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         return (await import('./commands/gh.ts')).runGh(['discussion', ...rest])
       }
       return (await choose()).run(['discussion', ...rest])
-    case 'repo': {
-      const sub = rest[0]
-      if (catalog === GH_CATALOG && sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
-        if (await actionAsksHelp('repo', sub, rest)) {
-          return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
-        }
-        return (await choose()).run(['repo', ...rest])
-      }
-      return (await import('./commands/repo.ts')).runRepo(rest)
-    }
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {

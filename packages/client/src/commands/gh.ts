@@ -370,17 +370,31 @@ export async function runGh(
   ) {
     fail(`--host ${hostOption} and --${action.hostFlag} ${actionHost} name different hosts`)
   }
-  const host = hostOption ?? actionHost ?? 'github.com'
-  let repo = args.value('repo') ?? args.value('R')
-  if (repo === undefined && repoOption) {
+  const origin = action.hostFromOrigin === true ? repoFromCheckout(process.cwd()) : undefined
+  const host = hostOption ?? actionHost ?? origin?.host ?? 'github.com'
+  const explicitRepo = args.value('repo') ?? args.value('R')
+  if (explicitRepo === undefined && repoOption) {
     fail('--repo needs a value; refusing to fall back to the checkout')
   }
+  const repoPositionalIndex =
+    action.repoPositional === undefined
+      ? -1
+      : action.positionals.findIndex(positional => positional.name === action.repoPositional)
+  const positionalRepo = repoPositionalIndex < 0 ? undefined : args.positionals[repoPositionalIndex]
+  if (
+    explicitRepo !== undefined &&
+    positionalRepo !== undefined &&
+    explicitRepo.toLowerCase() !== positionalRepo.toLowerCase()
+  ) {
+    fail(`--repo ${JSON.stringify(explicitRepo)} and the repository argument disagree`)
+  }
+  let repo = explicitRepo ?? positionalRepo
   if (action.noRepo === true) {
     if (repo !== undefined) {
       fail(`gcb gh ${domain} ${command} does not take --repo`)
     }
   } else if (repo === undefined && action.repoOptional !== true) {
-    const found = repoFromCheckout(process.cwd())
+    const found = origin ?? repoFromCheckout(process.cwd())
     if (found === undefined) {
       fail('--repo is required when the checkout has no usable origin remote')
     }

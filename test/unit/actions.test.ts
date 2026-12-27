@@ -70,6 +70,7 @@ describe('gh action catalog', () => {
       'search:prs',
       'repo:file',
       'repo:compare',
+      'repo:fork',
       'auth:status',
     ])
     assert.equal('pr:merge' in GH_ACTIONS, false)
@@ -424,6 +425,34 @@ describe('gh action catalog', () => {
     }
     assert.equal(getGhAction('issue:pin').target, 'issue')
     assert.equal(getGhAction('issue:unpin').target, 'issue')
+  })
+
+  it('declares repo fork as a person-only action with its repository positional', () => {
+    const action = getGhAction('repo:fork')
+    assert.equal(action.appUser, true)
+    assert.equal(action.personOnly, true)
+    assert.equal(action.repoPositional, 'repository')
+    assert.equal(action.hostFromOrigin, true)
+    assert.deepEqual(action.permissions, {})
+    assert.equal(action.timeoutSeconds, 120)
+    assert.deepEqual(action.positionals, [{ name: 'repository', type: 'string' }])
+    assert.deepEqual(action.flags, [])
+    assert.deepEqual(buildGhArgv('repo:fork', {}, 'acme/widget'), [
+      'repo',
+      'fork',
+      '--',
+      'acme/widget',
+    ])
+    assert.deepEqual(buildGhArgv('repo:fork', { repository: 'Acme/Widget' }, 'acme/widget'), [
+      'repo',
+      'fork',
+      '--',
+      'acme/widget',
+    ])
+    assert.throws(
+      () => buildGhArgv('repo:fork', { repository: 'other/repo' }, 'acme/widget'),
+      /does not match/u,
+    )
   })
 })
 

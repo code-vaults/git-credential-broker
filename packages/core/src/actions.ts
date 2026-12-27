@@ -121,6 +121,13 @@ export interface GhAction {
   readonly repoOptional?: true
   /** The action requires `--as-user`; the app identity cannot run it. */
   readonly personOnly?: true
+  /**
+   * The positional that carries the action's repository, passed to gh there instead of as `--repo`.
+   * The broker still validates and allowlists the repository path.
+   */
+  readonly repoPositional?: string
+  /** Without `--host`, use the checkout origin's host when one is available. */
+  readonly hostFromOrigin?: true
   /** The flag naming the GitHub host when the common `--host` is absent. */
   readonly hostFlag?: string
   /** Fixed arguments inserted after the command, before caller values (never caller-controlled). */
@@ -467,6 +474,21 @@ const REPO_COMPARE: GhAction = {
     endpoint: 'repos/{owner}/{repo}/compare/{base}...{head}',
     headers: { Accept: 'application/vnd.github.diff' },
   },
+}
+
+// GitHub: POST /repos/{owner}/{repo}/forks, with the repository as gh repo fork's positional.
+// The app identity cannot own a fork; both action routes require a person.
+const REPO_FORK: GhAction = {
+  name: 'repo:fork',
+  command: ['repo', 'fork'],
+  positionals: [{ name: 'repository', type: 'string' }],
+  flags: [],
+  permissions: {},
+  timeoutSeconds: 120,
+  appUser: true,
+  personOnly: true,
+  repoPositional: 'repository',
+  hostFromOrigin: true,
 }
 
 // GitHub: `gh auth status --no-refresh --active --hostname <host>`, no repository. This is the one
@@ -1169,6 +1191,7 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'search:prs': SEARCH_PRS,
   'repo:file': REPO_FILE,
   'repo:compare': REPO_COMPARE,
+  'repo:fork': REPO_FORK,
   'auth:status': AUTH_STATUS,
 })
 
@@ -1272,6 +1295,13 @@ export function buildGhArgv(
   if (action.noRepo !== true && action.repoOptional !== true && repo === undefined) {
     throw new ActionError(`${name} needs a repository`)
   }
+  const repoPositional =
+    action.repoPositional === undefined
+      ? undefined
+      : action.positionals.find(positional => positional.name === action.repoPositional)
+  if (action.repoPositional !== undefined && repoPositional === undefined) {
+    throw new ActionError(`${name} has an undeclared repository positional`)
+  }
 
   const known = new Set<string>([
     ...action.positionals.map(positional => positional.name),
@@ -1293,6 +1323,20 @@ export function buildGhArgv(
     argv = [...action.command, ...(action.fixedArgs ?? [])]
     for (const positional of action.positionals) {
       const value = values[positional.name]
+      if (positional.name === action.repoPositional) {
+        if (value !== undefined) {
+          const text = asString(value, positional.name)
+          if (repo === undefined || text.toLowerCase() !== repo.toLowerCase()) {
+            throw new ActionError(
+              `${name} repository ${JSON.stringify(text)} does not match ${JSON.stringify(repo ?? '')}`,
+            )
+          }
+        }
+        if (repo !== undefined) {
+          trailingPositionals.push(repo)
+        }
+        continue
+      }
       if (value === undefined) {
         if (positional.required === true) {
           throw new ActionError(`${name} needs ${positional.name}`)
@@ -1556,7 +1600,7 @@ export function buildGhArgv(
   }
 
   if (action.api === undefined && action.graphql === undefined) {
-    if (action.noRepo !== true && repo !== undefined) {
+    if (action.noRepo !== true && action.repoPositional === undefined && repo !== undefined) {
       argv.push('--repo', repo)
     }
     if (trailingPositionals.length > 0) {

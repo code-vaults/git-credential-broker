@@ -183,17 +183,6 @@ export interface HostPushRequest {
   readonly pid?: number
 }
 
-/** One request to fork a repository. */
-export interface HostForkRequest {
-  readonly kind: 'fork'
-  readonly repo: string
-  readonly host?: string
-  readonly proxy?: string | null
-  readonly account?: string
-  readonly session?: string
-  readonly pid?: number
-}
-
 /** A request the host broker can fulfil. */
 export type HostRequest =
   | HostOpenRequest
@@ -202,7 +191,6 @@ export type HostRequest =
   | HostEditRequest
   | HostActionRequest
   | HostPushRequest
-  | HostForkRequest
 
 /** What the host broker answered. */
 export interface HostResult {
@@ -641,18 +629,6 @@ export function requestProblems(request: HostRequest): string[] {
     }
     return problems
   }
-  if (request.kind === 'fork') {
-    if (!REPOSITORY.test(request.repo)) {
-      problems.push('the repository is not owner/name')
-    }
-    if (request.host !== undefined && !HOST.test(request.host)) {
-      problems.push('the host is not a usable host')
-    }
-    if (request.account !== undefined && !LOGIN.test(request.account)) {
-      problems.push('the account is not a usable GitHub login')
-    }
-    return problems
-  }
   if (request.repo !== undefined && !REPOSITORY.test(request.repo)) {
     problems.push('the repository is not owner/name')
   }
@@ -713,8 +689,7 @@ export function readRequest(dir: string, id: string): HostRequest | undefined {
     | (Partial<HostOpenRequest> &
         Partial<HostReplyRequest> &
         Partial<HostReviewRequest> &
-        Partial<HostActionRequest> &
-        Partial<HostForkRequest>)
+        Partial<HostActionRequest>)
     | undefined
   if (!parsed) {
     return undefined
@@ -808,20 +783,6 @@ export function readRequest(dir: string, id: string): HostRequest | undefined {
       action: parsed.action,
       ...(typeof parsed.repo === 'string' ? { repo: parsed.repo } : {}),
       values: parsed.values as HostActionRequest['values'],
-      ...(typeof parsed.host === 'string' ? { host: parsed.host } : {}),
-      ...(typeof parsed.proxy === 'string' || parsed.proxy === null ? { proxy: parsed.proxy } : {}),
-      ...(typeof parsed.account === 'string' ? { account: parsed.account } : {}),
-      session: parsed.session,
-      pid: parsed.pid,
-    }
-  }
-  if (parsed.kind === 'fork') {
-    if (typeof parsed.repo !== 'string' || !REPOSITORY.test(parsed.repo)) {
-      return undefined
-    }
-    return {
-      kind: 'fork',
-      repo: parsed.repo,
       ...(typeof parsed.host === 'string' ? { host: parsed.host } : {}),
       ...(typeof parsed.proxy === 'string' || parsed.proxy === null ? { proxy: parsed.proxy } : {}),
       ...(typeof parsed.account === 'string' ? { account: parsed.account } : {}),
@@ -1018,33 +979,28 @@ export function claimRequest(dir: string, id: string): HostRequest | undefined {
               Number.isInteger(request.commentId) &&
               (request.host === undefined ||
                 (typeof request.host === 'string' && HOST.test(request.host)))
-            : request.kind === 'fork'
+            : request.kind === 'push'
               ? typeof request.repo === 'string' &&
                 REPOSITORY.test(request.repo) &&
+                typeof request.branch === 'string' &&
+                typeof request.commit === 'string' &&
+                (request.remote === undefined ||
+                  /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(request.remote)) &&
+                (request.force === undefined || typeof request.force === 'boolean') &&
+                (request.forceWithLease === undefined ||
+                  typeof request.forceWithLease === 'boolean') &&
+                (request.expected === undefined ||
+                  (typeof request.expected === 'string' && COMMIT.test(request.expected))) &&
+                COMMIT.test(request.commit) &&
+                BRANCH.test(request.branch) &&
+                !request.branch.includes('..') &&
+                !request.branch.includes(':') &&
                 (request.host === undefined ||
                   (typeof request.host === 'string' && HOST.test(request.host)))
-              : request.kind === 'push'
-                ? typeof request.repo === 'string' &&
-                  REPOSITORY.test(request.repo) &&
-                  typeof request.branch === 'string' &&
-                  typeof request.commit === 'string' &&
-                  (request.remote === undefined ||
-                    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(request.remote)) &&
-                  (request.force === undefined || typeof request.force === 'boolean') &&
-                  (request.forceWithLease === undefined ||
-                    typeof request.forceWithLease === 'boolean') &&
-                  (request.expected === undefined ||
-                    (typeof request.expected === 'string' && COMMIT.test(request.expected))) &&
-                  COMMIT.test(request.commit) &&
-                  BRANCH.test(request.branch) &&
-                  !request.branch.includes('..') &&
-                  !request.branch.includes(':') &&
-                  (request.host === undefined ||
-                    (typeof request.host === 'string' && HOST.test(request.host)))
-                : typeof request.title === 'string' &&
-                  typeof request.body === 'string' &&
-                  typeof request.head === 'string' &&
-                  typeof request.base === 'string')
+              : typeof request.title === 'string' &&
+                typeof request.body === 'string' &&
+                typeof request.head === 'string' &&
+                typeof request.base === 'string')
   if (!shaped) {
     rmSync(claimed, { force: true, recursive: true })
     rmSync(claimFile(dir, id), { force: true, recursive: true })
