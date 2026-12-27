@@ -221,38 +221,6 @@ describe('the primary dispatch seam', () => {
     ])
   })
 
-  it('normalizes the legacy flag-first repo invocation for the built-in gh catalog', async () => {
-    const noProxy = recorder()
-    assert.equal(
-      await runClient(['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user'], noProxy.primary),
-      7,
-    )
-    assert.deepEqual(noProxy.calls[0]?.argv, [
-      'repo',
-      'fork',
-      '--no-proxy',
-      'acme/widget',
-      '--as-user',
-    ])
-
-    const host = recorder()
-    assert.equal(
-      await runClient(
-        ['repo', '--host', 'github.com', 'fork', '--as-user', 'acme/widget'],
-        host.primary,
-      ),
-      7,
-    )
-    assert.deepEqual(host.calls[0]?.argv, [
-      'repo',
-      'fork',
-      '--host',
-      'github.com',
-      '--as-user',
-      'acme/widget',
-    ])
-  })
-
   it('does not forward a catalog domain the selected primary does not declare', async () => {
     const calls: string[][] = []
     const custom: Primary = {

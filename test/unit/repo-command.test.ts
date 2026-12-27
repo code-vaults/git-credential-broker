@@ -186,31 +186,6 @@ describe('gcb repo fork', () => {
     }
   })
 
-  it('keeps the legacy flag-first repo fork invocation', async () => {
-    const repo = checkout()
-    const socketPath = path.join(repo.root, 'broker.sock')
-    const server = await answerSocket(socketPath, {
-      ok: true,
-      stdout: 'https://github.com/me/widget\n',
-      stderr: '',
-      exitCode: 0,
-    })
-    try {
-      const result = await runClient(
-        ['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user', '--socket', socketPath],
-        repo.root,
-      )
-      assert.equal(result.status, 0)
-      assert.equal(server.seen[0]?.['op'], 'action')
-      assert.equal(server.seen[0]?.['ghAction'], 'repo:fork')
-      assert.equal(server.seen[0]?.['path'], 'acme/widget')
-      assert.equal(server.seen[0]?.['identity'], 'user')
-    } finally {
-      await server.close()
-      repo.cleanup()
-    }
-  })
-
   it('sends the host route a named-account catalog action', async () => {
     const repo = checkout()
     const dir = channelDir(path.join(repo.root, '.git'))

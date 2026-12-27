@@ -3,7 +3,7 @@
  *
  * The host commands are not imported here; installing `gcb-client` never pulls `yaml`.
  */
-import { CLIENT_COMMANDS, GH_ACTIONS, parseArgs } from 'gcb-core'
+import { CLIENT_COMMANDS, GH_ACTIONS } from 'gcb-core'
 import type { CommandBackend } from 'gcb-core'
 
 import {
@@ -92,32 +92,6 @@ Host commands such as init/stage/compose/diagnose are in gcb-host.`
 /** Help for the default gh catalog, kept for callers that import it directly. */
 export const CLIENT_HELP = clientHelp(GH_CATALOG)
 
-/**
- * Keep the legacy flag-first `gcb repo` spelling working for the built-in gh catalog.
- *
- * The native repo handler used to parse flags before the command, so `gcb repo --no-proxy fork`
- * worked. Custom primaries still receive their arguments unchanged.
- *
- * @param rest - Arguments after `repo`.
- * @returns The arguments with the command moved to the front, when it is a catalogued one.
- */
-function normalizeLegacyRepoArgs(rest: readonly string[]): readonly string[] {
-  if (rest.length === 0) {
-    return rest
-  }
-  const parsed = parseArgs(rest, { booleans: ['help', 'no-proxy'] })
-  const candidate = parsed.positionals[0]
-  if (
-    candidate === undefined ||
-    rest[0] === candidate ||
-    !Object.hasOwn(GH_ACTIONS, `repo:${candidate}`)
-  ) {
-    return rest
-  }
-  const index = rest.indexOf(candidate)
-  return [candidate, ...rest.slice(0, index), ...rest.slice(index + 1)]
-}
-
 /** Ask the selected action's own scan, rather than a second interpretation of its argv. */
 async function actionAsksHelp(
   domain: string,
@@ -185,16 +159,14 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {
       if (command !== undefined && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
-        const normalized = command === 'repo' ? normalizeLegacyRepoArgs(rest) : rest
-        const sub = normalized[0]
-        const normalizedArgv = [command, ...normalized]
-        if (await actionAsksHelp(command, sub, normalized)) {
-          return (await import('./commands/gh.ts')).runGh(normalizedArgv)
+        const sub = rest[0]
+        if (await actionAsksHelp(command, sub, rest)) {
+          return (await import('./commands/gh.ts')).runGh(argv)
         }
         if (sub === undefined || !Object.hasOwn(GH_ACTIONS, `${command}:${sub}`)) {
-          return (await import('./commands/gh.ts')).runGh(normalizedArgv)
+          return (await import('./commands/gh.ts')).runGh(argv)
         }
-        return (await choose()).run(normalizedArgv)
+        return (await choose()).run(argv)
       }
       if (command !== undefined) {
         if (catalog?.domains.has(command) === true) {
