@@ -19,12 +19,11 @@ export * from './support.ts'
 export * from './types.ts'
 export * from './version.ts'
 
-import { GH_ACTIONS } from './actions.ts'
 import { platformRefusal } from './platform.ts'
 import { PACKAGE_VERSION } from './version.ts'
 
-/** Commands implemented by the container-side package before catalog forwarding. */
-const CLIENT_NATIVE_COMMANDS = [
+/** Commands implemented by the container-side package. */
+export const CLIENT_COMMANDS = [
   'setup',
   'probe',
   'logs',
@@ -36,17 +35,6 @@ const CLIENT_NATIVE_COMMANDS = [
   'repo',
   'gh',
 ] as const
-
-const catalogCommands = [
-  ...new Set(
-    Object.values(GH_ACTIONS)
-      .map(action => action.command[0])
-      .filter((domain): domain is string => domain !== undefined),
-  ),
-].filter(domain => !CLIENT_NATIVE_COMMANDS.some(command => command === domain))
-
-/** Commands implemented by the container-side package, including catalogued domains it forwards. */
-export const CLIENT_COMMANDS: readonly string[] = [...CLIENT_NATIVE_COMMANDS, ...catalogCommands]
 
 /** Commands implemented by the host-side package. */
 export const HOST_COMMANDS = [

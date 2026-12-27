@@ -7,7 +7,12 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { runClient } from '../../packages/client/src/index.ts'
-import { primaryFromEnv, type Primary } from '../../packages/client/src/primary.ts'
+import {
+  GH_PRIMARY,
+  primaryCatalogDomains,
+  primaryFromEnv,
+  type Primary,
+} from '../../packages/client/src/primary.ts'
 import { runCli } from '../../packages/core/src/index.ts'
 import { clientEnv, tryRunAsync } from '../common/run.ts'
 
@@ -108,6 +113,42 @@ describe('the primary dispatch seam', () => {
     })
     assert.equal(result, 1)
     assert.deepEqual(calls, [])
+  })
+
+  it('derives catalog domains from the selected primary', () => {
+    const custom: Primary = {
+      name: 'custom',
+      catalog: {
+        domains: new Set(['widgets']),
+        hasAction: name => name === 'widgets:list',
+      },
+      run: async () => 0,
+    }
+    assert.deepEqual(primaryCatalogDomains({ GCB_PRIMARY: 'custom' }, { gh: GH_PRIMARY, custom }), [
+      'widgets',
+    ])
+    assert.ok(
+      primaryCatalogDomains({ GCB_PRIMARY: 'missing' }, { gh: GH_PRIMARY }).includes('search'),
+    )
+  })
+
+  it('sends another primary catalog domain through that primary', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: {
+        domains: new Set(['widgets']),
+        hasAction: name => name === 'widgets:list',
+      },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['widgets', 'list'], custom), 7)
+    assert.deepEqual(calls, [['widgets', 'list']])
+    assert.equal(await runClient(['widgets', 'nonesuch'], custom), 1)
+    assert.deepEqual(calls, [['widgets', 'list']])
   })
 
   it('selects the configured primary from a registry', () => {

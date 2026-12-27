@@ -6,7 +6,7 @@
 import { CLIENT_COMMANDS, GH_ACTIONS, isGhCommandDomain } from 'gcb-core'
 import type { CommandBackend } from 'gcb-core'
 
-import type { Primary } from './primary.ts'
+import { primaryCatalogDomains, type Primary } from './primary.ts'
 
 export { runHelper } from './helper.ts'
 
@@ -152,6 +152,26 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         }
         return (await choose()).run(argv)
       }
+      if (command !== undefined) {
+        const domains = primary?.catalog?.domains ?? new Set(primaryCatalogDomains())
+        if (domains.has(command)) {
+          const selected = await choose()
+          const sub = rest[0]
+          if (
+            sub === undefined ||
+            rest.includes('--help') ||
+            rest.includes('-h') ||
+            selected.catalog === undefined ||
+            selected.catalog.hasAction(`${command}:${sub}`)
+          ) {
+            return selected.run(argv)
+          }
+          process.stderr.write(
+            `error: unknown ${selected.name} action ${JSON.stringify(`${command}:${sub}`)}\n`,
+          )
+          return 1
+        }
+      }
       process.stderr.write(`gcb: unknown client command \`${command ?? ''}\`.\n`)
       return 1
     }
@@ -160,7 +180,14 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
 
 export const clientBackend: CommandBackend = {
   role: 'client',
-  commands: CLIENT_COMMANDS,
+  get commands() {
+    return [
+      ...CLIENT_COMMANDS,
+      ...primaryCatalogDomains().filter(
+        domain => !CLIENT_COMMANDS.some(command => command === domain),
+      ),
+    ]
+  },
   help: CLIENT_HELP,
   run: runClient,
 }
