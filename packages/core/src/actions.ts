@@ -119,6 +119,11 @@ export interface GhAction {
    * on.
    */
   readonly repoOptional?: true
+  /**
+   * Whether the `allowFork` opt-in may admit this action on the parent/source of an allowlisted
+   * public fork. Defaults to true; repository creation sets false and needs a direct allowlist.
+   */
+  readonly allowFork?: boolean
   /** The action requires `--as-user`; the app identity cannot run it. */
   readonly personOnly?: true
   /**
@@ -486,6 +491,7 @@ const REPO_FORK: GhAction = {
   permissions: {},
   timeoutSeconds: 120,
   appUser: true,
+  allowFork: false,
   personOnly: true,
   repoPositional: 'repository',
   hostFromOrigin: true,

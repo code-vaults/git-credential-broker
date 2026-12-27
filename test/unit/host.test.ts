@@ -1404,6 +1404,48 @@ describe('the host broker repo:fork action', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('does not admit repo:fork through allowFork', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-allow-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = join(root, 'broker.config.yml')
+    writeFileSync(
+      config,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: static\n    username: x\n    password: y\n    allowFork: true\n    allow:\n      - alice/widget\n`,
+      'utf8',
+    )
+    const dir = channelDir(join(repo, '.git'))
+    const marker = join(root, 'ran')
+    const command = join(root, 'not-gh')
+    writeFileSync(command, '#!/bin/sh\ntouch ' + marker + '\nexit 1\n', 'utf8')
+    chmodSync(command, 0o755)
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'repo:fork',
+        repo: 'acme/widget',
+        host: 'github.com',
+        values: { repository: 'acme/widget' },
+        account: 'alice',
+      })
+      const code = await runHostBroker([
+        '--repo',
+        repo,
+        '--command',
+        command,
+        '--config',
+        config,
+        '--once',
+      ])
+      assert.equal(code, 0)
+      assert.match(readResult(dir, id)?.error ?? '', /not in the allowlist/u)
+      assert.equal(existsSync(marker), false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('a review whose temp directory cannot be made', () => {

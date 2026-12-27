@@ -125,7 +125,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   private repositories; the socket route's app identity may still fall back to a metadata-only
   installation token when the token is absent. Allowlisted repositories and fork-admitted actions
   that are not repository-optional keep the ordinary app/person/host account path;
-  repository-optional searches are not admitted by `allowFork`. The host route does not admit
+  repository-optional searches are not admitted by `allowFork`, and repository creation
+  (`repo:fork`) needs a direct allowlist entry rather than lineage admission. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On
   GitHub Enterprise Server the public OAuth token cannot be used because `publicClientId` is
   `github.com`-only. A global search runs only with the public OAuth token; explicit

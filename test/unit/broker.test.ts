@@ -1150,6 +1150,36 @@ describe('broker actions', () => {
     assert.equal(called, false)
   })
 
+  it('does not admit repo:fork through allowFork', async () => {
+    let forkChecked = false
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        forkChecked = true
+        return true
+      },
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, { allowFork: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/widget',
+      ghAction: 'repo:fork',
+      values: { repository: 'acme/widget' },
+      identity: 'user',
+    })
+    assert.equal(response.ok, false)
+    assert.equal(response.code, 'repo-not-allowed')
+    assert.equal(forkChecked, false)
+    assert.equal(called, false)
+  })
+
   it('lets a later fork entry win after an earlier check fails', async () => {
     let called = false
     const provider: Provider = {

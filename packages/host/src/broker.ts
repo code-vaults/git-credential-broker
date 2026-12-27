@@ -347,6 +347,7 @@ export function createRequestHandler(
       !allowedRepo &&
       message['op'] === 'action' &&
       requestedSpec?.repoOptional !== true &&
+      requestedSpec?.allowFork !== false &&
       block.allowFork === true &&
       provider.isForkOf !== undefined
     ) {

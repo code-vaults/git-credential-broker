@@ -1671,6 +1671,7 @@ async function openOne(
     if (
       !repoAllowed(hostBlock.allow, targetRepo) &&
       action.repoOptional !== true &&
+      action.allowFork !== false &&
       hostBlock.allowFork === true
     ) {
       allowedByFork = await forkAllows(
