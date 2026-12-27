@@ -3,7 +3,7 @@
  *
  * The host commands are not imported here; installing `gcb-client` never pulls `yaml`.
  */
-import { CLIENT_COMMANDS, GH_ACTIONS } from 'gcb-core'
+import { CLIENT_COMMANDS, GH_ACTIONS, isGhCommandDomain } from 'gcb-core'
 import type { CommandBackend } from 'gcb-core'
 
 import type { Primary } from './primary.ts'
@@ -42,6 +42,7 @@ Commands
   discussion Run a discussion action: ${cataloguedSubcommands('discussion')}
   repo       Create a fork as a person: fork
   gh         Run a catalogued GitHub action through the broker
+             Other catalogued domains (such as search) are shorthands for gcb gh.
 
 As a git credential helper
   gcb get|store|erase    # what git calls; store and erase are no-ops
@@ -128,11 +129,19 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         return (await import('./commands/gh.ts')).runGh(['discussion', ...rest])
       }
       return (await choose()).run(['discussion', ...rest])
-    case 'repo':
+    case 'repo': {
+      const sub = rest[0]
+      if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
+        return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
+      }
       return (await import('./commands/repo.ts')).runRepo(rest)
+    }
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default:
+      if (command !== undefined && isGhCommandDomain(command)) {
+        return (await import('./commands/gh.ts')).runGh(argv)
+      }
       process.stderr.write(`gcb: unknown client command \`${command ?? ''}\`.\n`)
       return 1
   }

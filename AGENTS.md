@@ -93,7 +93,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   action only with that command’s GitHub endpoint documentation and a test. Catalogued client
   subcommands dispatch through one primary adapter (`GCB_PRIMARY`, default `gh`); an unsupported
   primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
-  second forwarding layer. `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
+  second forwarding layer. Any catalogued domain without a native command is forwarded the same
+  way (`gcb search code ...`), and a native domain forwards catalogued subcommands it does not
+  handle itself (for example `gcb repo file ...`). `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
   `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
   broker routes, including the host's flag-only review path; `denyApprove` matches repository

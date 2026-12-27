@@ -958,7 +958,7 @@ describe('gcb gh', () => {
     }
   })
 
-  it('routes pr, run and issue subcommands through the gh action', async () => {
+  it('routes catalogued commands through the gh action', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-shorthand-'))
     const socketPath = path.join(root, 'broker.sock')
     const block: StaticHostConfig = { provider: 'static', allow: ['acme/widget'] }
@@ -1020,7 +1020,37 @@ describe('gcb gh', () => {
         socketPath,
       ])
       assert.equal(issue.status, 0)
-      assert.deepEqual(actions, ['pr:view', 'pr:close', 'run:list', 'issue:create'])
+      const search = await runClient([
+        'search',
+        'code',
+        'deque',
+        '--repo',
+        'acme/widget',
+        '--socket',
+        socketPath,
+      ])
+      assert.equal(search.status, 0)
+      const repoFile = await runClient([
+        'repo',
+        'file',
+        '--ref',
+        'a'.repeat(40),
+        '--path',
+        'README.md',
+        '--repo',
+        'acme/widget',
+        '--socket',
+        socketPath,
+      ])
+      assert.equal(repoFile.status, 0)
+      assert.deepEqual(actions, [
+        'pr:view',
+        'pr:close',
+        'run:list',
+        'issue:create',
+        'search:code',
+        'repo:file',
+      ])
     } finally {
       await broker.close()
       fs.rmSync(root, { recursive: true, force: true })

@@ -144,6 +144,9 @@ catalog does not expose `--web`.
 `gcb pr view 12`, `gcb pr close 12`, `gcb run list`,
 `gcb issue create --repo owner/name --title "A title" --body "A body"`,
 `gcb discussion create --category "Q&A" --title "A question" --body "Details"`.
+The same rule covers every other catalogued action not implemented natively: `gcb search code ...`,
+`gcb auth status ...` and `gcb repo file|compare ...` all forward to `gcb gh` without the explicit
+`gh` word.
 Catalogued actions dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails closed).
 The flag-only `gcb pr` form
 described below is still what runs the lifecycle `gh` cannot express (opening as a person, review

@@ -257,7 +257,8 @@ export const GH_USAGE = `Usage: gcb gh <domain> <command> [options]
 
 Run a catalogued GitHub action through the broker.
 gcb pr <subcommand>, gcb run <subcommand>, gcb issue <subcommand> and gcb discussion <subcommand>
-are shorthands for the same actions.
+are shorthands for the same actions; so is any other catalogued domain without a native command,
+for example gcb search code.
 
 Common
   -R, --repo <owner/name>  Repository the action belongs to (default: origin remote;

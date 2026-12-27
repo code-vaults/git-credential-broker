@@ -19,6 +19,7 @@ export * from './support.ts'
 export * from './types.ts'
 export * from './version.ts'
 
+import { isGhCommandDomain } from './actions.ts'
 import { platformRefusal } from './platform.ts'
 import { PACKAGE_VERSION } from './version.ts'
 
@@ -124,6 +125,10 @@ export async function runCli(argv: readonly string[], backend: CommandBackend): 
       `gcb: \`${command}\` is a ${otherRole} command; install gcb-${otherRole} on the ${otherRole}.\n`,
     )
     return 1
+  }
+
+  if (backend.role === 'client' && isGhCommandDomain(command)) {
+    return backend.run(argv)
   }
 
   process.stderr.write(`gcb: unknown command \`${command}\`.\n\n${backend.help}\n`)
