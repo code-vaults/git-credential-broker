@@ -203,6 +203,7 @@ describe('the host request channel', () => {
     assert.equal(readRequest(dir, invalid), undefined)
     assert.equal(claimRequest(dir, invalid), undefined)
     assert.equal(existsSync(join(dir, `${invalid}.json`)), false)
+    assert.equal(existsSync(join(dir, `${invalid}.json.working`)), false)
     removeRequest(dir, invalid)
 
     const valid = 'explicit-pr'
