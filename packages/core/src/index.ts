@@ -19,12 +19,12 @@ export * from './support.ts'
 export * from './types.ts'
 export * from './version.ts'
 
-import { isGhCommandDomain } from './actions.ts'
+import { GH_ACTIONS } from './actions.ts'
 import { platformRefusal } from './platform.ts'
 import { PACKAGE_VERSION } from './version.ts'
 
-/** Commands implemented by the container-side package. */
-export const CLIENT_COMMANDS = [
+/** Commands implemented by the container-side package before catalog forwarding. */
+const CLIENT_NATIVE_COMMANDS = [
   'setup',
   'probe',
   'logs',
@@ -36,6 +36,17 @@ export const CLIENT_COMMANDS = [
   'repo',
   'gh',
 ] as const
+
+const catalogCommands = [
+  ...new Set(
+    Object.values(GH_ACTIONS)
+      .map(action => action.command[0])
+      .filter((domain): domain is string => domain !== undefined),
+  ),
+].filter(domain => !CLIENT_NATIVE_COMMANDS.some(command => command === domain))
+
+/** Commands implemented by the container-side package, including catalogued domains it forwards. */
+export const CLIENT_COMMANDS: readonly string[] = [...CLIENT_NATIVE_COMMANDS, ...catalogCommands]
 
 /** Commands implemented by the host-side package. */
 export const HOST_COMMANDS = [
@@ -125,10 +136,6 @@ export async function runCli(argv: readonly string[], backend: CommandBackend): 
       `gcb: \`${command}\` is a ${otherRole} command; install gcb-${otherRole} on the ${otherRole}.\n`,
     )
     return 1
-  }
-
-  if (backend.role === 'client' && isGhCommandDomain(command)) {
-    return backend.run(argv)
   }
 
   process.stderr.write(`gcb: unknown command \`${command}\`.\n\n${backend.help}\n`)

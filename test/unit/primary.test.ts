@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { runClient } from '../../packages/client/src/index.ts'
 import { primaryFromEnv, type Primary } from '../../packages/client/src/primary.ts'
+import { runCli } from '../../packages/core/src/index.ts'
 import { clientEnv, tryRunAsync } from '../common/run.ts'
 
 const CLIENT_BIN = fileURLToPath(new URL('../../packages/client/bin/gcb.js', import.meta.url))
@@ -81,6 +82,32 @@ describe('the primary dispatch seam', () => {
       '--repo',
       'acme/widget',
     ])
+  })
+
+  it('rejects an unknown catalog subcommand before the selected primary', async () => {
+    const result = await tryRunAsync(
+      process.execPath,
+      ['--conditions=development', CLIENT_BIN, 'search', 'nonesuch'],
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /unknown gh action "search:nonesuch"/u)
+    assert.doesNotMatch(result.stderr, /unsupported primary/u)
+  })
+
+  it('keeps catalog domains behind each backend command declaration', async () => {
+    const calls: string[][] = []
+    const result = await runCli(['search', 'code', 'deque'], {
+      role: 'client',
+      commands: ['gh'],
+      help: '',
+      run: async argv => {
+        calls.push([...argv])
+        return 0
+      },
+    })
+    assert.equal(result, 1)
+    assert.deepEqual(calls, [])
   })
 
   it('selects the configured primary from a registry', () => {
