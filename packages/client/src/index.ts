@@ -132,7 +132,10 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
     case 'repo': {
       const sub = rest[0]
       if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
-        return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
+        if (await actionAsksHelp('repo', sub, rest)) {
+          return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
+        }
+        return (await choose()).run(['repo', ...rest])
       }
       return (await import('./commands/repo.ts')).runRepo(rest)
     }
@@ -140,7 +143,10 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await import('./commands/gh.ts')).runGh(rest)
     default:
       if (command !== undefined && isGhCommandDomain(command)) {
-        return (await import('./commands/gh.ts')).runGh(argv)
+        if (await actionAsksHelp(command, rest[0], rest)) {
+          return (await import('./commands/gh.ts')).runGh(argv)
+        }
+        return (await choose()).run(argv)
       }
       process.stderr.write(`gcb: unknown client command \`${command ?? ''}\`.\n`)
       return 1

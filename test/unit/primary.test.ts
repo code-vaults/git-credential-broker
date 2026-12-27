@@ -53,6 +53,36 @@ describe('the primary dispatch seam', () => {
     ])
   })
 
+  it('sends catalogued action domains through the selected primary', async () => {
+    const search = recorder()
+    assert.equal(
+      await runClient(['search', 'code', 'deque', '--repo', 'acme/widget'], search.primary),
+      7,
+    )
+    assert.deepEqual(search.calls[0]?.argv, ['search', 'code', 'deque', '--repo', 'acme/widget'])
+  })
+
+  it('sends catalogued subcommands of native domains through the selected primary', async () => {
+    const repo = recorder()
+    assert.equal(
+      await runClient(
+        ['repo', 'file', '--ref', 'a'.repeat(40), '--path', 'README.md', '--repo', 'acme/widget'],
+        repo.primary,
+      ),
+      7,
+    )
+    assert.deepEqual(repo.calls[0]?.argv, [
+      'repo',
+      'file',
+      '--ref',
+      'a'.repeat(40),
+      '--path',
+      'README.md',
+      '--repo',
+      'acme/widget',
+    ])
+  })
+
   it('selects the configured primary from a registry', () => {
     const fake = recorder().primary
     assert.equal(primaryFromEnv({ GCB_PRIMARY: 'fake' }, { gh: fake, fake }), fake)
@@ -69,6 +99,9 @@ describe('the primary dispatch seam', () => {
       ['issue', 'edit', '--help'],
       ['issue', 'view', '--help'],
       ['run', '--help'],
+      ['search', '--help'],
+      ['search', 'code', '--help'],
+      ['repo', 'file', '--help'],
     ]) {
       const result = await tryRunAsync(
         process.execPath,
