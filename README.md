@@ -115,7 +115,9 @@ The image's `CMD` starts `gcb daemon`; the rendered command runs that installed 
 `sh -c` wrapper that applies `GCB_PROXY`. See [DEVELOPMENT.md](DEVELOPMENT.md#use-your-build).
 
 Debian packages use the Aliyun mirror by default in this image; pass
-`--build-arg APT_MIRROR=<host>` to build against another mirror.
+`--build-arg APT_MIRROR=<host>` to build against another mirror. npm packages and the Yarn
+Corepack downloads use the npmmirror default; pass `--build-arg NPM_REGISTRY=<registry>` to build
+against another registry (the release pipeline passes the official one).
 
 The image installs `gh` from GitHub's stable apt repository; the version comparison and why the
 Debian package is not used are recorded in
