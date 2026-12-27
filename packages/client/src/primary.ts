@@ -30,7 +30,7 @@ export interface Primary {
   run(argv: readonly string[], options?: PrimaryRunOptions): Promise<number>
 }
 
-const GH_CATALOG: PrimaryCatalog = {
+export const GH_CATALOG: PrimaryCatalog = {
   domains: new Set(
     Object.values(GH_ACTIONS)
       .map(action => action.command[0])
@@ -63,9 +63,9 @@ export function primaryFromEnv(
   env: NodeJS.ProcessEnv = process.env,
   primaries: Readonly<Record<string, Primary>> = DEFAULT_PRIMARIES,
 ): Primary {
-  const configured = env['GCB_PRIMARY'] ?? GH_PRIMARY.name
-  const selected = Object.hasOwn(primaries, configured) ? primaries[configured] : undefined
+  const selected = resolvePrimary(env, primaries)
   if (selected === undefined) {
+    const configured = env['GCB_PRIMARY'] ?? GH_PRIMARY.name
     const available = Object.keys(primaries).join(', ')
     fail(`unsupported primary ${JSON.stringify(configured)}; available: ${available}`)
   }
@@ -73,9 +73,25 @@ export function primaryFromEnv(
 }
 
 /**
+ * Resolve the configured primary without terminating the process.
+ *
+ * @param env - The environment to read `GCB_PRIMARY` from.
+ * @param primaries - The available adapters, keyed by name.
+ * @returns The selected primary, or undefined when the configured name is not registered.
+ */
+export function resolvePrimary(
+  env: NodeJS.ProcessEnv = process.env,
+  primaries: Readonly<Record<string, Primary>> = DEFAULT_PRIMARIES,
+): Primary | undefined {
+  const configured = env['GCB_PRIMARY'] ?? GH_PRIMARY.name
+  return Object.hasOwn(primaries, configured) ? primaries[configured] : undefined
+}
+
+/**
  * Top-level catalog domains for the configured primary.
  *
- * An unknown primary falls back to the `gh` catalog so help and native commands stay available; the
+ * A registered primary exposes its own catalog, or no forwarded domains when it has none. An
+ * unknown primary falls back to the `gh` catalog so help and native commands stay available; the
  * executable path still fails closed when it selects the unknown primary.
  *
  * @param env - The environment to read `GCB_PRIMARY` from.
@@ -86,7 +102,9 @@ export function primaryCatalogDomains(
   env: NodeJS.ProcessEnv = process.env,
   primaries: Readonly<Record<string, Primary>> = DEFAULT_PRIMARIES,
 ): readonly string[] {
-  const configured = env['GCB_PRIMARY'] ?? GH_PRIMARY.name
-  const selected = Object.hasOwn(primaries, configured) ? primaries[configured] : undefined
-  return [...(selected?.catalog ?? GH_CATALOG).domains]
+  const selected = resolvePrimary(env, primaries)
+  if (selected !== undefined) {
+    return [...(selected.catalog?.domains ?? [])]
+  }
+  return [...GH_CATALOG.domains]
 }

@@ -6,7 +6,13 @@
 import { CLIENT_COMMANDS, GH_ACTIONS, isGhCommandDomain } from 'gcb-core'
 import type { CommandBackend } from 'gcb-core'
 
-import { primaryCatalogDomains, type Primary } from './primary.ts'
+import {
+  GH_CATALOG,
+  primaryCatalogDomains,
+  resolvePrimary,
+  type Primary,
+  type PrimaryCatalog,
+} from './primary.ts'
 
 export { runHelper } from './helper.ts'
 
@@ -71,6 +77,18 @@ async function actionAsksHelp(
 export async function runClient(argv: readonly string[], primary?: Primary): Promise<number> {
   const choose = async (): Promise<Primary> =>
     primary ?? (await import('./primary.ts')).primaryFromEnv()
+  const envPrimary = primary === undefined ? resolvePrimary() : undefined
+  const selectedPrimary = primary ?? envPrimary
+  const catalog: PrimaryCatalog | undefined =
+    primary === undefined
+      ? envPrimary === undefined
+        ? GH_CATALOG
+        : envPrimary.catalog
+      : (primary.catalog ?? GH_CATALOG)
+  const unknownAction = (name: string, actionName: string): number => {
+    process.stderr.write(`error: unknown ${name} action ${JSON.stringify(actionName)}\n`)
+    return 1
+  }
   const [command, ...rest] = argv
   switch (command) {
     case 'setup':
@@ -131,8 +149,9 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await choose()).run(['discussion', ...rest])
     case 'repo': {
       const sub = rest[0]
-      if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
-        if (await actionAsksHelp('repo', sub, rest)) {
+      const actionName = sub !== undefined && !sub.startsWith('-') ? `repo:${sub}` : undefined
+      if (actionName !== undefined && catalog?.hasAction(actionName) === true) {
+        if (catalog === GH_CATALOG && (await actionAsksHelp('repo', sub, rest))) {
           return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
         }
         return (await choose()).run(['repo', ...rest])
@@ -142,7 +161,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {
-      if (command !== undefined && isGhCommandDomain(command)) {
+      if (command !== undefined && isGhCommandDomain(command) && catalog === GH_CATALOG) {
         const sub = rest[0]
         if (await actionAsksHelp(command, sub, rest)) {
           return (await import('./commands/gh.ts')).runGh(argv)
@@ -153,23 +172,14 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         return (await choose()).run(argv)
       }
       if (command !== undefined) {
-        const domains = primary?.catalog?.domains ?? new Set(primaryCatalogDomains())
-        if (domains.has(command)) {
-          const selected = await choose()
-          const sub = rest[0]
-          if (
-            sub === undefined ||
-            rest.includes('--help') ||
-            rest.includes('-h') ||
-            selected.catalog === undefined ||
-            selected.catalog.hasAction(`${command}:${sub}`)
-          ) {
-            return selected.run(argv)
+        const sub = rest[0]
+        const actionName =
+          sub !== undefined && !sub.startsWith('-') ? `${command}:${sub}` : undefined
+        if (catalog?.domains.has(command) === true) {
+          if (actionName !== undefined && catalog.hasAction(actionName) !== true) {
+            return unknownAction(selectedPrimary?.name ?? 'primary', actionName)
           }
-          process.stderr.write(
-            `error: unknown ${selected.name} action ${JSON.stringify(`${command}:${sub}`)}\n`,
-          )
-          return 1
+          return (await choose()).run(argv)
         }
       }
       process.stderr.write(`gcb: unknown client command \`${command ?? ''}\`.\n`)

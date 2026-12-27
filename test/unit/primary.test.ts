@@ -130,6 +130,8 @@ describe('the primary dispatch seam', () => {
     assert.ok(
       primaryCatalogDomains({ GCB_PRIMARY: 'missing' }, { gh: GH_PRIMARY }).includes('search'),
     )
+    const bare: Primary = { name: 'bare', run: async () => 0 }
+    assert.deepEqual(primaryCatalogDomains({ GCB_PRIMARY: 'bare' }, { bare, gh: GH_PRIMARY }), [])
   })
 
   it('sends another primary catalog domain through that primary', async () => {
@@ -149,6 +151,49 @@ describe('the primary dispatch seam', () => {
     assert.deepEqual(calls, [['widgets', 'list']])
     assert.equal(await runClient(['widgets', 'nonesuch'], custom), 1)
     assert.deepEqual(calls, [['widgets', 'list']])
+  })
+
+  it('uses the selected catalog for GitHub-domain shorthands', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: {
+        domains: new Set(['search', 'repo']),
+        hasAction: name => name === 'search:widgets' || name === 'repo:widgets',
+      },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['search', 'widgets'], custom), 7)
+    assert.equal(await runClient(['repo', 'widgets'], custom), 7)
+    assert.deepEqual(calls, [
+      ['search', 'widgets'],
+      ['repo', 'widgets'],
+    ])
+    assert.equal(await runClient(['search', 'code'], custom), 1)
+    assert.deepEqual(calls, [
+      ['search', 'widgets'],
+      ['repo', 'widgets'],
+    ])
+  })
+
+  it('rejects an unknown action with help before an injected primary runs', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: {
+        domains: new Set(['widgets']),
+        hasAction: name => name === 'widgets:list',
+      },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['widgets', 'nonesuch', '--help'], custom), 1)
+    assert.deepEqual(calls, [])
   })
 
   it('selects the configured primary from a registry', () => {
