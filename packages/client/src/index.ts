@@ -6,7 +6,13 @@
 import { CLIENT_COMMANDS, GH_ACTIONS } from 'gcb-core'
 import type { CommandBackend } from 'gcb-core'
 
-import type { Primary } from './primary.ts'
+import {
+  GH_CATALOG,
+  primaryCatalogDomains,
+  resolvePrimary,
+  type Primary,
+  type PrimaryCatalog,
+} from './primary.ts'
 
 export { runHelper } from './helper.ts'
 
@@ -42,6 +48,7 @@ Commands
   discussion Run a discussion action: ${cataloguedSubcommands('discussion')}
   repo       Create a fork as a person: fork
   gh         Run a catalogued GitHub action through the broker
+             Other catalogued domains (such as search) are shorthands for gcb gh.
 
 As a git credential helper
   gcb get|store|erase    # what git calls; store and erase are no-ops
@@ -70,6 +77,13 @@ async function actionAsksHelp(
 export async function runClient(argv: readonly string[], primary?: Primary): Promise<number> {
   const choose = async (): Promise<Primary> =>
     primary ?? (await import('./primary.ts')).primaryFromEnv()
+  const envPrimary = primary === undefined ? resolvePrimary() : undefined
+  const catalog: PrimaryCatalog | undefined =
+    primary === undefined
+      ? envPrimary === undefined
+        ? GH_CATALOG
+        : envPrimary.catalog
+      : (primary.catalog ?? GH_CATALOG)
   const [command, ...rest] = argv
   switch (command) {
     case 'setup':
@@ -128,19 +142,50 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         return (await import('./commands/gh.ts')).runGh(['discussion', ...rest])
       }
       return (await choose()).run(['discussion', ...rest])
-    case 'repo':
+    case 'repo': {
+      const sub = rest[0]
+      if (catalog === GH_CATALOG && sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
+        if (await actionAsksHelp('repo', sub, rest)) {
+          return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
+        }
+        return (await choose()).run(['repo', ...rest])
+      }
       return (await import('./commands/repo.ts')).runRepo(rest)
+    }
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
-    default:
+    default: {
+      if (command !== undefined && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
+        const sub = rest[0]
+        if (await actionAsksHelp(command, sub, rest)) {
+          return (await import('./commands/gh.ts')).runGh(argv)
+        }
+        if (sub === undefined || !Object.hasOwn(GH_ACTIONS, `${command}:${sub}`)) {
+          return (await import('./commands/gh.ts')).runGh(argv)
+        }
+        return (await choose()).run(argv)
+      }
+      if (command !== undefined) {
+        if (catalog?.domains.has(command) === true) {
+          return (await choose()).run(argv)
+        }
+      }
       process.stderr.write(`gcb: unknown client command \`${command ?? ''}\`.\n`)
       return 1
+    }
   }
 }
 
 export const clientBackend: CommandBackend = {
   role: 'client',
-  commands: CLIENT_COMMANDS,
+  get commands() {
+    return [
+      ...CLIENT_COMMANDS,
+      ...primaryCatalogDomains().filter(
+        domain => !CLIENT_COMMANDS.some(command => command === domain),
+      ),
+    ]
+  },
   help: CLIENT_HELP,
   run: runClient,
 }

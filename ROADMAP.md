@@ -236,9 +236,10 @@ host_broker:
     `app`, `host`, `config`, `version`, `help`);
   - `gcb gh …` explicit;
   - `gcb pr view …`, `gcb run view …`, `gcb issue create …` etc. resolve to the `gh`
-    subcommand. (Wired: any `pr` subcommand the catalog has, plus `run` and `issue`; the
-    flag-only `gcb pr` stays for the lifecycle `gh` cannot express, and `--close` refuses with a
-    pointer at `gcb gh pr close`.)
+    subcommand. (Wired: any catalogued action without a native handler, including `search`,
+    `auth`, `label`, `release`, `workflow` and `repo file/compare`, plus
+    `pr`/`run`/`issue`/`discussion`; the flag-only `gcb pr` stays for the lifecycle `gh` cannot
+    express, and `--close` refuses with a pointer at `gcb gh pr close`.)
 - [x] Decided not to remove them: `gcb logs` is kept because a job id and a run id are different
       inputs; `gcb pr` remains for the flag-only lifecycle (`--reply-to`, `--resolve`, `--edit`,
       `--comment`) that the catalog does not express as subcommands.
