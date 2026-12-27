@@ -15,12 +15,13 @@ ARG NPM_REGISTRY
 WORKDIR /src
 # Node 26 no longer ships corepack; the package still provides it. Corepack and Yarn resolve through
 # the npm mirror: Corepack does not read proxy variables Docker passes unless NODE_USE_ENV_PROXY is
-# set, so a build host whose direct egress is reset would stall on repo.yarnpkg.com.
+# set, so a build host whose direct egress is reset would stall on repo.yarnpkg.com. The Corepack
+# version is pinned and kept current by the custom manager in .renovaterc.
 ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
   COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
   NPM_CONFIG_REGISTRY=${NPM_REGISTRY} \
   YARN_NPM_REGISTRY_SERVER=${NPM_REGISTRY}
-RUN npm install -g corepack && corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json yarn.lock .yarnrc.yml tsconfig.json tsconfig.build.base.json tsconfig.build.json ./
 COPY packages ./packages
 COPY scripts ./scripts
