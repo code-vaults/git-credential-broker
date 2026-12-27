@@ -3,6 +3,10 @@
  * selected primary decides how the action runs.
  */
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -180,6 +184,44 @@ describe('the primary dispatch seam', () => {
     assert.equal(await runClient(['repo', 'fork', '--help'], custom), 0)
     assert.equal(await runClient(['repo', '--help'], custom), 0)
     assert.deepEqual(calls, [])
+  })
+
+  it('runs a flag-first repo fork natively even when a custom catalog claims repo', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: { domains: new Set(['repo']) },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
+    }
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-primary-fork-'))
+    const socketPath = path.join(root, 'broker.sock')
+    let seen: Record<string, unknown> = {}
+    const server = net.createServer(socket => {
+      socket.once('data', chunk => {
+        seen = JSON.parse(chunk.toString().split('\n')[0] ?? '{}') as Record<string, unknown>
+        socket.end(JSON.stringify({ ok: true, prUrl: 'https://github.com/me/widget' }) + '\n')
+      })
+    })
+    await new Promise<void>(resolve => server.listen(socketPath, resolve))
+    try {
+      assert.equal(
+        await runClient(
+          ['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user', '--socket', socketPath],
+          custom,
+        ),
+        0,
+      )
+      assert.equal(seen['action'], 'fork')
+      assert.equal(seen['identity'], 'user')
+      assert.equal(seen['path'], 'acme/widget')
+      assert.deepEqual(calls, [])
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('forwards custom primary arguments without validating its grammar', async () => {
