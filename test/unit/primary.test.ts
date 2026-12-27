@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { runClient } from '../../packages/client/src/index.ts'
+import { clientHelp, runClient } from '../../packages/client/src/index.ts'
 import {
   GH_CATALOG,
   GH_PRIMARY,
@@ -169,6 +169,33 @@ describe('the primary dispatch seam', () => {
     ])
   })
 
+  it('builds top-level help from the selected primary catalog', () => {
+    const ghHelp = clientHelp(GH_CATALOG)
+    assert.match(ghHelp, /Catalogued gh actions \(shorthands for gcb gh\)/u)
+    assert.match(ghHelp, /repo\s+file\|compare\|fork/u)
+    assert.match(ghHelp, /issue\s+create\|edit\|/u)
+
+    const custom = clientHelp({ domains: new Set(['widgets']) })
+    assert.match(custom, /Catalogued domains declared by the selected primary/u)
+    assert.match(custom, /\n {2}widgets\n/u)
+    assert.doesNotMatch(custom, /Catalogued gh actions/u)
+    assert.doesNotMatch(custom, /repo\s+file\|compare\|fork/u)
+
+    const bare = clientHelp(undefined)
+    assert.match(bare, /declares no catalogued domains/u)
+  })
+
+  it('shows the gh catalog in top-level help when the configured primary is unknown', async () => {
+    const result = await tryRunAsync(
+      process.execPath,
+      ['--conditions=development', CLIENT_BIN, '--help'],
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
+    )
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /Catalogued gh actions/u)
+    assert.match(result.stdout, /issue\s+create\|edit\|/u)
+  })
+
   it('sends repo through the selected primary when its catalog claims repo', async () => {
     const calls: string[][] = []
     const custom: Primary = {
@@ -182,10 +209,47 @@ describe('the primary dispatch seam', () => {
     assert.equal(await runClient(['repo', 'fork', '--help'], custom), 7)
     assert.equal(await runClient(['repo', '--help'], custom), 7)
     assert.equal(await runClient(['repo', 'fork', 'acme/widget', '--as-user'], custom), 7)
+    assert.equal(
+      await runClient(['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user'], custom),
+      7,
+    )
     assert.deepEqual(calls, [
       ['repo', 'fork', '--help'],
       ['repo', '--help'],
       ['repo', 'fork', 'acme/widget', '--as-user'],
+      ['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user'],
+    ])
+  })
+
+  it('normalizes the legacy flag-first repo invocation for the built-in gh catalog', async () => {
+    const noProxy = recorder()
+    assert.equal(
+      await runClient(['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user'], noProxy.primary),
+      7,
+    )
+    assert.deepEqual(noProxy.calls[0]?.argv, [
+      'repo',
+      'fork',
+      '--no-proxy',
+      'acme/widget',
+      '--as-user',
+    ])
+
+    const host = recorder()
+    assert.equal(
+      await runClient(
+        ['repo', '--host', 'github.com', 'fork', '--as-user', 'acme/widget'],
+        host.primary,
+      ),
+      7,
+    )
+    assert.deepEqual(host.calls[0]?.argv, [
+      'repo',
+      'fork',
+      '--host',
+      'github.com',
+      '--as-user',
+      'acme/widget',
     ])
   })
 

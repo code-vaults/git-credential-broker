@@ -721,6 +721,15 @@ async function sweep(
       continue
     }
     const startedAt = Date.now()
+    if ('retired' in request) {
+      const error =
+        'fork requests are retired; upgrade the client and use the catalogued repo:fork action'
+      writeResult(dir, id, { error })
+      removeRequest(dir, id)
+      warn(`refused ${id}: ${error}`)
+      answered += 1
+      continue
+    }
     if (requestAge > ANSWER_TIMEOUT_MS) {
       const error = `request ${id} expired before the host claimed it`
       writeResult(dir, id, { error })

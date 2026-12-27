@@ -26,6 +26,8 @@ gcb setup
 
 `GCB_PRIMARY` selects the CLI adapter for catalogued shorthands. The default is `gh`; an unsupported
 name fails closed. `gcb gh` is the explicit `gh` route. The host broker still performs the action.
+Top-level `gcb --help` lists the selected primary's declared domains; `gcb <domain> --help` asks
+that primary for its commands.
 
 `gcb gh` accepts both person forms: bare `--as-user` for actions the app broker can run with the
 person identity, and `--as-user <login>` to run the catalogued action through the host broker with

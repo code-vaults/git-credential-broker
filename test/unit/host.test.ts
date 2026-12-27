@@ -33,6 +33,7 @@ import {
   listRequests,
   readHostBroker,
   readResult,
+  removeResult,
   writeHostBroker,
   writeRequest,
 } from '../../packages/core/src/host-request.ts'
@@ -537,6 +538,26 @@ describe('the host broker, once', () => {
     assert.equal(code, 0)
     assert.match(readResult(dir, id)?.error ?? '', /head branch/)
     assert.deepEqual(listRequests(dir), [], 'and it is dropped rather than retried forever')
+  })
+
+  it('answers a retired fork request explicitly instead of dropping it', async () => {
+    rmSync(argvFile, { force: true })
+    mkdirSync(dir, { recursive: true })
+    const id = 'legacy-fork'
+    writeFileSync(
+      join(dir, `${id}.json`),
+      JSON.stringify({ v: 1, id, kind: 'fork', repo: 'acme/widget', account: 'alice' }),
+    )
+    try {
+      const code = await runHostBroker(['--repo', repo, '--command', command, '--once'])
+      assert.equal(code, 0)
+      assert.match(readResult(dir, id)?.error ?? '', /fork requests are retired/u)
+      assert.equal(existsSync(argvFile), false, 'the program did not run')
+      assert.equal(listRequests(dir).includes(id), false)
+      assert.equal(existsSync(join(dir, `${id}.json.working`)), false)
+    } finally {
+      removeResult(dir, id)
+    }
   })
 })
 

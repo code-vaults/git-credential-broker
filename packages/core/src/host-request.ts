@@ -192,6 +192,14 @@ export type HostRequest =
   | HostActionRequest
   | HostPushRequest
 
+/** A retired request shape kept only so the host broker can refuse it instead of dropping it. */
+export interface RetiredHostRequest {
+  readonly retired: 'fork'
+}
+
+/** A claimed channel entry: work to do, or a retired request that still needs an answer. */
+export type ClaimedRequest = HostRequest | RetiredHostRequest
+
 /** What the host broker answered. */
 export interface HostResult {
   readonly number?: number
@@ -790,6 +798,10 @@ export function readRequest(dir: string, id: string): HostRequest | undefined {
       pid: parsed.pid,
     }
   }
+  // Only pull-request requests omit `kind` or spell it; any other unknown kind is not a request.
+  if (parsed.kind !== undefined && parsed.kind !== 'pull-request') {
+    return undefined
+  }
   if (typeof parsed.title !== 'string') {
     return undefined
   }
@@ -920,9 +932,10 @@ function pidAlive(pid: number): boolean {
  *
  * @param dir - The channel directory.
  * @param id - The request id.
- * @returns The request, or undefined when it was gone or is already claimed.
+ * @returns The request, a retired-shape marker, or undefined when it was gone or is already
+ *   claimed.
  */
-export function claimRequest(dir: string, id: string): HostRequest | undefined {
+export function claimRequest(dir: string, id: string): ClaimedRequest | undefined {
   const claimed = join(dir, `${id}.json.working`)
   try {
     renameSync(join(dir, `${id}.json`), claimed)
@@ -939,6 +952,10 @@ export function claimRequest(dir: string, id: string): HostRequest | undefined {
     // An unrecorded claim is left until the working file is old enough.
   }
   const request = readJson(claimed) as HostRequest | undefined
+  const rawKind = (request as { kind?: unknown } | undefined)?.kind
+  if (rawKind === 'fork') {
+    return { retired: 'fork' }
+  }
   // The channel is written by the container, so the shape is not a given: the host broker's own checks run on
   // this next, and a request missing a string field would make them index undefined and take it down.
   const shaped =
@@ -997,7 +1014,8 @@ export function claimRequest(dir: string, id: string): HostRequest | undefined {
                 !request.branch.includes(':') &&
                 (request.host === undefined ||
                   (typeof request.host === 'string' && HOST.test(request.host)))
-              : typeof request.title === 'string' &&
+              : (rawKind === undefined || rawKind === 'pull-request') &&
+                typeof request.title === 'string' &&
                 typeof request.body === 'string' &&
                 typeof request.head === 'string' &&
                 typeof request.base === 'string')

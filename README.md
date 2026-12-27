@@ -148,6 +148,8 @@ the selected primary (default `gh`) without the explicit `gh` word. The built-in
 lifecycle remains available independently of that shorthand.
 Catalogued shorthands dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails
 closed); `gcb gh` is the explicit `gh` route regardless of the selected primary.
+Top-level `gcb --help` follows the selected primary's declared domains; `gcb <domain> --help` asks
+that primary for its commands.
 The flag-only `gcb pr` form
 described below is still what runs the lifecycle `gh` cannot express (opening as a person, review
 threads); `gcb pr --close` is not accepted; use `gcb pr close <number>` (or `gcb gh pr close`).

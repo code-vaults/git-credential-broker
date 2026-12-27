@@ -397,7 +397,10 @@ export async function runGh(
     if (found === undefined) {
       fail('--repo is required when the checkout has no usable origin remote')
     }
-    if (found.host !== host.toLowerCase()) {
+    // `repo fork` has always been able to fork the origin repository on an explicit --host.
+    const hostOverride = hostOption ?? actionHost
+    const forkHostAllowed = domain === 'repo' && command === 'fork' && hostOverride !== undefined
+    if (found.host !== host.toLowerCase() && !forkHostAllowed) {
       fail(
         `the checkout's remote is on ${found.host}, but --host is ${host}; pass --repo or --host`,
       )

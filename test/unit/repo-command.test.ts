@@ -163,21 +163,48 @@ describe('gcb repo fork', () => {
       assert.deepEqual(server.seen[0]?.['values'], {})
 
       const explicitHost = await runClient(
-        [
-          'repo',
-          'fork',
-          'acme/widget',
-          '--as-user',
-          '--host',
-          'ghe.example',
-          '--socket',
-          socketPath,
-        ],
+        ['repo', 'fork', '--as-user', '--host', 'github.com', '--socket', socketPath],
         repo.root,
       )
       assert.equal(explicitHost.status, 0)
-      assert.equal(server.seen[1]?.['path'], 'acme/widget')
-      assert.equal(server.seen[1]?.['host'], 'ghe.example')
+      assert.equal(server.seen[1]?.['path'], 'Acme/Widget')
+      assert.equal(server.seen[1]?.['host'], 'github.com')
+    } finally {
+      await server.close()
+      repo.cleanup()
+    }
+  })
+
+  it('keeps the origin and host mismatch refusal for other actions', async () => {
+    const repo = checkout('https://ghe.example/Acme/Widget.git')
+    try {
+      const result = await runClient(['gh', 'pr', 'view', '1', '--host', 'github.com'], repo.root)
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /remote is on ghe\.example, but --host is github\.com/u)
+    } finally {
+      repo.cleanup()
+    }
+  })
+
+  it('keeps the legacy flag-first repo fork invocation', async () => {
+    const repo = checkout()
+    const socketPath = path.join(repo.root, 'broker.sock')
+    const server = await answerSocket(socketPath, {
+      ok: true,
+      stdout: 'https://github.com/me/widget\n',
+      stderr: '',
+      exitCode: 0,
+    })
+    try {
+      const result = await runClient(
+        ['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user', '--socket', socketPath],
+        repo.root,
+      )
+      assert.equal(result.status, 0)
+      assert.equal(server.seen[0]?.['op'], 'action')
+      assert.equal(server.seen[0]?.['ghAction'], 'repo:fork')
+      assert.equal(server.seen[0]?.['path'], 'acme/widget')
+      assert.equal(server.seen[0]?.['identity'], 'user')
     } finally {
       await server.close()
       repo.cleanup()

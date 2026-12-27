@@ -163,6 +163,65 @@ describe('the host request channel', () => {
     assert.equal(readResult(dir, id), undefined, 'and nothing is left behind')
   })
 
+  it('claims a retired fork request so the host can answer it explicitly', () => {
+    mkdirSync(dir, { recursive: true })
+    const id = 'legacy-fork'
+    writeFileSync(
+      join(dir, `${id}.json`),
+      JSON.stringify({
+        v: 1,
+        id,
+        kind: 'fork',
+        repo: 'acme/widget',
+        account: 'alice',
+        title: 't',
+        body: 'b',
+        head: 'h',
+        base: 'main',
+      }),
+    )
+    assert.equal(readRequest(dir, id), undefined)
+    assert.deepEqual(claimRequest(dir, id), { retired: 'fork' })
+    assert.equal(existsSync(join(dir, `${id}.json.working`)), true)
+    removeRequest(dir, id)
+  })
+
+  it('only accepts pull-request requests in the fallback shape', () => {
+    mkdirSync(dir, { recursive: true })
+    const invalid = 'unknown-kind'
+    writeFileSync(
+      join(dir, `${invalid}.json`),
+      JSON.stringify({
+        kind: 'other',
+        repo: 'acme/widget',
+        title: 't',
+        body: 'b',
+        head: 'h',
+        base: 'main',
+      }),
+    )
+    assert.equal(readRequest(dir, invalid), undefined)
+    assert.equal(claimRequest(dir, invalid), undefined)
+    assert.equal(existsSync(join(dir, `${invalid}.json`)), false)
+    removeRequest(dir, invalid)
+
+    const valid = 'explicit-pr'
+    writeFileSync(
+      join(dir, `${valid}.json`),
+      JSON.stringify({
+        kind: 'pull-request',
+        repo: 'acme/widget',
+        title: 't',
+        body: '',
+        head: 'h',
+        base: 'main',
+      }),
+    )
+    const claimed = claimRequest(dir, valid)
+    assert.ok(claimed && !('retired' in claimed))
+    removeRequest(dir, valid)
+  })
+
   it('keeps a large control-character answer readable', () => {
     const id = writeRequest(dir, GOOD)
     writeResult(dir, id, { stdout: '\u0000'.repeat(200_000), stderr: '', code: 0 })

@@ -93,7 +93,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   action only with that command’s GitHub endpoint documentation and a test. Catalogued client
   actions may name their repository as a positional (`repoPositional`) instead of `--repo` and may
   default their host from the checkout's origin (`hostFromOrigin`); `repo:fork` is person-only and
-  uses both. Catalogued client subcommands dispatch through one primary adapter (`GCB_PRIMARY`,
+  uses both, and may pair an origin-derived repository with an explicit `--host`; other actions
+  still refuse that mismatch. Catalogued client subcommands dispatch through one primary adapter (`GCB_PRIMARY`,
   default `gh`); an unsupported primary fails closed. Catalogued domains without a native command —
   including `gcb issue`, `gcb run`, `gcb discussion`, `gcb repo` and `gcb search` — are shorthands
   through that same adapter, and only the domains the selected primary declares are accepted. A
@@ -102,6 +103,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   `gh` route and does not consult the selected primary; it accepts bare `--as-user` for `appUser`
   actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
+  Top-level `gcb --help` lists the selected primary's declared domains; only the gh catalog expands
+  them with `GH_ACTIONS` subcommands.
   `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
   broker routes, including the host's flag-only review path; `denyApprove` matches repository
   patterns and refuses only the `approve` event, leaving `--request-changes` and `--comment`. An
