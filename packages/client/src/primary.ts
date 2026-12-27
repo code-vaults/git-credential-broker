@@ -12,12 +12,10 @@ export interface PrimaryRunOptions {
   readonly identity?: 'app' | 'user'
 }
 
-/** The catalogued actions a primary exposes to the top-level shorthand. */
+/** The top-level catalog domains a primary exposes to shorthands. */
 export interface PrimaryCatalog {
   /** Top-level domains this primary interprets, e.g. `search`. */
   readonly domains: ReadonlySet<string>
-  /** Whether this primary has the full action name, e.g. `search:code`. */
-  hasAction(actionName: string): boolean
 }
 
 /** One CLI that can run a catalogued action. */
@@ -36,7 +34,6 @@ export const GH_CATALOG: PrimaryCatalog = {
       .map(action => action.command[0])
       .filter((domain): domain is string => domain !== undefined),
   ),
-  hasAction: actionName => Object.hasOwn(GH_ACTIONS, actionName),
 }
 
 /** The `gh` adapter. */

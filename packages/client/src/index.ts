@@ -78,17 +78,12 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
   const choose = async (): Promise<Primary> =>
     primary ?? (await import('./primary.ts')).primaryFromEnv()
   const envPrimary = primary === undefined ? resolvePrimary() : undefined
-  const selectedPrimary = primary ?? envPrimary
   const catalog: PrimaryCatalog | undefined =
     primary === undefined
       ? envPrimary === undefined
         ? GH_CATALOG
         : envPrimary.catalog
       : (primary.catalog ?? GH_CATALOG)
-  const unknownAction = (name: string, actionName: string): number => {
-    process.stderr.write(`error: unknown ${name} action ${JSON.stringify(actionName)}\n`)
-    return 1
-  }
   const [command, ...rest] = argv
   switch (command) {
     case 'setup':
@@ -152,11 +147,16 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       if (sub === 'fork') {
         return (await import('./commands/repo.ts')).runRepo(rest)
       }
-      const actionName = sub !== undefined && !sub.startsWith('-') ? `repo:${sub}` : undefined
-      if (actionName !== undefined && catalog?.hasAction(actionName) === true) {
-        if (catalog === GH_CATALOG && (await actionAsksHelp('repo', sub, rest))) {
-          return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
+      if (catalog === GH_CATALOG) {
+        if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
+          if (await actionAsksHelp('repo', sub, rest)) {
+            return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
+          }
+          return (await choose()).run(['repo', ...rest])
         }
+        return (await import('./commands/repo.ts')).runRepo(rest)
+      }
+      if (catalog?.domains.has('repo') === true) {
         return (await choose()).run(['repo', ...rest])
       }
       return (await import('./commands/repo.ts')).runRepo(rest)
@@ -175,13 +175,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         return (await choose()).run(argv)
       }
       if (command !== undefined) {
-        const sub = rest[0]
-        const actionName =
-          sub !== undefined && !sub.startsWith('-') ? `${command}:${sub}` : undefined
         if (catalog?.domains.has(command) === true) {
-          if (actionName !== undefined && catalog.hasAction(actionName) !== true) {
-            return unknownAction(selectedPrimary?.name ?? 'primary', actionName)
-          }
           return (await choose()).run(argv)
         }
       }

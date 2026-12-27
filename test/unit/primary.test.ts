@@ -118,10 +118,7 @@ describe('the primary dispatch seam', () => {
   it('derives catalog domains from the selected primary', () => {
     const custom: Primary = {
       name: 'custom',
-      catalog: {
-        domains: new Set(['widgets']),
-        hasAction: name => name === 'widgets:list',
-      },
+      catalog: { domains: new Set(['widgets']) },
       run: async () => 0,
     }
     assert.deepEqual(primaryCatalogDomains({ GCB_PRIMARY: 'custom' }, { gh: GH_PRIMARY, custom }), [
@@ -138,29 +135,25 @@ describe('the primary dispatch seam', () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
-      catalog: {
-        domains: new Set(['widgets']),
-        hasAction: name => name === 'widgets:list',
-      },
+      catalog: { domains: new Set(['widgets']) },
       run: async argv => {
         calls.push([...argv])
         return 7
       },
     }
     assert.equal(await runClient(['widgets', 'list'], custom), 7)
-    assert.deepEqual(calls, [['widgets', 'list']])
-    assert.equal(await runClient(['widgets', 'nonesuch'], custom), 1)
-    assert.deepEqual(calls, [['widgets', 'list']])
+    assert.equal(await runClient(['widgets', 'nonesuch'], custom), 7)
+    assert.deepEqual(calls, [
+      ['widgets', 'list'],
+      ['widgets', 'nonesuch'],
+    ])
   })
 
   it('uses the selected catalog for GitHub-domain shorthands', async () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
-      catalog: {
-        domains: new Set(['search', 'repo']),
-        hasAction: name => name === 'search:widgets' || name === 'repo:widgets',
-      },
+      catalog: { domains: new Set(['search', 'repo']) },
       run: async argv => {
         calls.push([...argv])
         return 7
@@ -168,14 +161,11 @@ describe('the primary dispatch seam', () => {
     }
     assert.equal(await runClient(['search', 'widgets'], custom), 7)
     assert.equal(await runClient(['repo', 'widgets'], custom), 7)
+    assert.equal(await runClient(['search', 'code'], custom), 7)
     assert.deepEqual(calls, [
       ['search', 'widgets'],
       ['repo', 'widgets'],
-    ])
-    assert.equal(await runClient(['search', 'code'], custom), 1)
-    assert.deepEqual(calls, [
-      ['search', 'widgets'],
-      ['repo', 'widgets'],
+      ['search', 'code'],
     ])
   })
 
@@ -183,10 +173,7 @@ describe('the primary dispatch seam', () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
-      catalog: {
-        domains: new Set(['repo']),
-        hasAction: name => name === 'repo:fork' || name === 'repo:widgets',
-      },
+      catalog: { domains: new Set(['repo']) },
       run: async argv => {
         calls.push([...argv])
         return 7
@@ -197,21 +184,22 @@ describe('the primary dispatch seam', () => {
     assert.deepEqual(calls, [['repo', 'widgets']])
   })
 
-  it('rejects an unknown action with help before an injected primary runs', async () => {
+  it('forwards custom primary arguments without validating its grammar', async () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
-      catalog: {
-        domains: new Set(['widgets']),
-        hasAction: name => name === 'widgets:list',
-      },
+      catalog: { domains: new Set(['widgets']) },
       run: async argv => {
         calls.push([...argv])
         return 7
       },
     }
-    assert.equal(await runClient(['widgets', 'nonesuch', '--help'], custom), 1)
-    assert.deepEqual(calls, [])
+    assert.equal(await runClient(['widgets', 'nonesuch', '--help'], custom), 7)
+    assert.equal(await runClient(['widgets', '--repo', 'acme/x', 'nonesuch'], custom), 7)
+    assert.deepEqual(calls, [
+      ['widgets', 'nonesuch', '--help'],
+      ['widgets', '--repo', 'acme/x', 'nonesuch'],
+    ])
   })
 
   it('selects the configured primary from a registry', () => {
