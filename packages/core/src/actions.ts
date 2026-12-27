@@ -1176,16 +1176,6 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
 export const GH_ACTION_NAMES = Object.freeze(Object.keys(GH_ACTIONS))
 
 /**
- * Whether any catalogued action belongs to this top-level command domain.
- *
- * @param domain - The command before the colon, e.g. `search`.
- * @returns `true` when the catalog has at least one action for the domain.
- */
-export function isGhCommandDomain(domain: string): boolean {
-  return Object.values(GH_ACTIONS).some(action => action.command[0] === domain)
-}
-
-/**
  * Look up one action.
  *
  * @param name - The action name, e.g. `pr:create`.

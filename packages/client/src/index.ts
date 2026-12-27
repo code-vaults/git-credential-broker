@@ -3,7 +3,7 @@
  *
  * The host commands are not imported here; installing `gcb-client` never pulls `yaml`.
  */
-import { CLIENT_COMMANDS, GH_ACTIONS, isGhCommandDomain } from 'gcb-core'
+import { CLIENT_COMMANDS, GH_ACTIONS } from 'gcb-core'
 import type { CommandBackend } from 'gcb-core'
 
 import {
@@ -155,7 +155,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {
-      if (command !== undefined && isGhCommandDomain(command) && catalog === GH_CATALOG) {
+      if (command !== undefined && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
         const sub = rest[0]
         if (await actionAsksHelp(command, sub, rest)) {
           return (await import('./commands/gh.ts')).runGh(argv)
