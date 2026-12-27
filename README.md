@@ -139,15 +139,15 @@ GitHub CLI 2.94.0 or newer and remain a preview command in gh. `discussion view 
 be combined with `--json`, `--after` needs `--comments`, `--jq` and `--template` need `--json`, and the
 catalog does not expose `--web`.
 
-`gcb pr <subcommand>`, `gcb run <subcommand>`, `gcb issue <subcommand>` and
-`gcb discussion <subcommand>` are shorthands for the same actions when the catalog has one —
-`gcb pr view 12`, `gcb pr close 12`, `gcb run list`,
+`gcb <domain> <subcommand>` is a shorthand for the same action whenever the selected primary's
+catalog declares `<domain>` — for example `gcb pr view 12`, `gcb run list`,
 `gcb issue create --repo owner/name --title "A title" --body "A body"`,
-`gcb discussion create --category "Q&A" --title "A question" --body "Details"`.
-The same rule covers every other catalogued action not implemented natively: `gcb search code ...`,
-`gcb auth status ...` and `gcb repo file|compare|fork ...` all forward to `gcb gh` without the explicit
-`gh` word.
-Catalogued actions dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails closed).
+`gcb discussion create --category "Q&A" --title "A question" --body "Details"`,
+`gcb search code ...`, `gcb auth status ...` and `gcb repo file|compare|fork ...` all forward to
+the selected primary (default `gh`) without the explicit `gh` word. The built-in `gcb pr` flag-only
+lifecycle remains available independently of that shorthand.
+Catalogued shorthands dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails
+closed); `gcb gh` is the explicit `gh` route regardless of the selected primary.
 The flag-only `gcb pr` form
 described below is still what runs the lifecycle `gh` cannot express (opening as a person, review
 threads); `gcb pr --close` is not accepted; use `gcb pr close <number>` (or `gcb gh pr close`).
@@ -1050,7 +1050,7 @@ this working, and the traps it already paid for, are in [AGENTS.md](AGENTS.md).
 
 ```
 packages/core/src/        shared parser, protocol, types, platform helpers and the gh action catalog
-packages/client/src/     credential helper, setup, probe, logs, pr, gh
+packages/client/src/     credential helper, primary adapter, setup, probe, logs, pr, push, gh
 packages/host/src/       YAML config, providers, broker, daemon and host commands
 packages/*/bin/          the two installed gcb bins (client and host)
 test/                    unit tests, plus an end-to-end push over authenticated smart HTTP

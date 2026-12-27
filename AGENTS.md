@@ -93,12 +93,14 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   action only with that command’s GitHub endpoint documentation and a test. Catalogued client
   actions may name their repository as a positional (`repoPositional`) instead of `--repo` and may
   default their host from the checkout's origin (`hostFromOrigin`); `repo:fork` is person-only and
-  uses both. Catalogued client
-  subcommands dispatch through one primary adapter (`GCB_PRIMARY`, default `gh`); an unsupported
-  primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
-  second forwarding layer. Any catalogued domain without a native command is forwarded the same
-  way (`gcb search code ...`), and a native domain forwards catalogued subcommands it does not
-  handle itself (for example `gcb repo file ...`). `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
+  uses both. Catalogued client subcommands dispatch through one primary adapter (`GCB_PRIMARY`,
+  default `gh`); an unsupported primary fails closed. Catalogued domains without a native command —
+  including `gcb issue`, `gcb run`, `gcb discussion`, `gcb repo` and `gcb search` — are shorthands
+  through that same adapter, and only the domains the selected primary declares are accepted. A
+  native domain forwards catalogued subcommands it does not handle itself (for example
+  `gcb pr view ...`) only when the selected primary declares its domain. `gcb gh` is the explicit
+  `gh` route and does not consult the selected primary; it accepts bare `--as-user` for `appUser`
+  actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
   `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
   broker routes, including the host's flag-only review path; `denyApprove` matches repository
@@ -438,7 +440,7 @@ Full detail and the measurements behind them:
 | `packages/core/src/gh-version.ts`                        | gh release parsing and comparison for a fixed action's `minimumGhVersion`                  |
 | `packages/client/src/helper.ts`                          | the container-side credential helper                                                       |
 | `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                       |
-| `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper                |
+| `packages/client/src/commands/`                          | setup, probe, logs, pr, push, gh, remotes and the shared host-submit helper                |
 | `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                           |
 | `packages/host/src/config.ts`                            | YAML configuration                                                                         |
 | `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                               |

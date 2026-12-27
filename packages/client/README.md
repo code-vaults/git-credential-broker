@@ -17,15 +17,15 @@ gcb setup
 
 - `gcb setup`, `gcb probe`, `gcb logs`
 - `gcb pr ...` — pull-request lifecycle and catalogued actions
-- `gcb issue ...` — issue actions and person/host routes
-- `gcb run ...` — workflow run actions
+- `gcb <domain> ...` — catalogued action shorthands from the selected primary (for example
+  `issue`, `discussion`, `run`, `repo`, `search`)
 - `gcb gh ...` — run a catalogued action explicitly
 - `gcb gh pr inspect`, `gcb gh repo file`, `gcb gh repo compare`, `gcb gh auth status` — fixed
   read-only forge panel actions (JSON for `pr inspect`, raw file text, a pinned diff, and host
   login status)
 
-`GCB_PRIMARY` selects the CLI adapter for catalogued actions. The default is `gh`; an unsupported
-name fails closed. The host broker still performs the action.
+`GCB_PRIMARY` selects the CLI adapter for catalogued shorthands. The default is `gh`; an unsupported
+name fails closed. `gcb gh` is the explicit `gh` route. The host broker still performs the action.
 
 `gcb gh` accepts both person forms: bare `--as-user` for actions the app broker can run with the
 person identity, and `--as-user <login>` to run the catalogued action through the host broker with

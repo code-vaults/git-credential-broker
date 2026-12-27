@@ -22,7 +22,7 @@ export interface PrimaryCatalog {
 export interface Primary {
   /** The configured name, e.g. `gh`. */
   readonly name: string
-  /** The actions this primary exposes; test doubles may omit it when only recording `run`. */
+  /** The top-level domains this primary declares; omitting it declares none. */
   readonly catalog?: PrimaryCatalog
   /** Run one catalogued action. */
   run(argv: readonly string[], options?: PrimaryRunOptions): Promise<number>

@@ -20,8 +20,8 @@ gcb daemon --config broker.config.yml
 
 ## Commands
 
-`gcb init`, `gcb config`, `gcb diagnose`, `gcb doctor`, `gcb authorize`, `gcb stage`,
-`gcb compose`, and `gcb daemon`/`gcb host`.
+`gcb app` (alias for `gcb daemon`), `gcb host`, `gcb init`, `gcb config`, `gcb diagnose`,
+`gcb doctor`, `gcb authorize`, `gcb stage` and `gcb compose`.
 
 The host broker also serves typed person requests from `gcb-client --as-user <login>` (create,
 review, reply, edit and catalogued-action routes), using the `gh-<login>` configuration directory on

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { runClient } from '../../packages/client/src/index.ts'
 import {
+  GH_CATALOG,
   GH_PRIMARY,
   primaryCatalogDomains,
   primaryFromEnv,
@@ -24,6 +25,7 @@ function recorder(): { primary: Primary; calls: { argv: readonly string[]; ident
     calls,
     primary: {
       name: 'fake',
+      catalog: GH_CATALOG,
       run: async (argv, options) => {
         calls.push({ argv, identity: options?.identity })
         return 7
@@ -68,7 +70,7 @@ describe('the primary dispatch seam', () => {
     assert.deepEqual(search.calls[0]?.argv, ['search', 'code', 'deque', '--repo', 'acme/widget'])
   })
 
-  it('sends catalogued subcommands of native domains through the selected primary', async () => {
+  it('sends catalogued subcommands through the selected primary', async () => {
     const repo = recorder()
     assert.equal(
       await runClient(
@@ -185,6 +187,34 @@ describe('the primary dispatch seam', () => {
       ['repo', '--help'],
       ['repo', 'fork', 'acme/widget', '--as-user'],
     ])
+  })
+
+  it('does not forward a catalog domain the selected primary does not declare', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: { domains: new Set(['widgets']) },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['issue', 'edit', '7', '--title', 't'], custom), 1)
+    assert.equal(await runClient(['run', 'list'], custom), 1)
+    assert.equal(await runClient(['discussion', 'list'], custom), 1)
+    assert.equal(await runClient(['repo', 'fork', 'acme/widget'], custom), 1)
+    assert.deepEqual(calls, [])
+
+    const bareCalls: string[][] = []
+    const bare: Primary = {
+      name: 'bare',
+      run: async argv => {
+        bareCalls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['issue', 'edit', '7', '--title', 't'], bare), 1)
+    assert.deepEqual(bareCalls, [])
   })
 
   it('forwards custom primary arguments without validating its grammar', async () => {

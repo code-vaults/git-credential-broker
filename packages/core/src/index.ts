@@ -22,19 +22,8 @@ export * from './version.ts'
 import { platformRefusal } from './platform.ts'
 import { PACKAGE_VERSION } from './version.ts'
 
-/** Commands implemented by the container-side package. */
-export const CLIENT_COMMANDS = [
-  'setup',
-  'probe',
-  'logs',
-  'pr',
-  'run',
-  'issue',
-  'push',
-  'discussion',
-  'repo',
-  'gh',
-] as const
+/** Native container-side commands; catalog domains come from the selected primary. */
+export const CLIENT_COMMANDS = ['setup', 'probe', 'logs', 'pr', 'push', 'gh'] as const
 
 /** Commands implemented by the host-side package. */
 export const HOST_COMMANDS = [

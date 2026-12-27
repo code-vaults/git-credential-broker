@@ -42,12 +42,10 @@ Commands
   logs       Read a workflow job's log through the broker
   pr         Use the broker's pull-request lifecycle; these run as gh actions:
              ${cataloguedSubcommands('pr')}
-  run        Run a workflow run action: ${cataloguedSubcommands('run')}
-  issue      Run an issue action: ${cataloguedSubcommands('issue')}
   push       Push the current branch from the host, without a token here
-  discussion Run a discussion action: ${cataloguedSubcommands('discussion')}
   gh         Run a catalogued GitHub action through the broker
-             Other catalogued domains (such as search) are shorthands for gcb gh.
+             Other domains declared by the selected primary (such as issue, discussion,
+             run and search) are catalogued shorthands.
 
 As a git credential helper
   gcb get|store|erase    # what git calls; store and erase are no-ops
@@ -57,7 +55,7 @@ Environment
   GIT_BROKER_REQUIRE=1    Fail closed instead of behaving as if not installed when unconfigured
   GIT_BROKER_SOCKET_FILE  Where to read the socket path from when no variable is set
   GCB_PROXY               Per-push broker proxy: a URL, or empty for direct
-  GCB_PRIMARY             CLI that runs catalogued actions (default: gh)
+  GCB_PRIMARY             CLI that runs catalogued shorthands (default: gh)
 
 Host commands such as init/stage/compose/diagnose are in gcb-host.`
 
@@ -82,7 +80,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       ? envPrimary === undefined
         ? GH_CATALOG
         : envPrimary.catalog
-      : (primary.catalog ?? GH_CATALOG)
+      : primary.catalog
   const [command, ...rest] = argv
   switch (command) {
     case 'setup':
@@ -95,9 +93,13 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       // The catalog is the one source for an action, so the shorthand asks it rather than keeping a
       // second list: a subcommand the catalog does not have stays with the flag-only lifecycle.
       // Bare `pr` asks the catalog too, where `run` needs no branch: the flag-only path would only
-      // tell it that --repo is required.
+      // tell it that --repo is required. Without a declared `pr` domain, native help is the fallback.
+      const prDeclared = catalog?.domains.has('pr') === true
       if (rest.length === 0) {
-        return (await choose()).run(['pr'])
+        if (prDeclared) {
+          return (await choose()).run(['pr'])
+        }
+        return (await import('./commands/pr.ts')).runPr(['--help'])
       }
       const sub = rest[0]
       if (
@@ -114,7 +116,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         // Accept the obvious spelling instead of making the caller discover that `create` must go.
         return (await import('./commands/pr.ts')).runPr(rest.slice(1))
       }
-      if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
+      if (prDeclared && sub !== undefined && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
         if (await actionAsksHelp('pr', sub, rest)) {
           return (await import('./commands/gh.ts')).runGh(['pr', ...rest], {
             unreachableExitCode: 3,
@@ -124,23 +126,8 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       }
       return (await import('./commands/pr.ts')).runPr(rest)
     }
-    case 'run':
-      if (await actionAsksHelp('run', rest[0], rest)) {
-        return (await import('./commands/gh.ts')).runGh(['run', ...rest])
-      }
-      return (await choose()).run(['run', ...rest])
-    case 'issue':
-      if (await actionAsksHelp('issue', rest[0], rest)) {
-        return (await import('./commands/gh.ts')).runGh(['issue', ...rest])
-      }
-      return (await choose()).run(['issue', ...rest])
     case 'push':
       return (await import('./commands/push.ts')).runPush(rest)
-    case 'discussion':
-      if (await actionAsksHelp('discussion', rest[0], rest)) {
-        return (await import('./commands/gh.ts')).runGh(['discussion', ...rest])
-      }
-      return (await choose()).run(['discussion', ...rest])
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {
