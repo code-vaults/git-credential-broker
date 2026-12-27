@@ -179,6 +179,24 @@ describe('the primary dispatch seam', () => {
     ])
   })
 
+  it('keeps repo fork on the native handler even when the catalog claims it', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: {
+        domains: new Set(['repo']),
+        hasAction: name => name === 'repo:fork' || name === 'repo:widgets',
+      },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['repo', 'fork', '--help'], custom), 0)
+    assert.equal(await runClient(['repo', 'widgets'], custom), 7)
+    assert.deepEqual(calls, [['repo', 'widgets']])
+  })
+
   it('rejects an unknown action with help before an injected primary runs', async () => {
     const calls: string[][] = []
     const custom: Primary = {

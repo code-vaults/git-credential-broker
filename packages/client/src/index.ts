@@ -149,6 +149,9 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await choose()).run(['discussion', ...rest])
     case 'repo': {
       const sub = rest[0]
+      if (sub === 'fork') {
+        return (await import('./commands/repo.ts')).runRepo(rest)
+      }
       const actionName = sub !== undefined && !sub.startsWith('-') ? `repo:${sub}` : undefined
       if (actionName !== undefined && catalog?.hasAction(actionName) === true) {
         if (catalog === GH_CATALOG && (await actionAsksHelp('repo', sub, rest))) {
