@@ -145,7 +145,7 @@ catalog does not expose `--web`.
 `gcb issue create --repo owner/name --title "A title" --body "A body"`,
 `gcb discussion create --category "Q&A" --title "A question" --body "Details"`.
 The same rule covers every other catalogued action not implemented natively: `gcb search code ...`,
-`gcb auth status ...` and `gcb repo file|compare ...` all forward to `gcb gh` without the explicit
+`gcb auth status ...` and `gcb repo file|compare|fork ...` all forward to `gcb gh` without the explicit
 `gh` word.
 Catalogued actions dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails closed).
 The flag-only `gcb pr` form
@@ -185,11 +185,6 @@ Commit signatures can establish who signed the commit object, not which checkout
 the same boundary as ordinary `git push`, and the allowlist should be read as "this destination may
 be written", not "this source produced the commit". Use a host-owned clone when checkout provenance
 matters, and signed commits when the signer matters.
-
-`gcb repo fork [owner/name]` creates a fork under a person's account. An app cannot own a fork, so
-`--as-user` is required: bare uses the broker's authorized user, a login uses the host broker. Without
-a repository it forks the checkout's `origin`. `--host` selects the host; otherwise the origin remote's host is
-used when available, and `github.com` is the fallback.
 
 Inside a checkout, `--repo` can be omitted when `origin` names a usable GitHub repository whose
 host matches `--host`; otherwise pass `--repo`, or the matching `--host`. A repository-optional
@@ -693,8 +688,8 @@ gcb issue comment 94 --as-user --body "a note"
 ```
 
 The host broker creates pull requests, submits reviews, replies to review comments, edits pull
-requests, runs catalogued actions and forks with the gh account named by the request; catalogued
-actions include issue create/edit/comment/close/reopen and pull request close/reopen. It has no
+requests and runs catalogued actions with the gh account named by the request; catalogued actions
+include issue create/edit/comment/close/reopen and pull request close/reopen. It has no
 merge action. For `repo fork`, review replies, reviews, pull request edit, issue edit/comment and any
 request that names `--repo` explicitly — every review always carries its repository, even when
 derived from origin — it checks the repository against the broker config's allowlist (pass
@@ -1217,6 +1212,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `search prs`                         | `pull_requests: read`                                                     |
 | `repo file`                          | `contents: read`                                                          |
 | `repo compare`                       | `contents: read`                                                          |
+| `repo fork`                          |                                                                           |
 | `auth status`                        |                                                                           |
 
 <!-- action-permissions:end -->

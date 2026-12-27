@@ -91,6 +91,9 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   preflight, the command table and the docs must read it rather than keep a second list. The broker
   rebuilds a canonical argv from validated values and never forwards the caller’s argv. Add an
   action only with that command’s GitHub endpoint documentation and a test. Catalogued client
+  actions may name their repository as a positional (`repoPositional`) instead of `--repo` and may
+  default their host from the checkout's origin (`hostFromOrigin`); `repo:fork` is person-only and
+  uses both. Catalogued client
   subcommands dispatch through one primary adapter (`GCB_PRIMARY`, default `gh`); an unsupported
   primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
   second forwarding layer. Any catalogued domain without a native command is forwarded the same
