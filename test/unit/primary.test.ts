@@ -153,23 +153,21 @@ describe('the primary dispatch seam', () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
-      catalog: { domains: new Set(['search', 'repo']) },
+      catalog: { domains: new Set(['search']) },
       run: async argv => {
         calls.push([...argv])
         return 7
       },
     }
     assert.equal(await runClient(['search', 'widgets'], custom), 7)
-    assert.equal(await runClient(['repo', 'widgets'], custom), 7)
     assert.equal(await runClient(['search', 'code'], custom), 7)
     assert.deepEqual(calls, [
       ['search', 'widgets'],
-      ['repo', 'widgets'],
       ['search', 'code'],
     ])
   })
 
-  it('keeps repo fork on the native handler even when the catalog claims it', async () => {
+  it('keeps repo on the native handler even when a custom catalog claims it', async () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
@@ -180,8 +178,8 @@ describe('the primary dispatch seam', () => {
       },
     }
     assert.equal(await runClient(['repo', 'fork', '--help'], custom), 0)
-    assert.equal(await runClient(['repo', 'widgets'], custom), 7)
-    assert.deepEqual(calls, [['repo', 'widgets']])
+    assert.equal(await runClient(['repo', '--help'], custom), 0)
+    assert.deepEqual(calls, [])
   })
 
   it('forwards custom primary arguments without validating its grammar', async () => {

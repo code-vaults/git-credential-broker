@@ -144,19 +144,10 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await choose()).run(['discussion', ...rest])
     case 'repo': {
       const sub = rest[0]
-      if (sub === 'fork') {
-        return (await import('./commands/repo.ts')).runRepo(rest)
-      }
-      if (catalog === GH_CATALOG) {
-        if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
-          if (await actionAsksHelp('repo', sub, rest)) {
-            return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
-          }
-          return (await choose()).run(['repo', ...rest])
+      if (catalog === GH_CATALOG && sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
+        if (await actionAsksHelp('repo', sub, rest)) {
+          return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
         }
-        return (await import('./commands/repo.ts')).runRepo(rest)
-      }
-      if (catalog?.domains.has('repo') === true) {
         return (await choose()).run(['repo', ...rest])
       }
       return (await import('./commands/repo.ts')).runRepo(rest)
