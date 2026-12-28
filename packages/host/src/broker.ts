@@ -161,7 +161,7 @@ export function createRequestHandler(
   /** Consume one action slot for a host, or report that its rolling minute is full. */
   function actionRateLimited(host: string): boolean {
     const limit = state.config.actionRateLimit
-    if (limit === undefined) {
+    if (limit == null) {
       return false
     }
     const now = Date.now()
@@ -195,7 +195,7 @@ export function createRequestHandler(
     hostDetail?: string,
     event: 'credential' | 'action' | 'pull-request' = 'credential',
   ): WireResponse {
-    const detail = hostDetail === undefined || hostDetail === '' ? '' : ` | ${hostDetail}`
+    const detail = hostDetail == null || hostDetail === '' ? '' : ` | ${hostDetail}`
     audit.record({ event, decision: 'deny', ...context, code, reason: reason + detail })
     log(
       `deny ${code} host=${context.host ?? '-'} repo=${context.repo ?? '-'} reason=${reason}${detail}`,
@@ -282,7 +282,7 @@ export function createRequestHandler(
         ? message['ghAction']
         : undefined
     let requestedSpec: ReturnType<typeof getGhAction> | undefined
-    if (requestedAction !== undefined) {
+    if (requestedAction != null) {
       try {
         requestedSpec = getGhAction(requestedAction)
       } catch {
@@ -295,7 +295,7 @@ export function createRequestHandler(
     const rawPath = message['path']
     const explicitPath = Object.prototype.hasOwnProperty.call(message, 'path')
     const repo = repoLessAction ? undefined : (normalizeRepoPath(rawPath) ?? undefined)
-    const badExplicitPath = !repoLessAction && explicitPath && repo === undefined
+    const badExplicitPath = !repoLessAction && explicitPath && repo == null
     if (!repo && (badExplicitPath || !repoAbsentAllowed)) {
       const reason = badExplicitPath
         ? `unparsable path ${JSON.stringify(rawPath)}`
@@ -309,7 +309,7 @@ export function createRequestHandler(
         auditEvent,
       )
     }
-    if (repo !== undefined) {
+    if (repo != null) {
       context.repo = repo.full
     }
     const repoRef = repo ?? { owner: '', repo: '', full: '' }
@@ -326,11 +326,11 @@ export function createRequestHandler(
       )
     }
 
-    const allowedRepo = repo !== undefined && repoAllowed(block.allow, repo.full)
+    const allowedRepo = repo != null && repoAllowed(block.allow, repo.full)
     let forkPush = false
     let publicAction = false
     if (
-      repo !== undefined &&
+      repo != null &&
       message['op'] === 'action' &&
       block.allowPublicRead === true &&
       typeof message['ghAction'] === 'string'
@@ -344,13 +344,13 @@ export function createRequestHandler(
     let forkAction = false
     let forkCheckError: ProviderConfigError | undefined
     if (
-      repo !== undefined &&
+      repo != null &&
       !allowedRepo &&
       message['op'] === 'action' &&
       requestedSpec?.repoOptional !== true &&
       requestedSpec?.allowFork !== false &&
       block.allowFork === true &&
-      provider.isForkOf !== undefined
+      provider.isForkOf != null
     ) {
       for (const raw of block.allow) {
         const entry = parseAllowEntry(raw)
@@ -374,7 +374,7 @@ export function createRequestHandler(
         }
       }
     }
-    if (forkCheckError !== undefined && !forkAction && !publicAction) {
+    if (forkCheckError != null && !forkAction && !publicAction) {
       return deny(
         context,
         CODES.PROVIDER_ERROR,
@@ -389,12 +389,12 @@ export function createRequestHandler(
       !publicAction &&
       !forkAction &&
       !repoLessAction &&
-      !(repoOptionalAction && repo === undefined)
+      !(repoOptionalAction && repo == null)
     ) {
       if (
         message['op'] === 'credential' &&
         block.allowForkPush === true &&
-        provider.isForkOf !== undefined
+        provider.isForkOf != null
       ) {
         let fork = false
         let forkCredentialError: unknown
@@ -473,7 +473,7 @@ export function createRequestHandler(
       try {
         spec = getGhAction(ghAction)
         const hostProblem = actionHostProblem(ghAction, actionValues, block.host)
-        if (hostProblem !== undefined) {
+        if (hostProblem != null) {
           return denyAction(CODES.BAD_REQUEST, hostProblem, hostProblem)
         }
         buildGhArgv(ghAction, actionValues, repo?.full)
@@ -496,7 +496,7 @@ export function createRequestHandler(
       if (
         ghAction === 'pr:review' &&
         actionValues.approve === true &&
-        repo !== undefined &&
+        repo != null &&
         reviewApproveDenied(current.config, block.host, repo.full)
       ) {
         return denyAction(
@@ -527,7 +527,7 @@ export function createRequestHandler(
         )
       }
       let publicRead = false
-      if (repo === undefined && repoOptionalAction) {
+      if (repo == null && repoOptionalAction) {
         if (requestedSpec?.readOnly !== true) {
           return denyAction(
             CODES.BAD_REQUEST,
@@ -544,8 +544,8 @@ export function createRequestHandler(
         }
         publicRead = true
       }
-      if (repo !== undefined && !repoLessAction && !allowedRepo && !forkAction) {
-        if (provider.isPublicRepository === undefined) {
+      if (repo != null && !repoLessAction && !allowedRepo && !forkAction) {
+        if (provider.isPublicRepository == null) {
           return denyAction(
             CODES.REPO_NOT_ALLOWED,
             'provider cannot verify public repositories',
@@ -563,7 +563,7 @@ export function createRequestHandler(
           return denyAction(CODES.PROVIDER_ERROR, publicError.message, publicError.message)
         }
         if (!publicRepo) {
-          if (forkCheckError !== undefined) {
+          if (forkCheckError != null) {
             return denyAction(CODES.PROVIDER_ERROR, forkCheckError.message, forkCheckError.message)
           }
           return denyAction(
@@ -597,17 +597,17 @@ export function createRequestHandler(
           full: repo?.full ?? '',
           action: ghAction,
           values: actionValues,
-          ...(identity === undefined ? {} : { identity: identity as 'app' | 'user' }),
+          ...(identity == null ? {} : { identity: identity as 'app' | 'user' }),
           ...(publicRead ? { publicRead: true } : {}),
           proxy,
         })
-        if (result.error !== undefined) {
+        if (result.error != null) {
           const refusal = denyAction(
             CODES.PROVIDER_ERROR,
             result.error,
             'the host could not start gh',
           )
-          return result.warning === undefined ? refusal : { ...refusal, warning: result.warning }
+          return result.warning == null ? refusal : { ...refusal, warning: result.warning }
         }
         const forkUrl =
           ghAction === 'repo:fork' && result.code === 0
@@ -629,7 +629,7 @@ export function createRequestHandler(
           truncated: result.truncated === true,
           timed_out: result.timedOut === true,
           bytes: Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr),
-          ...(forkUrl === undefined ? {} : { fork_url: forkUrl }),
+          ...(forkUrl == null ? {} : { fork_url: forkUrl }),
         })
         return {
           ok: true,
@@ -638,7 +638,7 @@ export function createRequestHandler(
           exitCode: result.code,
           truncated: result.truncated,
           timedOut: result.timedOut,
-          ...(result.warning === undefined ? {} : { warning: result.warning }),
+          ...(result.warning == null ? {} : { warning: result.warning }),
         }
       } catch (error) {
         const reason = String((error as Error).message ?? error).slice(0, 300)

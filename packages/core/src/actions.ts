@@ -1219,7 +1219,7 @@ export function getGhAction(name: string): GhAction {
     throw new ActionError(`unknown gh action ${JSON.stringify(name)}`)
   }
   const action = GH_ACTIONS[name]
-  if (action === undefined) {
+  if (action == null) {
     throw new ActionError(`unknown gh action ${JSON.stringify(name)}`)
   }
   return action
@@ -1243,7 +1243,7 @@ export function actionHostProblem(
   host: string,
 ): string | undefined {
   const action = getGhAction(name)
-  if (action.hostFlag === undefined) {
+  if (action.hostFlag == null) {
     return undefined
   }
   const value = values[action.hostFlag]
@@ -1287,17 +1287,17 @@ export function buildGhArgv(
   bodyFile?: string,
 ): string[] {
   const action = getGhAction(name)
-  if (action.noRepo === true && repo !== undefined) {
+  if (action.noRepo === true && repo != null) {
     throw new ActionError(`${name} does not take --repo`)
   }
   let owner: string | undefined
   let repository: string | undefined
-  if (repo !== undefined) {
+  if (repo != null) {
     ;[owner, repository] = repo.split('/')
     if (
       !REPO.test(repo) ||
-      owner === undefined ||
-      repository === undefined ||
+      owner == null ||
+      repository == null ||
       owner === '.' ||
       owner === '..' ||
       repository === '.' ||
@@ -1306,14 +1306,14 @@ export function buildGhArgv(
       throw new ActionError(`invalid repository ${JSON.stringify(repo)}`)
     }
   }
-  if (action.noRepo !== true && action.repoOptional !== true && repo === undefined) {
+  if (action.noRepo !== true && action.repoOptional !== true && repo == null) {
     throw new ActionError(`${name} needs a repository`)
   }
   const repoPositional =
-    action.repoPositional === undefined
+    action.repoPositional == null
       ? undefined
       : action.positionals.find(positional => positional.name === action.repoPositional)
-  if (action.repoPositional !== undefined && repoPositional === undefined) {
+  if (action.repoPositional != null && repoPositional == null) {
     throw new ActionError(`${name} has an undeclared repository positional`)
   }
 
@@ -1330,23 +1330,23 @@ export function buildGhArgv(
   let argv: string[]
   const trailingPositionals: string[] = []
   const substitutions: Record<string, string> = {
-    ...(owner === undefined ? {} : { owner }),
-    ...(repository === undefined ? {} : { repo: repository }),
+    ...(owner == null ? {} : { owner }),
+    ...(repository == null ? {} : { repo: repository }),
   }
-  if (action.api === undefined && action.graphql === undefined) {
+  if (action.api == null && action.graphql == null) {
     argv = [...action.command, ...(action.fixedArgs ?? [])]
     for (const positional of action.positionals) {
       const value = values[positional.name]
       if (positional.name === action.repoPositional) {
         if (value !== undefined) {
           const text = asString(value, positional.name)
-          if (repo === undefined || repositoryKey(text) !== repositoryKey(repo)) {
+          if (repo == null || repositoryKey(text) !== repositoryKey(repo)) {
             throw new ActionError(
               `${name} repository ${JSON.stringify(text)} does not match ${JSON.stringify(repo ?? '')}`,
             )
           }
         }
-        if (repo !== undefined) {
+        if (repo != null) {
           trailingPositionals.push(repo)
         }
         continue
@@ -1394,14 +1394,14 @@ export function buildGhArgv(
         substitutions[flag.name] = flagString(name, flag, value)
       }
     }
-    if (action.graphql === undefined) {
+    if (action.graphql == null) {
       const api = action.api
-      if (api === undefined) {
+      if (api == null) {
         throw new ActionError(`${name} has no request definition`)
       }
       const endpoint = api.endpoint.replace(/\{([a-zA-Z_]+)\}/g, (_match, key: string) => {
         const value = substitutions[key]
-        if (value === undefined) {
+        if (value == null) {
           throw new ActionError(`${name} has no value for {${key}}`)
         }
         return api.pathSegments?.includes(key) === true
@@ -1420,12 +1420,12 @@ export function buildGhArgv(
       }
     } else {
       const graphql = action.graphql
-      const brief = graphql.briefFlag !== undefined && values[graphql.briefFlag] === true
-      const query = brief && graphql.briefQuery !== undefined ? graphql.briefQuery : graphql.query
+      const brief = graphql.briefFlag != null && values[graphql.briefFlag] === true
+      const query = brief && graphql.briefQuery != null ? graphql.briefQuery : graphql.query
       argv = ['api', 'graphql', '-f', `query=${query}`]
       for (const [variable, spec] of Object.entries(graphql.variables)) {
         const value = substitutions[spec.value]
-        if (value === undefined) {
+        if (value == null) {
           throw new ActionError(`${name} has no value for ${spec.value}`)
         }
         if (spec.type === 'Int') {
@@ -1487,14 +1487,14 @@ export function buildGhArgv(
       if (flag.nonEmpty === true && text.trim() === '') {
         throw new ActionError(`${name} needs a non-empty --${flag.name}`)
       }
-      if (bodyFile !== undefined) {
+      if (bodyFile != null) {
         argv.push('--input', bodyFile)
       }
       present.add(flag.name)
       provided.add(flag.name)
       continue
     }
-    if (flag.name === 'body' && bodyFile !== undefined) {
+    if (flag.name === 'body' && bodyFile != null) {
       const text = asString(value, flag.name)
       if (flag.nonEmpty === true && text.trim() === '') {
         throw new ActionError(`${name} needs a non-empty --${flag.name}`)
@@ -1526,12 +1526,12 @@ export function buildGhArgv(
     provided.add(flag.name)
   }
 
-  if (action.atLeastOneOf !== undefined && !action.atLeastOneOf.some(flag => present.has(flag))) {
+  if (action.atLeastOneOf != null && !action.atLeastOneOf.some(flag => present.has(flag))) {
     throw new ActionError(
       `${name} needs at least one of ${action.atLeastOneOf.map(flag => `--${flag}`).join(', ')}`,
     )
   }
-  if (action.exactlyOneOf !== undefined) {
+  if (action.exactlyOneOf != null) {
     const chosen = action.exactlyOneOf.filter(field => provided.has(field))
     if (chosen.length !== 1) {
       const spell = (field: string): string =>
@@ -1567,7 +1567,7 @@ export function buildGhArgv(
         : []
   // A repository-scoped search cannot escape --repo with its own qualifiers. A global
   // repository-optional search has no --repo to escape and deliberately keeps them.
-  if (repo !== undefined) {
+  if (repo != null) {
     if (searchTerms.some(hasScopedQualifier)) {
       throw new ActionError(
         'search cannot contain repo:, org: or user:; the broker scopes it to --repo',
@@ -1578,7 +1578,7 @@ export function buildGhArgv(
         .filter(flag => flag.type === 'string' && !['json', 'jq', 'template'].includes(flag.name))
         .flatMap(flag => {
           const value = values[flag.name]
-          return Array.isArray(value) ? value : value === undefined ? [] : [value]
+          return Array.isArray(value) ? value : value == null ? [] : [value]
         })
       if (qualifierValues.some(hasScopedQualifier)) {
         throw new ActionError(
@@ -1613,8 +1613,8 @@ export function buildGhArgv(
     throw new ActionError(`the body must be at most ${MAX_BODY_CHARS} characters`)
   }
 
-  if (action.api === undefined && action.graphql === undefined) {
-    if (action.noRepo !== true && action.repoPositional === undefined && repo !== undefined) {
+  if (action.api == null && action.graphql == null) {
+    if (action.noRepo !== true && action.repoPositional == null && repo != null) {
       argv.push('--repo', repo)
     }
     if (trailingPositionals.length > 0) {

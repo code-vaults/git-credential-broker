@@ -12,7 +12,7 @@ describe('proxy fetch cache', () => {
     const one = proxyCacheKey(undefined)
     process.env['https_proxy'] = 'http://two.example:2'
     const two = proxyCacheKey(undefined)
-    if (previous === undefined) {
+    if (previous == null) {
       delete process.env['https_proxy']
     } else {
       process.env['https_proxy'] = previous
@@ -42,7 +42,7 @@ describe('proxy fetch cache', () => {
       assert.equal(await response.text(), 'direct')
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()))
-      if (previous === undefined) {
+      if (previous == null) {
         delete process.env['http_proxy']
       } else {
         process.env['http_proxy'] = previous

@@ -73,7 +73,7 @@ export function remoteRepo(name: string, cwd: string, push = false): RemoteRepo 
   // `--push` for a head: git lets a remote fetch from one place and push to another, and the branch a
   // pull request comes from lives where it was pushed. The base asks the other question.
   const url = git(['remote', 'get-url', ...(push ? ['--push'] : []), name], cwd)
-  if (url === undefined) {
+  if (url == null) {
     return undefined
   }
 
@@ -83,9 +83,9 @@ export function remoteRepo(name: string, cwd: string, push = false): RemoteRepo 
   let path: string | undefined
   let host: string | undefined
   const scheme = /^([a-z+]+):\/\//i.exec(url)?.[1]?.toLowerCase()
-  if (scheme === undefined) {
+  if (scheme == null) {
     const scp = /^(?:[^@/]+@)?([^/:]+\.[^/:]+):(.+)$/.exec(url)
-    if (scp !== null && scp[1] !== undefined && scp[2] !== undefined) {
+    if (scp !== null && scp[1] != null && scp[2] != null) {
       host = scp[1]
       path = scp[2]
     }
@@ -100,7 +100,7 @@ export function remoteRepo(name: string, cwd: string, push = false): RemoteRepo 
       path = rest.slice(slash + 1)
     }
   }
-  if (path === undefined || host === undefined) {
+  if (path == null || host == null) {
     return undefined
   }
 
@@ -109,7 +109,7 @@ export function remoteRepo(name: string, cwd: string, push = false): RemoteRepo 
     .replace(/\/+$/, '')
     .replace(/\.git$/i, '')
   const [owner, repo, ...rest] = cleaned.split('/').filter(part => part !== '')
-  if (owner === undefined || repo === undefined || rest.length > 0) {
+  if (owner == null || repo == null || rest.length > 0) {
     return undefined
   }
   return { owner, repo, host: host.toLowerCase() }
@@ -142,10 +142,10 @@ export function qualifiedBranch(value: string, cwd: string): string {
   const name = value.slice(0, colon)
   const branch = value.slice(colon + 1)
   const found = remoteRepo(name, cwd, true)
-  if (found === undefined) {
+  if (found == null) {
     const known = listRemotes(cwd)
     const url = remoteUrl(name, cwd)
-    if (url !== undefined) {
+    if (url != null) {
       throw new Error(
         `remote ${JSON.stringify(name)} points at ${url}, which does not name an owner and a repository`,
       )
@@ -181,7 +181,7 @@ export function baseBranchFor(raw: string, repo: string, cwd: string): string {
   }
   const name = raw.slice(0, colon)
   const found = remoteRepo(name, cwd)
-  if (found === undefined) {
+  if (found == null) {
     // Says what is wrong with the remote rather than pretending the base is the problem.
     throw new Error(
       `--base names ${JSON.stringify(name)}, which is not a remote this checkout can read`,

@@ -45,7 +45,7 @@ const ACTION_LINES = Object.values(GH_ACTIONS)
       })
       .join(' ')
     const modes =
-      action.exactlyOneOf === undefined
+      action.exactlyOneOf == null
         ? ''
         : ` (one of ${action.exactlyOneOf
             .map(field =>
@@ -55,11 +55,11 @@ const ACTION_LINES = Object.values(GH_ACTIONS)
             )
             .join(', ')})`
     const body =
-      action.bodyRequiredWith === undefined
+      action.bodyRequiredWith == null
         ? ''
         : ` (--body required with ${action.bodyRequiredWith.map(flag => `--${flag}`).join(', ')})`
     const conflicts =
-      action.conflicts === undefined
+      action.conflicts == null
         ? ''
         : ` (not both ${action.conflicts.map(([left, right]) => `--${left}/--${right}`).join(', ')})`
     return `  ${action.command.join(' ')}${positionals ? ` ${positionals}` : ''}${flags ? ` ${flags}` : ''}${modes}${body}${conflicts}`
@@ -77,9 +77,7 @@ const ACTION_LINES = Object.values(GH_ACTIONS)
  */
 function repoFromCheckout(cwd: string): { repo: string; host: string } | undefined {
   const found = remoteRepo('origin', cwd)
-  return found === undefined
-    ? undefined
-    : { repo: `${found.owner}/${found.repo}`, host: found.host }
+  return found == null ? undefined : { repo: `${found.owner}/${found.repo}`, host: found.host }
 }
 
 /** Usage text for `gh`. */
@@ -148,7 +146,7 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
     // Match parseArgs: -h is help everywhere; any other single-dash letter is its long flag. A
     // single-dash operand belongs to a preceding value flag and was consumed before this point.
     const argument = raw?.replace(/^-h$/, '--help').replace(/^-(?=[A-Za-z])/, '--')
-    if (argument === undefined) {
+    if (argument == null) {
       continue
     }
     if (argument === '--') {
@@ -161,11 +159,11 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
       continue
     }
     if (argument === '--as-user') {
-      if (asUser || account !== undefined) {
+      if (asUser || account != null) {
         identityError ??= '--as-user may be given once'
       }
       const next = rawRest[index + 1]
-      if (next !== undefined && !next.startsWith('-')) {
+      if (next != null && !next.startsWith('-')) {
         account = next
         index += 1
       } else {
@@ -174,7 +172,7 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
       continue
     }
     if (argument.startsWith('--as-user=')) {
-      if (asUser || account !== undefined) {
+      if (asUser || account != null) {
         identityError ??= '--as-user may be given once'
       }
       const value = argument.slice('--as-user='.length)
@@ -193,12 +191,12 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
     if (/^--(?:repo|R)=/.test(argument)) {
       repoOption = true
     }
-    if (name === undefined || !valueFlags.has(name)) {
+    if (name == null || !valueFlags.has(name)) {
       rest.push(argument)
       continue
     }
     const next = rawRest[index + 1]
-    if (next === undefined) {
+    if (next == null) {
       missingValue ??= `${raw} needs a value`
       rest.push(argument)
       continue
@@ -215,7 +213,7 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
     }
     if (next.startsWith('--')) {
       const nextName = next.slice(2).split('=')[0]
-      if (nextName !== undefined && knownFlags.has(nextName)) {
+      if (nextName != null && knownFlags.has(nextName)) {
         missingValue ??= `${raw} needs a value`
       }
       // Leave both tokens alone: a known flag is a missing value, an unknown one must reach the
@@ -241,7 +239,7 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
 /** Whether a catalogued action's argv carries either --as-user form, in option position. */
 export function actionHasAsUser(actionName: string, rawRest: readonly string[]): boolean {
   const scan = scanActionArgs(getGhAction(actionName), rawRest)
-  return scan.asUser || scan.account !== undefined
+  return scan.asUser || scan.account != null
 }
 
 /** Whether a catalogued action's argv asks for help, using the same scan. */
@@ -300,7 +298,7 @@ export async function runGh(
     say(GH_USAGE)
     return 0
   }
-  if (domain === undefined || command === undefined) {
+  if (domain == null || command == null) {
     // A caller with a domain and no command (`gcb run`, `gcb gh pr`) gets the catalog rather than one
     // example: the answer is every action, and the example would only be right for one of them.
     say(GH_USAGE)
@@ -324,20 +322,20 @@ export async function runGh(
     say(GH_USAGE)
     return 0
   }
-  if (missingValue !== undefined) {
+  if (missingValue != null) {
     fail(missingValue)
   }
-  if (identityError !== undefined) {
+  if (identityError != null) {
     fail(identityError)
   }
   const identity = options.identity ?? (asUser ? 'user' : 'app')
-  if (account === undefined && identity === 'user' && action.appUser !== true) {
+  if (account == null && identity === 'user' && action.appUser !== true) {
     fail(`${actionName} does not support --as-user`)
   }
-  if (account !== undefined && !LOGIN.test(account)) {
+  if (account != null && !LOGIN.test(account)) {
     fail(`--as-user must be a GitHub login, got ${JSON.stringify(account)}`)
   }
-  if (action.personOnly === true && account === undefined && identity !== 'user') {
+  if (action.personOnly === true && account == null && identity !== 'user') {
     fail(`${actionName} requires --as-user`)
   }
 
@@ -356,25 +354,25 @@ export async function runGh(
   })
   const booleans = action.flags.filter(flag => flag.type === 'boolean').map(flag => flag.name)
   const args = parseArgs(parsedRest, { booleans: [...booleans, 'no-proxy'] })
-  if (args.has('no-proxy') && args.value('proxy') !== undefined) {
+  if (args.has('no-proxy') && args.value('proxy') != null) {
     fail('--proxy and --no-proxy are mutually exclusive')
   }
   const proxy = args.has('no-proxy') ? null : args.value('proxy')
   const hostOption = args.value('host')
-  const actionHost = action.hostFlag === undefined ? undefined : args.value(action.hostFlag)
+  const actionHost = action.hostFlag == null ? undefined : args.value(action.hostFlag)
   if (
-    hostOption !== undefined &&
-    actionHost !== undefined &&
+    hostOption != null &&
+    actionHost != null &&
     hostOption.toLowerCase() !== actionHost.toLowerCase()
   ) {
     fail(`--host ${hostOption} and --${action.hostFlag} ${actionHost} name different hosts`)
   }
   const explicitRepo = args.value('repo') ?? args.value('R')
-  if (explicitRepo === undefined && repoOption) {
+  if (explicitRepo == null && repoOption) {
     fail('--repo needs a value; refusing to fall back to the checkout')
   }
   const repoPositionalIndex =
-    action.repoPositional === undefined
+    action.repoPositional == null
       ? -1
       : action.positionals.findIndex(positional => positional.name === action.repoPositional)
   const positionalRepo = repoPositionalIndex < 0 ? undefined : args.positionals[repoPositionalIndex]
@@ -382,22 +380,22 @@ export async function runGh(
   const hostOverride = hostOption ?? actionHost
   let host = hostOverride ?? 'github.com'
   if (action.noRepo === true) {
-    if (repo !== undefined) {
+    if (repo != null) {
       fail(`gcb gh ${domain} ${command} does not take --repo`)
     }
   } else {
     const needsCheckout =
-      (repo === undefined && action.repoOptional !== true) ||
-      (action.hostFromOrigin === true && hostOverride === undefined)
+      (repo == null && action.repoOptional !== true) ||
+      (action.hostFromOrigin === true && hostOverride == null)
     const checkout = needsCheckout ? repoFromCheckout(process.cwd()) : undefined
     if (action.hostFromOrigin === true) {
       host = hostOverride ?? checkout?.host ?? 'github.com'
     }
-    if (repo === undefined && action.repoOptional !== true) {
-      if (checkout === undefined) {
+    if (repo == null && action.repoOptional !== true) {
+      if (checkout == null) {
         fail('--repo is required when the checkout has no usable origin remote')
       }
-      const originRepoOnExplicitHost = action.hostFromOrigin === true && hostOverride !== undefined
+      const originRepoOnExplicitHost = action.hostFromOrigin === true && hostOverride != null
       if (checkout.host !== host.toLowerCase() && !originRepoOnExplicitHost) {
         fail(
           `the checkout's remote is on ${checkout.host}, but --host is ${host}; pass --repo or --host`,
@@ -411,13 +409,13 @@ export async function runGh(
       break
     }
     const match = /^--([^=]+)/.exec(argument)
-    if (match?.[1] !== undefined && !allowed.has(match[1])) {
+    if (match?.[1] != null && !allowed.has(match[1])) {
       fail(`unknown option --${match[1]} for gcb gh ${domain} ${command}`)
     }
   }
 
   const values: Record<string, string | boolean | string[]> = {}
-  const bodyFile = args.value('body-file') !== undefined
+  const bodyFile = args.value('body-file') != null
   let repeatable = false
   for (const [index, positional] of action.positionals.entries()) {
     if (positional.repeatable === true) {
@@ -433,7 +431,7 @@ export async function runGh(
       break
     }
     const value = args.positionals[index]
-    if (value === undefined) {
+    if (value == null) {
       if (positional.required === true) {
         fail(`gcb gh ${domain} ${command} needs ${positional.name}`)
       }
@@ -450,7 +448,7 @@ export async function runGh(
         continue
       }
       const inline = args.value('body')
-      if (inline === undefined) {
+      if (inline == null) {
         if (flag.required === true) {
           fail(`gcb gh ${domain} ${command} needs --body`)
         }
@@ -467,7 +465,7 @@ export async function runGh(
     }
     if (flag.type === 'tristate') {
       const value = args.value(flag.name)
-      if (value !== undefined) {
+      if (value != null) {
         if (value !== 'true' && value !== 'false') {
           fail(`--${flag.name} is a boolean`)
         }
@@ -489,11 +487,11 @@ export async function runGh(
     }
   }
 
-  if (account !== undefined && args.value('socket') !== undefined) {
+  if (account != null && args.value('socket') != null) {
     fail('--socket is the app broker route; --as-user <login> uses the checkout channel')
   }
   const hostProblem = actionHostProblem(actionName, values as ActionValues, host)
-  if (hostProblem !== undefined) {
+  if (hostProblem != null) {
     fail(hostProblem)
   }
 
@@ -505,7 +503,7 @@ export async function runGh(
       fail((error as Error).message)
     }
     const body = bodyFromArgs(args)
-    if (body !== undefined) {
+    if (body != null) {
       values['body'] = body
     }
   }
@@ -515,14 +513,14 @@ export async function runGh(
     fail((error as Error).message)
   }
 
-  if (account !== undefined) {
+  if (account != null) {
     return submitActionToHostBroker({
       kind: 'action',
       action: actionName,
-      ...(repo === undefined ? {} : { repo }),
+      ...(repo == null ? {} : { repo }),
       host,
       values,
-      ...(account === undefined ? {} : { account }),
+      ...(account == null ? {} : { account }),
       proxy,
       session: 'gh',
       pid: process.pid,
@@ -530,7 +528,7 @@ export async function runGh(
   }
 
   const socketPath = resolveSocketPath(args.value('socket'), process.env)
-  if (socketPath === undefined) {
+  if (socketPath == null) {
     fail('no broker socket is configured')
   }
 
@@ -541,7 +539,7 @@ export async function runGh(
       {
         op: 'action',
         host,
-        ...(repo === undefined ? {} : { path: repo }),
+        ...(repo == null ? {} : { path: repo }),
         ghAction: actionName,
         values: values as ActionValues,
         ...(identity === 'user' ? { identity } : {}),

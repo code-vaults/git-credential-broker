@@ -211,7 +211,7 @@ export function runBounded(
 
     const timer = setTimeout(() => {
       timedOut = true
-      if (child.pid !== undefined) {
+      if (child.pid != null) {
         try {
           process.kill(-child.pid, 'SIGKILL')
         } catch {
@@ -299,7 +299,7 @@ directory, and only the roots this process scans are host-side paths.
 export function pullRequestUrl(output: string): { number: number; url: string } | undefined {
   const match = /https:\/\/[^\s]+\/pull\/(\d+)/.exec(output)
   const digits = match?.[1]
-  if (!match || digits === undefined) {
+  if (!match || digits == null) {
     return undefined
   }
   return { number: Number(digits), url: match[0] }
@@ -321,7 +321,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   }
 
   const explicit = args.value('repo')
-  const single = explicit === undefined ? undefined : resolve(explicit)
+  const single = explicit == null ? undefined : resolve(explicit)
   const roots = listFlag(args, 'root')
   const scanned = roots.length > 0 ? roots.map(root => resolve(root)) : [homedir()]
   const depth = Number(args.value('depth') ?? '4')
@@ -382,7 +382,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   let config: BrokerConfig | undefined
   /** Load the configuration on first use; every policy lookup shares this snapshot. */
   const configFor = (): BrokerConfig => {
-    if (config === undefined) {
+    if (config == null) {
       try {
         const snapshot = loadConfigSnapshot(resolvedConfig)
         config = snapshot.config
@@ -410,7 +410,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   }
   /** Start the watcher after the first accepted load, with that load's own digest as its baseline. */
   function startConfigWatcher(): void {
-    if (once || configWatcher !== undefined || configDigest === undefined) {
+    if (once || configWatcher != null || configDigest == null) {
       return
     }
     configWatcher = new ConfigWatcher({
@@ -427,7 +427,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     try {
       const loaded = configFor()
       const path = loaded.hostAuditPath
-      if (path === undefined || path === null || path === '') {
+      if (path == null || path === '') {
         return undefined
       }
       hostAudit ??= createAudit({
@@ -448,7 +448,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
     delivered: boolean,
   ): void => {
     const exitCode = dispatchedExitCodes.get(result)
-    if (request.kind !== 'action' || hostAudit === undefined || exitCode === undefined) {
+    if (request.kind !== 'action' || hostAudit == null || exitCode == null) {
       return
     }
     try {
@@ -480,7 +480,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         exit_code: exitCode,
         returned_code: delivered ? (result.code ?? null) : null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
-        ...(forkUrl === undefined ? {} : { fork_url: forkUrl }),
+        ...(forkUrl == null ? {} : { fork_url: forkUrl }),
       })
     } catch (error) {
       warn(`could not audit the host action: ${(error as Error).message}`)
@@ -503,7 +503,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   /** Consume one action slot for a host, or report that its rolling minute is full. */
   const actionRateLimited = (host: string): boolean => {
     const limit = configFor().actionRateLimit
-    if (limit === undefined) {
+    if (limit == null) {
       return false
     }
     const key = host.toLowerCase()
@@ -536,13 +536,13 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
 
   /** The checkouts to serve: one named checkout, or everything under the roots. */
   const targets = (): { repo: string; dir: string }[] => {
-    if (single === undefined) {
+    if (single == null) {
       const checkouts = scanned.flatMap(root => discoverCheckouts(root, depth))
       const channel = existingGlobalChannel()
-      return channel === undefined ? checkouts : [...checkouts, { repo: channel, dir: channel }]
+      return channel == null ? checkouts : [...checkouts, { repo: channel, dir: channel }]
     }
     const gitDir = findGitDir(single)
-    if (gitDir === undefined) {
+    if (gitDir == null) {
       fail(`no git repository at or above ${single}`)
     }
     return [{ repo: single, dir: channelDir(gitDir) }]
@@ -616,15 +616,11 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
   process.on('SIGTERM', stop)
   process.on('SIGHUP', () => configWatcher?.check(true))
 
-  say(
-    single === undefined
-      ? `serving the checkouts under ${scanned.join(', ')}`
-      : `serving ${single}`,
-  )
+  say(single == null ? `serving the checkouts under ${scanned.join(', ')}` : `serving ${single}`)
   say(
     `creating pull requests, issues, reviews, replies, forks and pushes with ${command}${extra.length > 0 ? ` ${extra.join(' ')}` : ''}, as the request's account or this user`,
   )
-  if (single === undefined && !existsSync(globalChannelDir())) {
+  if (single == null && !existsSync(globalChannelDir())) {
     warn(
       `not serving the global channel: ${globalChannelDir()} does not exist; create it once with mode 0700`,
     )
@@ -754,7 +750,7 @@ async function sweep(
         // The action route reports an unknown action; this is only the channel check.
       }
     }
-    if (dir === globalChannelDir() && request.repo === undefined && !repoLessAction) {
+    if (dir === globalChannelDir() && request.repo == null && !repoLessAction) {
       problems.push('the global channel needs an explicit repo')
     }
     if (problems.length > 0) {
@@ -795,14 +791,14 @@ async function sweep(
       auditAction(request, result, Date.now() - startedAt, delivered)
     }
     removeRequest(dir, id)
-    if (result.error === undefined) {
+    if (result.error == null) {
       say(
         request.kind === 'reply'
           ? `replied on #${result.number} as ${request.account ?? 'this user'}: ${result.url}`
           : request.kind === 'review'
-            ? `reviewed #${result.number} (${request.event}) as ${request.account ?? 'this user'}${result.url === undefined ? '' : `: ${result.url}`}`
+            ? `reviewed #${result.number} (${request.event}) as ${request.account ?? 'this user'}${result.url == null ? '' : `: ${result.url}`}`
             : request.kind === 'edit'
-              ? `edited #${result.number} as ${request.account ?? 'this user'}${result.url === undefined ? '' : `: ${result.url}`}`
+              ? `edited #${result.number} as ${request.account ?? 'this user'}${result.url == null ? '' : `: ${result.url}`}`
               : request.kind === 'action'
                 ? `ran ${request.action} as ${request.account ?? 'this user'}`
                 : request.kind === 'push'
@@ -914,7 +910,7 @@ function ghNoRefreshSupport(
       timeout: 5_000,
       stdio: ['ignore', 'pipe', 'ignore'],
     })
-    return parseGhVersion(output) === undefined
+    return parseGhVersion(output) == null
       ? 'unknown'
       : ghVersionAtLeast(output, GH_NO_REFRESH_VERSION)
         ? 'supported'
@@ -949,11 +945,11 @@ function hostEnv(
   noRefreshToken = false,
 ): NodeJS.ProcessEnv {
   const env = { ...process.env }
-  if (account !== undefined) {
+  if (account != null) {
     const dir = join(homedir(), '.config', `gh-${account}`)
     if (existsSync(dir) && statSync(dir).isDirectory()) {
       const active = activeAccount(dir, host)
-      if (active === undefined || active.toLowerCase() === account.toLowerCase()) {
+      if (active == null || active.toLowerCase() === account.toLowerCase()) {
         // The directory is the selected account; inherited tokens must not override it.
         clearInheritedTokens(env)
         delete env['GH_HOST']
@@ -964,7 +960,7 @@ function hostEnv(
         env['GH_CONFIG_DIR'] = dir
       } else {
         const token = accountToken(command, extra, dir, host, account, noRefreshToken)
-        if (token === undefined) {
+        if (token == null) {
           throw new Error(
             `gh config for account ${JSON.stringify(account)} is logged in as ${JSON.stringify(active)}, and gh auth token --user ${account} found no token`,
           )
@@ -1055,7 +1051,7 @@ async function forkAllows(
           typeof repo?.full_name === 'string' &&
           repo.full_name.toLowerCase() === repository.toLowerCase(),
       )
-      if (parent !== undefined && isPublic(parent)) {
+      if (parent != null && isPublic(parent)) {
         return true
       }
     } catch {
@@ -1158,7 +1154,7 @@ async function resolvePushTarget(
       try {
         apiEnv = forkEnv(request.proxy, request.account, host, context.command, context.extra)
       } catch (error) {
-        if (request.account === undefined) {
+        if (request.account == null) {
           return { error: (error as Error).message }
         }
         apiEnv = forkEnv(request.proxy, undefined, host, context.command, context.extra)
@@ -1184,7 +1180,7 @@ async function resolvePushTarget(
           : typeof body?.parent?.full_name === 'string'
             ? body.parent.full_name
             : undefined
-      allowedPush = body?.fork === true && source !== undefined && context.allowed(host, source)
+      allowedPush = body?.fork === true && source != null && context.allowed(host, source)
     }
   } catch (error) {
     return { error: (error as Error).message }
@@ -1215,14 +1211,14 @@ async function resolvePushTarget(
     return { error: '--proxy/--no-proxy is not supported for SSH pushes' }
   }
   let sshHost = host
-  if (transport === 'ssh' && request.account !== undefined) {
+  if (transport === 'ssh' && request.account != null) {
     let alias: string | undefined
     try {
       alias = context.blockFor(host)?.sshAccounts?.[request.account.toLowerCase()]
     } catch (error) {
       return { error: (error as Error).message }
     }
-    if (alias === undefined) {
+    if (alias == null) {
       return { error: `no SSH host is configured for account ${request.account} on ${host}` }
     }
     sshHost = alias
@@ -1283,7 +1279,7 @@ export function dropOwnMarker(channel: string): 'gone' | 'other' | 'retry' {
       return 'retry'
     }
   }
-  if (marker !== undefined) {
+  if (marker != null) {
     return 'other'
   }
   try {
@@ -1355,7 +1351,7 @@ async function openOne(
 ): Promise<HostResult> {
   if (request.kind === 'push') {
     const resolved = await resolvePushTarget(request, { repo, command, extra, allowed, blockFor })
-    if (resolved.error !== undefined || resolved.target === undefined) {
+    if (resolved.error != null || resolved.target == null) {
       return { error: resolved.error ?? 'could not resolve the push target' }
     }
     const { url, credentials, cleanEnv } = resolved.target
@@ -1417,7 +1413,7 @@ async function openOne(
       const reason = (failure.stderr ?? failure.message ?? '').trim().slice(0, 300)
       return { error: reason || 'git push failed' }
     } finally {
-      if (scratch !== undefined) {
+      if (scratch != null) {
         rmSync(scratch, { recursive: true, force: true })
       }
     }
@@ -1433,14 +1429,14 @@ async function openOne(
       return { error: (error as Error).message }
     }
     const noRefreshToken = action.fixedArgs?.includes('--no-refresh') === true
-    if (action.personOnly === true && request.account === undefined) {
+    if (action.personOnly === true && request.account == null) {
       return { error: `action ${request.action} needs --as-user <login> on the host route` }
     }
-    if (action.noRepo !== true && actionRepo === undefined) {
+    if (action.noRepo !== true && actionRepo == null) {
       return { error: `action ${request.action} needs a repository` }
     }
     const hostProblem = actionHostProblem(request.action, request.values, host)
-    if (hostProblem !== undefined) {
+    if (hostProblem != null) {
       return { error: hostProblem }
     }
     try {
@@ -1450,7 +1446,7 @@ async function openOne(
       if (
         request.action === 'pr:review' &&
         request.values['approve'] === true &&
-        actionRepo !== undefined &&
+        actionRepo != null &&
         approveDenied(host, actionRepo)
       ) {
         return { error: 'approving this repository is denied by the broker configuration' }
@@ -1481,7 +1477,7 @@ async function openOne(
     ): Promise<HostResult> => {
       const deadline = Date.now() + action.timeoutSeconds * 1_000
       const repoArg = actionRepo
-      if (action.minimumGhVersion !== undefined) {
+      if (action.minimumGhVersion != null) {
         const version = await checkGhVersion({
           action: action.name,
           minimum: action.minimumGhVersion,
@@ -1491,7 +1487,7 @@ async function openOne(
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
         })
-        if (version.problem !== undefined) {
+        if (version.problem != null) {
           return { stdout: '', stderr: `${version.problem}\n`, code: 1 }
         }
       }
@@ -1531,7 +1527,7 @@ async function openOne(
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
         const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
         const auditProblem = prepareAudit()
-        if (auditProblem !== undefined) {
+        if (auditProblem != null) {
           return { error: auditProblem }
         }
         const bounded = await runBounded(command, [...extra, ...argv], {
@@ -1613,7 +1609,7 @@ async function openOne(
             code: 1,
           })
         }
-        if (result.code === 0 && action.transform !== undefined) {
+        if (result.code === 0 && action.transform != null) {
           try {
             const shaped = shapeGhActionOutput(
               action.name,
@@ -1638,7 +1634,7 @@ async function openOne(
         }
         return finish(result)
       }
-      if (body === undefined) {
+      if (body == null) {
         return invoke()
       }
       if (action.api?.jsonBody === true) {
@@ -1657,7 +1653,7 @@ async function openOne(
       return { error: `no configuration for ${host}` }
     }
     const allowRelatedRepository = (repository: string): boolean =>
-      (actionRepo !== undefined && repository.toLowerCase() === actionRepo.toLowerCase()) ||
+      (actionRepo != null && repository.toLowerCase() === actionRepo.toLowerCase()) ||
       repoAllowed(hostBlock.allow, repository)
     if (action.noRepo === true) {
       try {
@@ -1670,7 +1666,7 @@ async function openOne(
       }
     }
     const targetRepo = actionRepo
-    if (targetRepo === undefined) {
+    if (targetRepo == null) {
       return { error: `action ${request.action} needs a repository` }
     }
     let allowedByFork = false
@@ -1760,9 +1756,9 @@ async function openOne(
             String(request.number),
             '--repo',
             request.repo,
-            ...(request.title === undefined ? [] : [`--title=${request.title}`]),
-            ...(bodyFile === undefined ? [] : ['--body-file', bodyFile]),
-            ...(request.base === undefined ? [] : [`--base=${request.base}`]),
+            ...(request.title == null ? [] : [`--title=${request.title}`]),
+            ...(bodyFile == null ? [] : ['--body-file', bodyFile]),
+            ...(request.base == null ? [] : [`--base=${request.base}`]),
           ],
           {
             cwd: repo,
@@ -1771,7 +1767,7 @@ async function openOne(
             env: forkEnv(request.proxy, request.account, host, command, extra),
           },
         ).then(({ stdout }) => pullRequestUrl(stdout) ?? { number: request.number })
-      return request.body === undefined ? invoke() : withBodyFile(request.body, invoke)
+      return request.body == null ? invoke() : withBodyFile(request.body, invoke)
     })
   }
 
@@ -1808,7 +1804,7 @@ async function openOne(
             '--repo',
             request.repo,
             flag,
-            ...(bodyFile === undefined ? [] : ['--body-file', bodyFile]),
+            ...(bodyFile == null ? [] : ['--body-file', bodyFile]),
           ],
           {
             cwd: repo,
@@ -1818,7 +1814,7 @@ async function openOne(
           },
         ).then(({ stdout }) => {
           const match = /https:\/\/[^\s]+\/pull\/\d+(?:#pullrequestreview-\d+)?/.exec(stdout)
-          return match?.[0] === undefined
+          return match?.[0] == null
             ? { number: request.number }
             : { number: request.number, url: match[0] }
         })
@@ -1829,7 +1825,7 @@ async function openOne(
   // An explicit repository is the allowlist's decision, not the checkout's: the request may name a
   // repository this machine has no checkout of. Without one, gh still resolves the checkout.
   const target = request.repo
-  if (target !== undefined) {
+  if (target != null) {
     if (!REPOSITORY.test(target)) {
       return { error: `not a repository: ${JSON.stringify(target)}` }
     }
@@ -1868,7 +1864,7 @@ async function openOne(
           // Without an explicit repository gh resolves the checkout it runs in; with one the allowlist
           // above is the boundary, and no checkout of the target is required.
           ...(request.draft === true ? ['--draft'] : []),
-          ...(target === undefined ? [] : ['--repo', target]),
+          ...(target == null ? [] : ['--repo', target]),
           '--base',
           request.base,
           '--head',
@@ -1882,7 +1878,7 @@ async function openOne(
           timeout: CREATE_TIMEOUT_MS,
           maxBuffer: 1 << 20,
           env:
-            target === undefined
+            target == null
               ? hostEnv(request.proxy, request.account, command, 'github.com', extra)
               : forkEnv(request.proxy, request.account, 'github.com', command, extra),
         },

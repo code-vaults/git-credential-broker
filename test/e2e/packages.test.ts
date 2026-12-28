@@ -27,7 +27,7 @@ function run(command: string, args: readonly string[], env?: NodeJS.ProcessEnv):
     cwd: ROOT,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    ...(env === undefined ? {} : { env }),
+    ...(env == null ? {} : { env }),
   })
 }
 

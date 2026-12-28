@@ -124,7 +124,7 @@ export function signAppJwt(options: SignAppJwtOptions): string {
   if (!privateKeyPem) {
     throw new Error('signAppJwt: privateKeyPem is required')
   }
-  if (iss === undefined || iss === null || iss === '') {
+  if (iss == null || iss === '') {
     throw new Error('signAppJwt: iss (client ID or app ID) is required')
   }
   if (lifetimeSeconds > MAX_JWT_LIFETIME_SECONDS) {
@@ -200,7 +200,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
   // Captured as an explicitly-typed local so the narrowing survives into `call`, which is
   // invoked later: `cfg.clientId ?? cfg.appId` is `string | number | undefined`.
   const issuer: string | number | undefined = cfg.clientId ?? cfg.appId
-  if (issuer === undefined || issuer === null || issuer === '') {
+  if (issuer == null || issuer === '') {
     throw new Error(`github-app provider for ${host}: clientId (preferred) or appId is required`)
   }
   const iss: string | number = issuer
@@ -311,7 +311,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       method,
       headers,
       ...(body ? { body: JSON.stringify(body) } : {}),
-      ...(signal === undefined ? {} : { signal }),
+      ...(signal == null ? {} : { signal }),
     })
 
     const text = await response.text()
@@ -607,7 +607,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
    * @returns The user token, or `undefined` when nobody has authorized one.
    */
   async function personalToken(): Promise<string | undefined> {
-    while (renewingPersonToken !== undefined) {
+    while (renewingPersonToken != null) {
       try {
         await renewingPersonToken
       } catch {
@@ -626,7 +626,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
   }
 
   async function renewPersonToken(): Promise<string | undefined> {
-    if (cfg.clientId === undefined || cfg.privateKeyPath === undefined) {
+    if (cfg.clientId == null || cfg.privateKeyPath == null) {
       return undefined
     }
     const path = userTokenPath(cfg.privateKeyPath)
@@ -653,7 +653,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       return undefined
     }
     if (
-      cachedPersonToken !== undefined &&
+      cachedPersonToken != null &&
       cachedPersonToken.until > now + 60_000 &&
       cachedPersonToken.source === held
     ) {
@@ -670,7 +670,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         { cause: error },
       )
     }
-    if (next.refreshToken !== undefined) {
+    if (next.refreshToken != null) {
       try {
         writeTokenLocked(path, next.refreshToken)
       } catch (error) {
@@ -720,7 +720,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       return undefined
     }
     const match = /\/pulls\/(\d+)\/?$/.exec(value)
-    if (match?.[1] === undefined) {
+    if (match?.[1] == null) {
       return undefined
     }
     const number = Number(match[1])
@@ -748,7 +748,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         'x-github-api-version': apiVersion,
         'user-agent': 'gcb',
       },
-      ...(signal === undefined ? {} : { signal }),
+      ...(signal == null ? {} : { signal }),
     })
     if (response.status === 404) {
       return undefined
@@ -793,7 +793,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       let minted = false
       if (request.publicRead === true) {
         const publicReadToken = await publicToken(fetchImpl)
-        if (publicReadToken !== undefined) {
+        if (publicReadToken != null) {
           token = publicReadToken
         }
       }
@@ -805,7 +805,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         }
         if (identity === 'app') {
           const installationId = await repositoryInstallation(request.owner, request.repo)
-          if (installationId === undefined) {
+          if (installationId == null) {
             throw new ProviderConfigError(
               `the app is not installed on ${request.owner}/${request.repo}; use --as-user, or install the app there`,
             )
@@ -848,7 +848,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           }
         } else if (identity === 'user') {
           const person = await personalToken()
-          if (person === undefined) {
+          if (person == null) {
             throw new ProviderConfigError(
               'no authorized user token for this action; run gcb authorize',
             )
@@ -930,7 +930,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       return {
         ...result,
         tokenFingerprint: tokenFingerprint(token),
-        ...(warning === undefined ? {} : { warning }),
+        ...(warning == null ? {} : { warning }),
       }
     },
 
@@ -971,7 +971,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       const signal = AbortSignal.timeout(10_000)
       try {
         const installationId = await repositoryInstallation(owner, repo, signal)
-        if (installationId === undefined) {
+        if (installationId == null) {
           return false
         }
         const { json } = await call(
@@ -1130,7 +1130,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       // Resolving has no app route: the thread mutation is refused for an installation token, so a
       // missing person token is a configuration error, not a reason to mint the wrong credential.
       const personRequired = request.identity === 'user' || request.action === 'resolve'
-      if (personRequired && actingToken === undefined) {
+      if (personRequired && actingToken == null) {
         throw new ProviderConfigError(
           `no authorized user token for ${request.action === 'resolve' ? 'resolving this thread' : 'this request'}; run gcb authorize`,
         )
@@ -1146,7 +1146,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
 
       // One variable, so every branch below holds a token without having to ask which kind it is.
       let token: string | undefined
-      if (actingToken === undefined) {
+      if (actingToken == null) {
         await ensurePermissions(request.owner, wanted)
         const installationId = await resolveInstallationId(request.owner)
         const { json: minted } = await call(
@@ -1303,7 +1303,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           }
         }
         const threads = data.data?.repository?.pullRequest?.reviewThreads
-        if (threads === undefined || threads === null) {
+        if (threads == null) {
           throw new Error('GitHub did not answer with reviewThreads')
         }
         if (!Array.isArray(threads.nodes)) {
@@ -1412,7 +1412,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           body: request.body ?? '',
           event: 'COMMENT',
           // An inline comment rides on the same review, so a body-only comment stays one code path.
-          ...(request.filePath === undefined || request.line === undefined
+          ...(request.filePath == null || request.line == null
             ? {}
             : {
                 comments: [
@@ -1470,7 +1470,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           `${(error as Error).message}${describeCause(error)}; this needs the pull_requests: write permission on both the app and this installation`,
         )
         const detail = (error as { hostDetail?: string }).hostDetail
-        if (detail !== undefined) {
+        if (detail != null) {
           Object.assign(wrapped, { hostDetail: detail })
         }
         throw wrapped

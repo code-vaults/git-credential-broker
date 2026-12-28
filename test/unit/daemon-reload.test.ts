@@ -50,7 +50,7 @@ async function waitFor<T>(read: () => Promise<T | undefined>, timeoutMs = 15_000
   while (Date.now() < deadline) {
     try {
       const value = await read()
-      if (value !== undefined) {
+      if (value != null) {
         return value
       }
     } catch {
@@ -114,7 +114,7 @@ describe('daemon live reload', () => {
               .split('\n')
               .find(entry => entry.includes('"decision":"reload"'))
           : undefined
-        return line === undefined ? undefined : line
+        return line == null ? undefined : line
       })
       assert.equal(
         (JSON.parse(reloadLine) as { digest?: unknown }).digest,

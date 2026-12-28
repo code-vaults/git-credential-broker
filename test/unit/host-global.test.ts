@@ -30,7 +30,7 @@ describe('host submit outside a checkout', () => {
       const deadline = Date.now() + 2_000
       while (Date.now() < deadline) {
         const [id] = listRequests(dir)
-        if (id !== undefined) {
+        if (id != null) {
           writeResult(dir, id, { stdout: 'https://github.com/me/widget\n', stderr: '', code: 0 })
           return
         }
@@ -47,12 +47,12 @@ describe('host submit outside a checkout', () => {
       await answering
     } finally {
       process.chdir(previousCwd)
-      if (previousHome === undefined) {
+      if (previousHome == null) {
         delete process.env['HOME']
       } else {
         process.env['HOME'] = previousHome
       }
-      if (previousUserProfile === undefined) {
+      if (previousUserProfile == null) {
         delete process.env['USERPROFILE']
       } else {
         process.env['USERPROFILE'] = previousUserProfile

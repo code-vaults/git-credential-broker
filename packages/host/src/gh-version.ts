@@ -67,11 +67,11 @@ export function checkGhVersion(options: GhVersionCheckOptions): Promise<GhVersio
       clearTimeout(timer)
       resolve({
         timedOut: probeTimedOut,
-        ...(problem === undefined ? {} : { problem }),
+        ...(problem == null ? {} : { problem }),
       })
     }
     const kill = (): void => {
-      if (child.pid === undefined) {
+      if (child.pid == null) {
         return
       }
       try {

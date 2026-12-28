@@ -60,7 +60,7 @@ function makeHarness(
     provider: 'static',
     allow,
     ...hostOptions,
-    ...(hostActions === undefined ? {} : { actions: hostActions }),
+    ...(hostActions == null ? {} : { actions: hostActions }),
     username: 'x-access-token',
     password: SECRET,
   }
@@ -68,8 +68,8 @@ function makeHarness(
     socketPath: path.join(os.tmpdir(), 'gcb-unit', 'broker.sock'),
     socketMode: 0o660,
     auditPath,
-    ...(actions === undefined ? {} : { actions }),
-    ...(actionRateLimit === undefined ? {} : { actionRateLimit }),
+    ...(actions == null ? {} : { actions }),
+    ...(actionRateLimit == null ? {} : { actionRateLimit }),
     tokenCacheSkewSeconds: 300,
     hosts: { [HOST]: block },
   }
@@ -338,7 +338,7 @@ describe('broker request handling', () => {
         op: 'action',
         ghAction: 'repo:fork',
         values: { repository: 'acme/widget' },
-        ...(identity === undefined ? {} : { identity }),
+        ...(identity == null ? {} : { identity }),
       })
       assert.equal(response.ok, false)
       assert.equal(response.code, 'bad-request')

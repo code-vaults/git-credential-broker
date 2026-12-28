@@ -331,7 +331,7 @@ function createStubFetch(options: {
       if (revokeHang) {
         return new Promise((_resolve, reject) => {
           const signal = init.signal
-          if (signal === undefined) {
+          if (signal == null) {
             reject(new Error('missing revoke abort signal'))
             return
           }

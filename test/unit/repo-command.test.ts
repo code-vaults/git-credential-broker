@@ -30,7 +30,7 @@ function runClient(args: readonly string[], cwd: string): Promise<RunResult> {
 function checkout(origin?: string): { root: string; cleanup: () => void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-repo-fork-'))
   execFileSync('git', ['init', '--quiet'], { cwd: root })
-  if (origin !== undefined) {
+  if (origin != null) {
     execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: root })
   }
   return { root, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) }
@@ -194,10 +194,10 @@ describe('gcb repo fork', () => {
       const pending = runClient(['repo', 'fork', 'acme/widget', '--as-user', 'alice'], repo.root)
       let id: string | undefined
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         ;[id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await new Promise(resolve => setTimeout(resolve, 10))
         }
       }

@@ -135,7 +135,7 @@ export function inferMode(config: BrokerConfig): DeploymentMode {
 export function assertKeysReadable(config: BrokerConfig): void {
   const mode = inferMode(config)
   for (const [host, block] of Object.entries(config.hosts)) {
-    if (block.provider !== 'github-app' || block.privateKeyPath === undefined) {
+    if (block.provider !== 'github-app' || block.privateKeyPath == null) {
       continue
     }
     if (existsSync(block.privateKeyPath)) {
@@ -183,7 +183,7 @@ function stringField(
   at: string,
 ): string | undefined {
   const value = record[key]
-  if (value === undefined || value === null) {
+  if (value == null) {
     return undefined
   }
   if (typeof value !== 'string') {
@@ -209,7 +209,7 @@ function httpsUrlField(
   at: string,
 ): string | undefined {
   const value = stringField(record, key, errors, at)
-  if (value === undefined) {
+  if (value == null) {
     return undefined
   }
   try {
@@ -239,7 +239,7 @@ function numberField(
   at: string,
 ): number | undefined {
   const value = record[key]
-  if (value === undefined || value === null) {
+  if (value == null) {
     return undefined
   }
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -265,7 +265,7 @@ function booleanField(
   at: string,
 ): boolean | undefined {
   const value = record[key]
-  if (value === undefined || value === null) {
+  if (value == null) {
     return undefined
   }
   if (typeof value !== 'boolean') {
@@ -291,7 +291,7 @@ function stringOrNumberField(
   at: string,
 ): string | number | undefined {
   const value = record[key]
-  if (value === undefined || value === null) {
+  if (value == null) {
     return undefined
   }
   if (typeof value === 'string' || typeof value === 'number') {
@@ -314,7 +314,7 @@ function stringOrNumberField(
 function lowerCasedKeys(
   value: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
-  if (value === undefined) {
+  if (value == null) {
     return undefined
   }
   const out: Record<string, string> = {}
@@ -331,7 +331,7 @@ function sshAccountsField(
   at: string,
 ): Record<string, string> | undefined {
   const map = lowerCasedKeys(stringMapField(raw, errors, at, 'sshAccounts'))
-  if (map === undefined) {
+  if (map == null) {
     return undefined
   }
   for (const [login, alias] of Object.entries(map)) {
@@ -396,8 +396,8 @@ function actionPoliciesField(
       }
     }
     out[name] = {
-      ...(policyRaw['deny'] === undefined ? {} : { deny: policyRaw['deny'] as boolean }),
-      ...(denyApprove === undefined ? {} : { denyApprove }),
+      ...(policyRaw['deny'] == null ? {} : { deny: policyRaw['deny'] as boolean }),
+      ...(denyApprove == null ? {} : { denyApprove }),
     }
   }
   return out
@@ -418,7 +418,7 @@ function stringMapField(
   at: string,
   field = 'permissions',
 ): Readonly<Record<string, string>> | undefined {
-  if (value === undefined || value === null) {
+  if (value == null) {
     return undefined
   }
   if (!isRecord(value)) {
@@ -457,12 +457,12 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
   }
 
   const auditRaw = raw['auditPath']
-  if (auditRaw !== undefined && auditRaw !== null && typeof auditRaw !== 'string') {
+  if (auditRaw != null && typeof auditRaw !== 'string') {
     errors.push('auditPath must be a string when present')
   }
 
   const hostAuditRaw = raw['hostAuditPath']
-  if (hostAuditRaw !== undefined && hostAuditRaw !== null && typeof hostAuditRaw !== 'string') {
+  if (hostAuditRaw != null && typeof hostAuditRaw !== 'string') {
     errors.push('hostAuditPath must be a string when present')
   }
   const auditMaxRaw = raw['auditMaxBytes']
@@ -513,7 +513,7 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
       const at = `hosts["${host}"]`
       const normalizedHost = host.toLowerCase()
       const previousHost = seenHosts.get(normalizedHost)
-      if (previousHost !== undefined) {
+      if (previousHost != null) {
         errors.push(`${at} duplicates hosts["${previousHost}"] ignoring case`)
         continue
       }
@@ -590,7 +590,7 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
           installationCacheSeconds: numberField(blockRaw, 'installationCacheSeconds', errors, at),
           verifyAppPermissions: booleanField(blockRaw, 'verifyAppPermissions', errors, at),
         }
-        if (block.publicClientId !== undefined && normalizedHost !== 'github.com') {
+        if (block.publicClientId != null && normalizedHost !== 'github.com') {
           errors.push(
             `${at}.publicClientId is supported only for github.com; gcb's OAuth device flow uses github.com endpoints`,
           )
@@ -615,7 +615,7 @@ export function validateConfig(raw: unknown, source = '<config>'): BrokerConfig 
       : {}),
     auditMaxBytes: typeof auditMaxRaw === 'number' ? auditMaxRaw : undefined,
     auditKeep: typeof auditKeepRaw === 'number' ? auditKeepRaw : undefined,
-    ...(actions === undefined ? {} : { actions }),
+    ...(actions == null ? {} : { actions }),
     ...(typeof rateLimitRaw === 'number' ? { actionRateLimit: rateLimitRaw } : {}),
     tokenCacheSkewSeconds: typeof skewRaw === 'number' ? skewRaw : 300,
     hosts,

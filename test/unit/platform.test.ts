@@ -77,7 +77,7 @@ describe('the refusals', () => {
       // The whole point of checking first: nothing was created on the way to the refusal.
       assert.equal(fs.existsSync('/mnt/z'), false)
     } finally {
-      if (previous === undefined) {
+      if (previous == null) {
         delete process.env['WSL_DISTRO_NAME']
       } else {
         process.env['WSL_DISTRO_NAME'] = previous

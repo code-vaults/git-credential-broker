@@ -38,7 +38,7 @@ export async function withRepositoryResponse<T>(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? CHECK_TIMEOUT_MS)
   const signal =
-    options.signal === undefined
+    options.signal == null
       ? controller.signal
       : AbortSignal.any([controller.signal, options.signal])
   try {

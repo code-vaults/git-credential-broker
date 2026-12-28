@@ -66,7 +66,7 @@ export interface CommandBackend {
 export async function runCli(argv: readonly string[], backend: CommandBackend): Promise<number> {
   const [command] = argv
 
-  if (command === undefined) {
+  if (command == null) {
     process.stderr.write(`${backend.help}\n`)
     return 1
   }

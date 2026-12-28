@@ -235,7 +235,7 @@ export function parseArgs(argv: readonly string[]): HelperArgs {
   const rest: string[] = []
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
-    if (argument === undefined) {
+    if (argument == null) {
       continue
     }
     if (argument === '--socket') {
@@ -336,7 +336,7 @@ export async function runHelper(argv: readonly string[], io: HelperIO = {}): Pro
   // own proxy is still Git's http.proxy / HTTPS_PROXY / NO_PROXY.
   const configuredProxy = env['GCB_PROXY']
   const proxy =
-    configuredProxy === undefined ? undefined : configuredProxy === '' ? null : configuredProxy
+    configuredProxy == null ? undefined : configuredProxy === '' ? null : configuredProxy
   let response: WireResponse
   try {
     response = await requestOverSocket(socketPath, {

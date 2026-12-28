@@ -138,7 +138,7 @@ export function rawString(text: string, key: 'auditPath' | 'socketPath'): string
       if (typeof value === 'string') {
         return value.trim() === '' ? null : value
       }
-      if (value === null || value === undefined) {
+      if (value == null) {
         return null
       }
     }
@@ -149,18 +149,18 @@ export function rawString(text: string, key: 'auditPath' | 'socketPath'): string
     `^(?:"${key}"|'${key}'|${key}):[ \\t]*(?:"([^"]*)"|'([^']*)'|([^\\n]*?))(?:[ \\t]+#.*)?$`,
     'm',
   ).exec(text)
-  if (match?.[1] !== undefined || match?.[2] !== undefined) {
+  if (match?.[1] != null || match?.[2] != null) {
     const quoted = (match[1] ?? match[2] ?? '').trim()
     return quoted === '' ? null : quoted
   }
   const value = match?.[3]?.trim()
-  return value === undefined || value === '' || value === 'null' || value === '~' ? null : value
+  return value == null || value === '' || value === 'null' || value === '~' ? null : value
 }
 
 /** One line for the gh on PATH, without making doctor fail when it is absent. */
 function ghLine(): string {
   const result = spawnSync('gh', ['--version'], { encoding: 'utf8', timeout: 2_000 })
-  if (result.error !== undefined) {
+  if (result.error != null) {
     return (result.error as NodeJS.ErrnoException).code === 'ENOENT'
       ? 'gh: not found on PATH'
       : `gh: cannot run: ${result.error.message}`
@@ -302,10 +302,10 @@ export async function runDoctor(
     loadError = error as Error
   }
   const digest = createHash('sha256').update(text).digest('hex')
-  const configured = config === undefined ? rawString(text, 'auditPath') : config.auditPath
-  const socketPath = config === undefined ? rawString(text, 'socketPath') : config.socketPath
+  const configured = config == null ? rawString(text, 'auditPath') : config.auditPath
+  const socketPath = config == null ? rawString(text, 'socketPath') : config.socketPath
   const activePath = socketPath === null ? undefined : await activeAuditPath(socketPath)
-  const auditPath = activePath === undefined ? configured : (activePath ?? configured)
+  const auditPath = activePath == null ? configured : (activePath ?? configured)
   const lastResult = lastConfigEvent(auditPath)
   const last = lastResult.event
   const reloadLabel =
@@ -313,17 +313,13 @@ export async function runDoctor(
       ? 'last reload (historical, from configured audit log)'
       : 'last reload'
 
-  write(
-    loadError === undefined
-      ? `config: ${path} ok`
-      : `config: ${path} invalid: ${loadError.message}`,
-  )
+  write(loadError == null ? `config: ${path} ok` : `config: ${path} invalid: ${loadError.message}`)
   write(`digest: ${digest}`)
   if (!auditPath) {
     write(`${reloadLabel}: (no auditPath configured)`)
-  } else if (lastResult.error !== undefined) {
+  } else if (lastResult.error != null) {
     write(`${reloadLabel}: (cannot read the audit log: ${lastResult.error.message})`)
-  } else if (last === undefined) {
+  } else if (last == null) {
     write(`${reloadLabel}: (no config record in the audit log)`)
   } else {
     const matched =
@@ -346,10 +342,10 @@ export async function runDoctor(
           : `audit: ${auditPath} (active daemon path)`,
     )
   }
-  if (config !== undefined) {
+  if (config != null) {
     write(`socket: ${socketLine(config.socketPath, config.socketMode)}`)
   }
   write(ghLine())
   write(hostBrokerLine())
-  return loadError === undefined ? 0 : 1
+  return loadError == null ? 0 : 1
 }

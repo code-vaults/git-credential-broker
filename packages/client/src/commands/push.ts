@@ -35,7 +35,7 @@ export function updateTrackingRef(
   cwd: string = process.cwd(),
 ): void {
   const fetched = remoteRepo(remote, cwd)
-  if (fetched === undefined || `${fetched.owner}/${fetched.repo}` !== pushedRepo) {
+  if (fetched == null || `${fetched.owner}/${fetched.repo}` !== pushedRepo) {
     return
   }
   let specs: string[]
@@ -54,7 +54,7 @@ export function updateTrackingRef(
   }
   for (const spec of specs) {
     const [source, destination] = spec.replace(/^\+/, '').split(':')
-    if (source === undefined || destination === undefined) {
+    if (source == null || destination == null) {
       continue
     }
     if (source !== 'refs/heads/*' || !destination.startsWith(`refs/remotes/${remote}/`)) {
@@ -194,7 +194,7 @@ export function scanAsUser(argv: readonly string[]): AsUserScan {
     if (argument === '--as-user') {
       bare = true
     } else if (argument.startsWith('--as-user=')) {
-      if (account !== undefined) {
+      if (account != null) {
         fail('--as-user=<login> may only be given once')
       }
       account = argument.slice('--as-user='.length)
@@ -202,10 +202,10 @@ export function scanAsUser(argv: readonly string[]): AsUserScan {
       normalized.push(argument)
     }
   }
-  if (bare && account !== undefined) {
+  if (bare && account != null) {
     fail('--as-user cannot be both bare and given a login')
   }
-  if (bare || account !== undefined) {
+  if (bare || account != null) {
     normalized.push('--as-user')
   }
   return { argv: normalized, account, bare }
@@ -227,7 +227,7 @@ export async function runPush(argv: readonly string[]): Promise<number> {
       fail('unknown option --' + name + ' for gcb push')
     }
   }
-  if (account !== undefined && !LOGIN.test(account)) {
+  if (account != null && !LOGIN.test(account)) {
     fail(`--as-user must be a GitHub login or no value, got ${JSON.stringify(account)}`)
   }
   if (args.has('force') && args.has('force-with-lease')) {
@@ -250,7 +250,7 @@ export async function runPush(argv: readonly string[]): Promise<number> {
     fail(`not a usable remote name: ${JSON.stringify(remote)}`)
   }
   const found = remoteRepo(remote, process.cwd(), true)
-  if (found === undefined) {
+  if (found == null) {
     fail(
       `remote ${JSON.stringify(remote)} does not name an owner/repository; configure a canonical remote` +
         (bareAsUser && LOGIN.test(remote) ? ` (for an account use --as-user=${remote})` : ''),
@@ -276,7 +276,7 @@ export async function runPush(argv: readonly string[]): Promise<number> {
   const tip = tracked ?? '0'.repeat(commit.length)
   const expected = args.has('force-with-lease') ? tip : undefined
   const hook = prePushPath()
-  if (hook !== undefined) {
+  if (hook != null) {
     runPrePush(hook, remote, repo, branch, commit, host, tip)
   }
 
@@ -289,14 +289,14 @@ export async function runPush(argv: readonly string[]): Promise<number> {
       remote,
       commit,
       ...(args.has('force') ? { force: true } : {}),
-      ...(expected === undefined ? {} : { forceWithLease: true, expected }),
+      ...(expected == null ? {} : { forceWithLease: true, expected }),
       session: 'push',
       pid: process.pid,
-      ...(account === undefined ? {} : { account }),
+      ...(account == null ? {} : { account }),
       ...(proxy === undefined ? {} : { proxy }),
     },
     answer =>
-      `pushed ${branch} to ${repo}${answer.url === undefined ? '' : `: ${answer.url}`}${account === undefined ? '' : ` as ${account}`}`,
+      `pushed ${branch} to ${repo}${answer.url == null ? '' : `: ${answer.url}`}${account == null ? '' : ` as ${account}`}`,
     ANSWER_TIMEOUT_MS,
   )
   if (code === 0) {

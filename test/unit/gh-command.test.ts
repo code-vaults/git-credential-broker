@@ -505,7 +505,7 @@ describe('gcb gh', () => {
       let claimed = false
       for (let attempt = 0; attempt < 600 && !claimed; attempt += 1) {
         const [id] = listRequests(dir)
-        if (id !== undefined) {
+        if (id != null) {
           fs.renameSync(path.join(dir, `${id}.json`), path.join(dir, `${id}.json.working`))
           claimed = true
           break
@@ -535,10 +535,10 @@ describe('gcb gh', () => {
       )
       let id: string | undefined
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         ;[id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await new Promise(resolve => setTimeout(resolve, 10))
         }
       }

@@ -558,7 +558,7 @@ describe('init', () => {
     const target = path.join(root, 'deploy')
     const created = performInit({ ...baseInput, cert, dir: target, allow: ['a/one'] })
     const dead = spawnSync(process.execPath, ['-e', ''])
-    assert.ok(dead.pid !== undefined)
+    assert.ok(dead.pid != null)
     const lock = `${created.configPath}.lock`
     fs.writeFileSync(lock, String(dead.pid))
     const before = fs.readFileSync(created.configPath, 'utf8')
@@ -697,7 +697,7 @@ describe('init', () => {
 
     assert.deepEqual(appBlock(updated.config).allow, ['a/one', 'b/two'])
     assert.deepEqual(appBlock(updated.previous as never).allow, ['a/one'])
-    assert.equal(updated.previous !== undefined, true)
+    assert.equal(updated.previous != null, true)
   })
 
   it('preserves edits made to the file by hand', () => {
@@ -1081,7 +1081,7 @@ describe('diagnose', () => {
       )
     } finally {
       for (const [name, value] of savedProxy) {
-        if (value === undefined) {
+        if (value == null) {
           delete process.env[name]
         } else {
           process.env[name] = value
@@ -1107,12 +1107,12 @@ describe('socket discovery', () => {
       const code = await runProbe(['--repo', 'a/one'])
       assert.equal(code, 3, 'it must use the path from the file and report the broker unreachable')
     } finally {
-      if (savedSocket === undefined) {
+      if (savedSocket == null) {
         delete process.env['GIT_BROKER_SOCKET']
       } else {
         process.env['GIT_BROKER_SOCKET'] = savedSocket
       }
-      if (savedFile === undefined) {
+      if (savedFile == null) {
         delete process.env['GIT_BROKER_SOCKET_FILE']
       } else {
         process.env['GIT_BROKER_SOCKET_FILE'] = savedFile
@@ -1171,12 +1171,12 @@ describe('host flag validation at the CLI boundary', () => {
       assert.equal(request?.['host'], 'github.com')
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()))
-      if (savedSocket === undefined) {
+      if (savedSocket == null) {
         delete process.env['GIT_BROKER_SOCKET']
       } else {
         process.env['GIT_BROKER_SOCKET'] = savedSocket
       }
-      if (savedFile === undefined) {
+      if (savedFile == null) {
         delete process.env['GIT_BROKER_SOCKET_FILE']
       } else {
         process.env['GIT_BROKER_SOCKET_FILE'] = savedFile
@@ -1526,7 +1526,7 @@ describe('gcb config allow', () => {
   it('fails closed on a fresh lock whose pid has exited', () => {
     const { dir, file, original } = fixture()
     const dead = spawnSync(process.execPath, ['-e', ''])
-    assert.ok(dead.pid !== undefined)
+    assert.ok(dead.pid != null)
     fs.writeFileSync(`${file}.lock`, String(dead.pid))
     try {
       const result = runAllow(['add', 'github.com', 'acme/new', '--config', file])
@@ -1911,7 +1911,7 @@ describe('compose', () => {
       )
     } finally {
       process.stdout.write = original
-      if (previous === undefined) {
+      if (previous == null) {
         delete process.env['GIT_BROKER_CONFIG']
       } else {
         process.env['GIT_BROKER_CONFIG'] = previous

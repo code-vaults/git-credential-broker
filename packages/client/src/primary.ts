@@ -32,7 +32,7 @@ export const GH_CATALOG: PrimaryCatalog = {
   domains: new Set(
     Object.values(GH_ACTIONS)
       .map(action => action.command[0])
-      .filter((domain): domain is string => domain !== undefined),
+      .filter((domain): domain is string => domain != null),
   ),
 }
 
@@ -61,7 +61,7 @@ export function primaryFromEnv(
   primaries: Readonly<Record<string, Primary>> = DEFAULT_PRIMARIES,
 ): Primary {
   const selected = resolvePrimary(env, primaries)
-  if (selected === undefined) {
+  if (selected == null) {
     const configured = env['GCB_PRIMARY'] ?? GH_PRIMARY.name
     const available = Object.keys(primaries).join(', ')
     fail(`unsupported primary ${JSON.stringify(configured)}; available: ${available}`)
@@ -100,7 +100,7 @@ export function primaryCatalogDomains(
   primaries: Readonly<Record<string, Primary>> = DEFAULT_PRIMARIES,
 ): readonly string[] {
   const selected = resolvePrimary(env, primaries)
-  if (selected !== undefined) {
+  if (selected != null) {
     return [...(selected.catalog?.domains ?? [])]
   }
   return [...GH_CATALOG.domains]

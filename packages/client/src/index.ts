@@ -34,17 +34,17 @@ function cataloguedSubcommands(domain: string): string {
 
 /** The catalog the client dispatches against for the selected primary. */
 function selectedCatalog(primary?: Primary): PrimaryCatalog | undefined {
-  if (primary !== undefined) {
+  if (primary != null) {
     return primary.catalog
   }
   const envPrimary = resolvePrimary()
-  return envPrimary === undefined ? GH_CATALOG : envPrimary.catalog
+  return envPrimary == null ? GH_CATALOG : envPrimary.catalog
 }
 
 /** The catalogued section of the top-level help. */
 function catalogHelp(catalog: PrimaryCatalog | undefined): string {
   const domains = catalog?.domains
-  if (domains === undefined || domains.size === 0) {
+  if (domains == null || domains.size === 0) {
     return 'The selected primary declares no catalogued domains.'
   }
   if (catalog === GH_CATALOG) {
@@ -98,7 +98,7 @@ async function actionAsksHelp(
   sub: string | undefined,
   argv: readonly string[],
 ): Promise<boolean> {
-  if (sub === undefined || sub.startsWith('-')) {
+  if (sub == null || sub.startsWith('-')) {
     return argv.includes('--help') || argv.includes('-h')
   }
   return (await import('./commands/gh.ts')).actionHelpRequested(`${domain}:${sub}`, argv)
@@ -143,7 +143,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         // Accept the obvious spelling instead of making the caller discover that `create` must go.
         return (await import('./commands/pr.ts')).runPr(rest.slice(1))
       }
-      if (prDeclared && sub !== undefined && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
+      if (prDeclared && sub != null && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
         if (await actionAsksHelp('pr', sub, rest)) {
           return (await import('./commands/gh.ts')).runGh(['pr', ...rest], {
             unreachableExitCode: 3,
@@ -158,17 +158,17 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {
-      if (command !== undefined && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
+      if (command != null && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
         const sub = rest[0]
         if (await actionAsksHelp(command, sub, rest)) {
           return (await import('./commands/gh.ts')).runGh(argv)
         }
-        if (sub === undefined || !Object.hasOwn(GH_ACTIONS, `${command}:${sub}`)) {
+        if (sub == null || !Object.hasOwn(GH_ACTIONS, `${command}:${sub}`)) {
           return (await import('./commands/gh.ts')).runGh(argv)
         }
         return (await choose()).run(argv)
       }
-      if (command !== undefined) {
+      if (command != null) {
         if (catalog?.domains.has(command) === true) {
           return (await choose()).run(argv)
         }

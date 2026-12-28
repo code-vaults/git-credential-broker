@@ -292,7 +292,7 @@ function findHost(
   const pair = hostsNode.items.find(
     item => isScalar(item.key) && String(item.key.value).toLowerCase() === host.toLowerCase(),
   )
-  if (pair === undefined || !isMap(pair.value)) {
+  if (pair == null || !isMap(pair.value)) {
     throw new Error(`no host ${JSON.stringify(host)} in ${path}`)
   }
   const key = String((pair.key as { value: unknown }).value)
@@ -315,7 +315,7 @@ function reviewPolicyNode(
   create: boolean,
 ): YAMLMap | undefined {
   let actionsNode: unknown = root.get('actions', true)
-  if (actionsNode === undefined) {
+  if (actionsNode == null) {
     if (!create) {
       return undefined
     }
@@ -326,7 +326,7 @@ function reviewPolicyNode(
     throw new Error(`${base} must be an object`)
   }
   let reviewNode: unknown = actionsNode.get('pr:review', true)
-  if (reviewNode === undefined) {
+  if (reviewNode == null) {
     if (!create) {
       return undefined
     }
@@ -347,7 +347,7 @@ function reviewPolicyNode(
  */
 function sequenceEntries(node: YAMLMap, field: string): (string | undefined)[] {
   const value = node.get(field, true)
-  if (value === undefined) {
+  if (value == null) {
     return []
   }
   if (!isSeq(value)) {
@@ -369,7 +369,7 @@ function editSequence(
   emptyList: 'refuse' | 'delete-field',
 ): void {
   const node = parent.get(field, true)
-  if (node !== undefined && !isSeq(node)) {
+  if (node != null && !isSeq(node)) {
     throw new Error(`${label}.${field} must be a list`)
   }
   const normalized = sequenceEntries(parent, field)
@@ -462,7 +462,7 @@ export function changeDenyApprove(
     let root: YAMLMap
     let base: string
     let scope: string
-    if (host === undefined) {
+    if (host == null) {
       const contents = document.contents
       if (!isMap(contents)) {
         throw new Error(`invalid config (${currentPath}): top level must be an object`)
@@ -477,7 +477,7 @@ export function changeDenyApprove(
       scope = `hosts.${found.key}`
     }
     const policyNode = reviewPolicyNode(document, root, base, action === 'add')
-    if (policyNode === undefined) {
+    if (policyNode == null) {
       throw new Error(`${repository} is not in ${base}.pr:review.denyApprove`)
     }
     editSequence(

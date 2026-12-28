@@ -56,12 +56,12 @@ before(() => {
 })
 after(() => {
   rmSync(statusDirectory, { recursive: true, force: true })
-  if (previousHome === undefined) {
+  if (previousHome == null) {
     delete process.env['HOME']
   } else {
     process.env['HOME'] = previousHome
   }
-  if (previousUserProfile === undefined) {
+  if (previousUserProfile == null) {
     delete process.env['USERPROFILE']
   } else {
     process.env['USERPROFILE'] = previousUserProfile
@@ -330,7 +330,7 @@ describe('host status', () => {
       })
       const requestDeadline = Date.now() + 5_000
       while (Date.now() < requestDeadline) {
-        if (readResult(dir, id) !== undefined) {
+        if (readResult(dir, id) != null) {
           break
         }
         await new Promise(resolve => setTimeout(resolve, 25))
@@ -767,7 +767,7 @@ describe('the host broker fork-check fallback', () => {
         true,
       )
     } finally {
-      if (previousPath === undefined) {
+      if (previousPath == null) {
         delete process.env['PATH']
       } else {
         process.env['PATH'] = previousPath
@@ -1053,7 +1053,7 @@ describe('the host broker push route', () => {
       assert.match(String(readResult(dir, id)?.error), /allowlist/)
       assert.equal(existsSync(marker), false, 'git must not run for a refused repository')
     } finally {
-      if (previousPath === undefined) {
+      if (previousPath == null) {
         delete process.env['PATH']
       } else {
         process.env['PATH'] = previousPath
@@ -1114,7 +1114,7 @@ describe('the host broker push route', () => {
       )
       assert.ok(argv.indexOf('push') < argv.indexOf('--no-verify'))
     } finally {
-      if (previousPath === undefined) {
+      if (previousPath == null) {
         delete process.env['PATH']
       } else {
         process.env['PATH'] = previousPath
@@ -1174,7 +1174,7 @@ describe('the host broker push route', () => {
       const argv = readFileSync(argvFile, 'utf8').trim().split('\n')
       assert.equal(argv.includes('ssh://git@github-i1stg/acme/widget.git'), true)
     } finally {
-      if (previousPath === undefined) {
+      if (previousPath == null) {
         delete process.env['PATH']
       } else {
         process.env['PATH'] = previousPath
@@ -1247,7 +1247,7 @@ describe('the host broker push route', () => {
         true,
       )
     } finally {
-      if (previousPath === undefined) {
+      if (previousPath == null) {
         delete process.env['PATH']
       } else {
         process.env['PATH'] = previousPath
@@ -1320,7 +1320,7 @@ describe('the host broker repo:fork action', () => {
       assert.equal(readFileSync(envFile, 'utf8'), `github.com|${configDir}|`)
     } finally {
       for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) {
+        if (value == null) {
           delete process.env[key]
         } else {
           process.env[key] = value
@@ -1455,7 +1455,7 @@ describe('the host broker repo:fork action', () => {
       assert.equal(existsSync(marker), false)
     } finally {
       for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) {
+        if (value == null) {
           delete process.env[key]
         } else {
           process.env[key] = value
@@ -1502,7 +1502,7 @@ describe('a review whose temp directory cannot be made', () => {
       assert.match(readResult(dir, id)?.error ?? '', /ENOTDIR|not a directory|failed/u)
       assert.deepEqual(listRequests(dir), [], 'the claimed request is not left behind')
     } finally {
-      if (previous === undefined) {
+      if (previous == null) {
         delete process.env['TMPDIR']
       } else {
         process.env['TMPDIR'] = previous
@@ -2213,17 +2213,17 @@ it('refuses an account directory logged in as another user', async () => {
     assert.match(readResult(dir, id)?.error ?? '', /logged in as .*mallory/u)
     assert.equal(existsSync(marker), false, 'the program did not run')
   } finally {
-    if (previousToken === undefined) {
+    if (previousToken == null) {
       delete process.env['GH_TOKEN']
     } else {
       process.env['GH_TOKEN'] = previousToken
     }
-    if (previousGithubToken === undefined) {
+    if (previousGithubToken == null) {
       delete process.env['GITHUB_TOKEN']
     } else {
       process.env['GITHUB_TOKEN'] = previousGithubToken
     }
-    if (previousHome === undefined) {
+    if (previousHome == null) {
       delete process.env['HOME']
     } else {
       process.env['HOME'] = previousHome
@@ -2276,7 +2276,7 @@ it('uses gh auth token --user when the active user differs', async () => {
     assert.equal(readFileSync(envFile, 'utf8').trim(), 'token-from-gh|' + configDir)
   } finally {
     for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
+      if (value == null) {
         delete process.env[key]
       } else {
         process.env[key] = value
@@ -2325,7 +2325,7 @@ it('uses an inherited GH_TOKEN when no account directory exists', async () => {
     assert.equal(readFileSync(envFile, 'utf8').trim(), 'inherited-token|')
   } finally {
     for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
+      if (value == null) {
         delete process.env[key]
       } else {
         process.env[key] = value
@@ -2382,7 +2382,7 @@ describe('the host broker account selection', () => {
       assert.equal(readFileSync(envFile, 'utf8').trim(), configDir + '|||||')
     } finally {
       for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) {
+        if (value == null) {
           delete process.env[key]
         } else {
           process.env[key] = value
@@ -2458,7 +2458,7 @@ describe('the host broker account selection', () => {
       assert.match(readResult(dir, file)?.error ?? '', /no gh config for account "file"/)
       assert.equal(existsSync(envFile), false, 'the program must not run')
     } finally {
-      if (previousHome === undefined) {
+      if (previousHome == null) {
         delete process.env['HOME']
       } else {
         process.env['HOME'] = previousHome
@@ -2513,7 +2513,7 @@ describe('the host broker proxy choice', () => {
       }
     } finally {
       for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) {
+        if (value == null) {
           delete process.env[key]
         } else {
           process.env[key] = value

@@ -81,7 +81,7 @@ export function brokerReadsPath(
   privateKeyPath: string | undefined,
   file = USER_TOKEN_FILE,
 ): string | undefined {
-  if (privateKeyPath === undefined) {
+  if (privateKeyPath == null) {
     return undefined
   }
   return file === PUBLIC_TOKEN_FILE
@@ -125,7 +125,7 @@ export function openTokenTarget(target: string): number {
       throw new Error(`${target} is not a regular file`)
     }
     const uid = process.geteuid?.()
-    if (uid !== undefined && info.uid !== uid) {
+    if (uid != null && info.uid !== uid) {
       throw new Error(`${target} is not owned by the current user`)
     }
     fchmodSync(fd, 0o600)
@@ -191,14 +191,14 @@ import { assertProxyEnabled } from '../proxy.ts'
 
 export async function runAuthorize(argv: readonly string[]): Promise<number> {
   const args = parseArgs(argv, { booleans: ['broker-container', 'help', 'no-proxy', 'public'] })
-  if (args.has('no-proxy') && args.value('proxy') !== undefined) {
+  if (args.has('no-proxy') && args.value('proxy') != null) {
     fail('--proxy and --no-proxy are mutually exclusive')
   }
-  if (args.has('proxy') && args.value('proxy') === undefined) {
+  if (args.has('proxy') && args.value('proxy') == null) {
     fail('--proxy needs a value')
   }
   const proxy = args.has('no-proxy') ? null : args.value('proxy')
-  if (proxy !== undefined && parseProxy(proxy) === false) {
+  if (proxy != null && parseProxy(proxy) === false) {
     fail('--proxy must be an http(s) URL')
   }
   if (args.has('help') || args.has('h')) {
@@ -213,7 +213,7 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   const host = args.value('host') ?? 'github.com'
   const config = loadConfig(configPath)
   const block = config.hosts[host]
-  if (block === undefined) {
+  if (block == null) {
     fail(`no host ${host} in ${configPath}`)
   }
   if (block.provider !== 'github-app') {
@@ -221,7 +221,7 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   }
   const publicFlow = args.has('public')
   const clientId = publicFlow ? block.publicClientId : block.clientId
-  if (clientId === undefined) {
+  if (clientId == null) {
     fail(
       publicFlow
         ? `${host} has no publicClientId — --public needs the public OAuth App's client id`
@@ -241,7 +241,7 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   } catch (error) {
     fail((error as Error).message)
   }
-  if (placement.warning !== undefined) {
+  if (placement.warning != null) {
     warn(placement.warning)
   }
   say(`the refresh token will be written to ${placement.target}`)
@@ -265,7 +265,7 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
       fetcher,
       ms => new Promise(done => setTimeout(done, ms)),
     )
-    if (token.refreshToken === undefined) {
+    if (token.refreshToken == null) {
       throw new Error(
         'GitHub returned no refresh token, so the token would expire in eight hours with no way to renew.\n' +
           '  Select "Expire user authorization tokens" in the app settings and authorize again.',
@@ -283,11 +283,11 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
   } catch (error) {
     failure = error as Error
   } finally {
-    if (tokenFd !== undefined) {
+    if (tokenFd != null) {
       closeSync(tokenFd)
     }
   }
-  if (failure !== undefined) {
+  if (failure != null) {
     fail(failure.message)
   }
   say(`stored the refresh token in ${placement.target} (mode 600)`)
@@ -295,7 +295,7 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
     block.privateKeyPath,
     publicFlow ? PUBLIC_TOKEN_FILE : USER_TOKEN_FILE,
   )
-  if (readByBroker === undefined) {
+  if (readByBroker == null) {
     // An inline privateKeyPem deployment: the broker has no directory to derive a path from, so it never
     // looks for this file. Saying otherwise would be a promise the broker does not keep.
     say(
@@ -316,7 +316,7 @@ export async function runAuthorize(argv: readonly string[]): Promise<number> {
     )
     say('      writable, because GitHub rotates the token on every exchange')
   }
-  if (readByBroker !== undefined) {
+  if (readByBroker != null) {
     if (publicFlow) {
       say(
         'the broker will use it for public reads where allowPublicRead is enabled; nothing else needs running',
