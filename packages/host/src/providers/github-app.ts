@@ -1112,29 +1112,6 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
      * @returns The number and the URL GitHub answered with.
      */
     async pullRequest(request: PullRequestRequest): Promise<PullRequest> {
-      if (request.action === 'fork') {
-        const token = await personalToken()
-        if (token === undefined) {
-          throw new ProviderConfigError('no user token for fork; run gcb authorize')
-        }
-        const { text } = await callWithToken(
-          'POST',
-          `${api}/repos/${request.owner}/${request.repo}/forks`,
-          token,
-        )
-        let payload: unknown = null
-        try {
-          payload = JSON.parse(text)
-        } catch {
-          payload = null
-        }
-        const forked = (payload ?? {}) as { full_name?: unknown; html_url?: unknown }
-        if (typeof forked.full_name !== 'string' || typeof forked.html_url !== 'string') {
-          throw new ProviderConfigError('GitHub did not answer with a fork')
-        }
-        return { number: 0, url: forked.html_url }
-      }
-
       // The person is selected explicitly, and by default for the two operations an installation token
       // cannot perform (open/resolve): requiring an installation as well would refuse a repository the
       // app was never installed on — the fork-to-upstream case the allowlist exists to permit. Reply,

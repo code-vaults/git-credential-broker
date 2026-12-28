@@ -1,10 +1,10 @@
 /**
- * `host` — the host broker for typed person actions: create, review, reply, edit, run catalogued
- * actions, and fork with the gh account each request names.
+ * `host` — the host broker for typed person actions: create, review, reply, edit and run catalogued
+ * actions with the gh account each request names.
  *
  * This runs on the host, beside the checkout the container also sees, and it does exactly one
- * thing: it turns a request file into a pull request, review, reply, pull request edit, catalogued
- * action or fork, using the gh account the request names. That is the whole point — content
+ * thing: it turns a request file into a pull request, review, reply, pull request edit or
+ * catalogued action, using the gh account the request names. That is the whole point — content
  * authored by a person is what automated reviewers will actually review, and the app cannot be that
  * person.
  *
@@ -78,6 +78,7 @@ import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
+import { forkUrlFromOutput } from '../gh.ts'
 import { applyProxyChoice, parseProxy, type ProxyChoice } from '../http.ts'
 import { hostConfig, parseAllowEntry, repoAllowed, reviewApproveDenied } from '../policy.ts'
 import { ConfigWatcher } from '../reload.ts'
@@ -87,7 +88,7 @@ const run = promisify(execFile)
 /** Actual gh exit codes for host-action results that reached dispatch. */
 const dispatchedExitCodes = new WeakMap<HostResult, number>()
 
-/** How long one create, review, reply, edit or fork program may take. */
+/** How long one create, review, reply, edit or action program may take. */
 const CREATE_TIMEOUT_MS = 120_000
 
 /** Host-private daemon status, independent of any config path. */
@@ -458,6 +459,10 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         // The dispatcher already validated the action; keep the raw name if a caller bypassed it.
       }
       const session = request.session
+      const forkUrl =
+        request.action === 'repo:fork' && exitCode === 0
+          ? forkUrlFromOutput(result.stdout ?? '')
+          : undefined
       hostAudit.record({
         event: 'action',
         decision: 'allow',
@@ -475,6 +480,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         exit_code: exitCode,
         returned_code: delivered ? (result.code ?? null) : null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
+        ...(forkUrl === undefined ? {} : { fork_url: forkUrl }),
       })
     } catch (error) {
       warn(`could not audit the host action: ${(error as Error).message}`)
@@ -585,7 +591,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         pid: process.pid,
         command,
         startedAt: new Date().toISOString(),
-        kinds: ['pull-request', 'review', 'reply', 'edit', 'action', 'fork', 'push'],
+        kinds: ['pull-request', 'review', 'reply', 'edit', 'action', 'push'],
       })
     }
   }
@@ -721,6 +727,15 @@ async function sweep(
       continue
     }
     const startedAt = Date.now()
+    if ('retired' in request) {
+      const error =
+        'fork requests are retired; upgrade the client and use the catalogued repo:fork action'
+      writeResult(dir, id, { error })
+      removeRequest(dir, id)
+      warn(`refused ${id}: ${error}`)
+      answered += 1
+      continue
+    }
     if (requestAge > ANSWER_TIMEOUT_MS) {
       const error = `request ${id} expired before the host claimed it`
       writeResult(dir, id, { error })
@@ -782,36 +797,32 @@ async function sweep(
     removeRequest(dir, id)
     if (result.error === undefined) {
       say(
-        request.kind === 'fork'
-          ? `forked ${request.repo} as ${request.account ?? 'this user'}: ${result.url}`
-          : request.kind === 'reply'
-            ? `replied on #${result.number} as ${request.account ?? 'this user'}: ${result.url}`
-            : request.kind === 'review'
-              ? `reviewed #${result.number} (${request.event}) as ${request.account ?? 'this user'}${result.url === undefined ? '' : `: ${result.url}`}`
-              : request.kind === 'edit'
-                ? `edited #${result.number} as ${request.account ?? 'this user'}${result.url === undefined ? '' : `: ${result.url}`}`
-                : request.kind === 'action'
-                  ? `ran ${request.action} as ${request.account ?? 'this user'}`
-                  : request.kind === 'push'
-                    ? `pushed ${request.branch} as ${request.account ?? 'this user'}`
-                    : `opened #${result.number} as ${request.account ?? 'this user'}: ${result.url}`,
+        request.kind === 'reply'
+          ? `replied on #${result.number} as ${request.account ?? 'this user'}: ${result.url}`
+          : request.kind === 'review'
+            ? `reviewed #${result.number} (${request.event}) as ${request.account ?? 'this user'}${result.url === undefined ? '' : `: ${result.url}`}`
+            : request.kind === 'edit'
+              ? `edited #${result.number} as ${request.account ?? 'this user'}${result.url === undefined ? '' : `: ${result.url}`}`
+              : request.kind === 'action'
+                ? `ran ${request.action} as ${request.account ?? 'this user'}`
+                : request.kind === 'push'
+                  ? `pushed ${request.branch} as ${request.account ?? 'this user'}`
+                  : `opened #${result.number} as ${request.account ?? 'this user'}: ${result.url}`,
       )
     } else {
       warn(
         `failed to open ${
-          request.kind === 'fork'
-            ? 'fork'
-            : request.kind === 'reply'
-              ? `reply on #${request.number}`
-              : request.kind === 'review'
-                ? `review on #${request.number}`
-                : request.kind === 'edit'
-                  ? `edit on #${request.number}`
-                  : request.kind === 'action'
-                    ? request.action
-                    : request.kind === 'push'
-                      ? request.branch
-                      : request.head
+          request.kind === 'reply'
+            ? `reply on #${request.number}`
+            : request.kind === 'review'
+              ? `review on #${request.number}`
+              : request.kind === 'edit'
+                ? `edit on #${request.number}`
+                : request.kind === 'action'
+                  ? request.action
+                  : request.kind === 'push'
+                    ? request.branch
+                    : request.head
         }: ${result.error}`,
       )
     }
@@ -1342,45 +1353,6 @@ async function openOne(
   actionRateLimited: (host: string) => boolean,
   prepareAudit: () => string | undefined,
 ): Promise<HostResult> {
-  if (request.kind === 'fork') {
-    if (request.host !== undefined && !HOST.test(request.host)) {
-      return { error: `not a host: ${JSON.stringify(request.host)}` }
-    }
-    const host = request.host ?? 'github.com'
-    try {
-      if (!allowed(host, request.repo)) {
-        return { error: `repository ${request.repo} is not in the allowlist for ${host}` }
-      }
-    } catch (error) {
-      return { error: (error as Error).message }
-    }
-    try {
-      const { stdout, stderr } = await run(command, [...extra, 'repo', 'fork', request.repo], {
-        cwd: repo,
-        timeout: CREATE_TIMEOUT_MS,
-        maxBuffer: 1 << 20,
-        env: forkEnv(request.proxy, request.account, host, command, extra),
-      })
-      const match = /https:\/\/[^\s]+\/[^\s/]+\/[^\s/]+/.exec(stdout)
-      if (match?.[0] !== undefined) {
-        return { url: match[0] }
-      }
-      // With no TTY, gh prints the URL only for a fresh fork; an existing fork older than a minute
-      // is `owner/name already exists` on stderr with empty stdout and exit 0.
-      const existing = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+) already exists$/m.exec(stderr)
-      if (existing?.[1] !== undefined) {
-        return { url: `https://${host}/${existing[1]}` }
-      }
-      return {
-        error: `no fork URL in the output: ${(stdout.trim() || stderr.trim()).slice(0, 300)}`,
-      }
-    } catch (error) {
-      const failure = error as { stderr?: string; message?: string }
-      const reason = (failure.stderr ?? failure.message ?? 'the command failed').trim()
-      return { error: reason.slice(0, 300) || 'the command failed' }
-    }
-  }
-
   if (request.kind === 'push') {
     const resolved = await resolvePushTarget(request, { repo, command, extra, allowed, blockFor })
     if (resolved.error !== undefined || resolved.target === undefined) {
@@ -1566,7 +1538,7 @@ async function openOne(
           cwd: repo,
           env,
           timeoutMs: Math.max(1, deadline - Date.now()),
-          writeCaveat: Object.values(action.permissions).some(permission => permission === 'write'),
+          writeCaveat: action.readOnly !== true,
           requireUtf8: action.requireUtf8 === true,
         })
         const finish = (result: HostResult): HostResult => {
@@ -1705,6 +1677,7 @@ async function openOne(
     if (
       !repoAllowed(hostBlock.allow, targetRepo) &&
       action.repoOptional !== true &&
+      action.allowFork !== false &&
       hostBlock.allowFork === true
     ) {
       allowedByFork = await forkAllows(

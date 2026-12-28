@@ -256,9 +256,8 @@ export function actionHelpRequested(actionName: string, rawRest: readonly string
 export const GH_USAGE = `Usage: gcb gh <domain> <command> [options]
 
 Run a catalogued GitHub action through the broker.
-gcb pr <subcommand>, gcb run <subcommand>, gcb issue <subcommand> and gcb discussion <subcommand>
-are shorthands for the same actions; so is any other catalogued domain without a native command,
-for example gcb search code.
+Catalogued domains declared by the selected primary are shorthands for the same actions, for
+example gcb pr view, gcb run list, gcb issue create and gcb search code.
 
 Common
   -R, --repo <owner/name>  Repository the action belongs to (default: origin remote;
@@ -370,26 +369,42 @@ export async function runGh(
   ) {
     fail(`--host ${hostOption} and --${action.hostFlag} ${actionHost} name different hosts`)
   }
-  const host = hostOption ?? actionHost ?? 'github.com'
-  let repo = args.value('repo') ?? args.value('R')
-  if (repo === undefined && repoOption) {
+  const explicitRepo = args.value('repo') ?? args.value('R')
+  if (explicitRepo === undefined && repoOption) {
     fail('--repo needs a value; refusing to fall back to the checkout')
   }
+  const repoPositionalIndex =
+    action.repoPositional === undefined
+      ? -1
+      : action.positionals.findIndex(positional => positional.name === action.repoPositional)
+  const positionalRepo = repoPositionalIndex < 0 ? undefined : args.positionals[repoPositionalIndex]
+  let repo = explicitRepo ?? positionalRepo
+  const hostOverride = hostOption ?? actionHost
+  let host = hostOverride ?? 'github.com'
   if (action.noRepo === true) {
     if (repo !== undefined) {
       fail(`gcb gh ${domain} ${command} does not take --repo`)
     }
-  } else if (repo === undefined && action.repoOptional !== true) {
-    const found = repoFromCheckout(process.cwd())
-    if (found === undefined) {
-      fail('--repo is required when the checkout has no usable origin remote')
+  } else {
+    const needsCheckout =
+      (repo === undefined && action.repoOptional !== true) ||
+      (action.hostFromOrigin === true && hostOverride === undefined)
+    const checkout = needsCheckout ? repoFromCheckout(process.cwd()) : undefined
+    if (action.hostFromOrigin === true) {
+      host = hostOverride ?? checkout?.host ?? 'github.com'
     }
-    if (found.host !== host.toLowerCase()) {
-      fail(
-        `the checkout's remote is on ${found.host}, but --host is ${host}; pass --repo or --host`,
-      )
+    if (repo === undefined && action.repoOptional !== true) {
+      if (checkout === undefined) {
+        fail('--repo is required when the checkout has no usable origin remote')
+      }
+      const originRepoOnExplicitHost = action.hostFromOrigin === true && hostOverride !== undefined
+      if (checkout.host !== host.toLowerCase() && !originRepoOnExplicitHost) {
+        fail(
+          `the checkout's remote is on ${checkout.host}, but --host is ${host}; pass --repo or --host`,
+        )
+      }
+      repo = checkout.repo
     }
-    repo = found.repo
   }
   for (const argument of rest) {
     if (argument === '--') {
@@ -559,9 +574,8 @@ export async function runGh(
     process.stderr.write('warning: the action output was truncated at the broker\x27s limit\n')
   }
   if (response.timedOut === true) {
-    const writeCaveat = Object.values(action.permissions).some(permission => permission === 'write')
-      ? '; a write may have completed before it was killed'
-      : ''
+    const writeCaveat =
+      action.readOnly === true ? '' : '; a write may have completed before it was killed'
     process.stderr.write(
       `warning: the action timed out after ${action.timeoutSeconds}s${writeCaveat}\n`,
     )

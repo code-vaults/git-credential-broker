@@ -120,7 +120,6 @@ export type PullRequestAction =
   | 'reply'
   | 'edit'
   | 'resolve'
-  | 'fork'
 
 /** What a provider is asked to do to a pull request. */
 export interface PullRequestRequest {

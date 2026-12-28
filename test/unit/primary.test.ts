@@ -3,15 +3,12 @@
  * selected primary decides how the action runs.
  */
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import net from 'node:net'
-import os from 'node:os'
-import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { runClient } from '../../packages/client/src/index.ts'
+import { clientHelp, runClient } from '../../packages/client/src/index.ts'
 import {
+  GH_CATALOG,
   GH_PRIMARY,
   primaryCatalogDomains,
   primaryFromEnv,
@@ -28,6 +25,7 @@ function recorder(): { primary: Primary; calls: { argv: readonly string[]; ident
     calls,
     primary: {
       name: 'fake',
+      catalog: GH_CATALOG,
       run: async (argv, options) => {
         calls.push({ argv, identity: options?.identity })
         return 7
@@ -72,7 +70,7 @@ describe('the primary dispatch seam', () => {
     assert.deepEqual(search.calls[0]?.argv, ['search', 'code', 'deque', '--repo', 'acme/widget'])
   })
 
-  it('sends catalogued subcommands of native domains through the selected primary', async () => {
+  it('sends catalogued subcommands through the selected primary', async () => {
     const repo = recorder()
     assert.equal(
       await runClient(
@@ -171,22 +169,34 @@ describe('the primary dispatch seam', () => {
     ])
   })
 
-  it('keeps repo on the native handler even when a custom catalog claims it', async () => {
-    const calls: string[][] = []
-    const custom: Primary = {
-      name: 'custom',
-      catalog: { domains: new Set(['repo']) },
-      run: async argv => {
-        calls.push([...argv])
-        return 7
-      },
-    }
-    assert.equal(await runClient(['repo', 'fork', '--help'], custom), 0)
-    assert.equal(await runClient(['repo', '--help'], custom), 0)
-    assert.deepEqual(calls, [])
+  it('builds top-level help from the selected primary catalog', () => {
+    const ghHelp = clientHelp(GH_CATALOG)
+    assert.match(ghHelp, /Catalogued gh actions \(shorthands for gcb gh\)/u)
+    assert.match(ghHelp, /repo\s+file\|compare\|fork/u)
+    assert.match(ghHelp, /issue\s+create\|edit\|/u)
+
+    const custom = clientHelp({ domains: new Set(['widgets']) })
+    assert.match(custom, /Catalogued domains declared by the selected primary/u)
+    assert.match(custom, /\n {2}widgets\n/u)
+    assert.doesNotMatch(custom, /Catalogued gh actions/u)
+    assert.doesNotMatch(custom, /repo\s+file\|compare\|fork/u)
+
+    const bare = clientHelp(undefined)
+    assert.match(bare, /declares no catalogued domains/u)
   })
 
-  it('runs a flag-first repo fork natively even when a custom catalog claims repo', async () => {
+  it('shows the gh catalog in top-level help when the configured primary is unknown', async () => {
+    const result = await tryRunAsync(
+      process.execPath,
+      ['--conditions=development', CLIENT_BIN, '--help'],
+      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
+    )
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /Catalogued gh actions/u)
+    assert.match(result.stdout, /issue\s+create\|edit\|/u)
+  })
+
+  it('sends repo through the selected primary when its catalog claims repo', async () => {
     const calls: string[][] = []
     const custom: Primary = {
       name: 'custom',
@@ -196,32 +206,47 @@ describe('the primary dispatch seam', () => {
         return 7
       },
     }
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-primary-fork-'))
-    const socketPath = path.join(root, 'broker.sock')
-    let seen: Record<string, unknown> = {}
-    const server = net.createServer(socket => {
-      socket.once('data', chunk => {
-        seen = JSON.parse(chunk.toString().split('\n')[0] ?? '{}') as Record<string, unknown>
-        socket.end(JSON.stringify({ ok: true, prUrl: 'https://github.com/me/widget' }) + '\n')
-      })
-    })
-    await new Promise<void>(resolve => server.listen(socketPath, resolve))
-    try {
-      assert.equal(
-        await runClient(
-          ['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user', '--socket', socketPath],
-          custom,
-        ),
-        0,
-      )
-      assert.equal(seen['action'], 'fork')
-      assert.equal(seen['identity'], 'user')
-      assert.equal(seen['path'], 'acme/widget')
-      assert.deepEqual(calls, [])
-    } finally {
-      await new Promise<void>(resolve => server.close(() => resolve()))
-      fs.rmSync(root, { recursive: true, force: true })
+    assert.equal(await runClient(['repo', 'fork', '--help'], custom), 7)
+    assert.equal(await runClient(['repo', '--help'], custom), 7)
+    assert.equal(await runClient(['repo', 'fork', 'acme/widget', '--as-user'], custom), 7)
+    assert.equal(
+      await runClient(['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user'], custom),
+      7,
+    )
+    assert.deepEqual(calls, [
+      ['repo', 'fork', '--help'],
+      ['repo', '--help'],
+      ['repo', 'fork', 'acme/widget', '--as-user'],
+      ['repo', '--no-proxy', 'fork', 'acme/widget', '--as-user'],
+    ])
+  })
+
+  it('does not forward a catalog domain the selected primary does not declare', async () => {
+    const calls: string[][] = []
+    const custom: Primary = {
+      name: 'custom',
+      catalog: { domains: new Set(['widgets']) },
+      run: async argv => {
+        calls.push([...argv])
+        return 7
+      },
     }
+    assert.equal(await runClient(['issue', 'edit', '7', '--title', 't'], custom), 1)
+    assert.equal(await runClient(['run', 'list'], custom), 1)
+    assert.equal(await runClient(['discussion', 'list'], custom), 1)
+    assert.equal(await runClient(['repo', 'fork', 'acme/widget'], custom), 1)
+    assert.deepEqual(calls, [])
+
+    const bareCalls: string[][] = []
+    const bare: Primary = {
+      name: 'bare',
+      run: async argv => {
+        bareCalls.push([...argv])
+        return 7
+      },
+    }
+    assert.equal(await runClient(['issue', 'edit', '7', '--title', 't'], bare), 1)
+    assert.deepEqual(bareCalls, [])
   })
 
   it('forwards custom primary arguments without validating its grammar', async () => {
@@ -261,6 +286,7 @@ describe('the primary dispatch seam', () => {
       ['search', '--help'],
       ['search', 'code', '--help'],
       ['repo', 'file', '--help'],
+      ['repo', 'fork', '--help'],
     ]) {
       const result = await tryRunAsync(
         process.execPath,

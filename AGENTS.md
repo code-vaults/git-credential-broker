@@ -91,12 +91,20 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   preflight, the command table and the docs must read it rather than keep a second list. The broker
   rebuilds a canonical argv from validated values and never forwards the caller’s argv. Add an
   action only with that command’s GitHub endpoint documentation and a test. Catalogued client
-  subcommands dispatch through one primary adapter (`GCB_PRIMARY`, default `gh`); an unsupported
-  primary fails closed, and `gcb issue` is a catalog shell through the same adapter rather than a
-  second forwarding layer. Any catalogued domain without a native command is forwarded the same
-  way (`gcb search code ...`), and a native domain forwards catalogued subcommands it does not
-  handle itself (for example `gcb repo file ...`). `gcb gh` accepts bare `--as-user` for `appUser` actions and `--as-user <login>`
+  actions may name their repository as a positional (`repoPositional`) instead of `--repo` and may
+  default their host from the checkout's origin (`hostFromOrigin`); `repo:fork` is person-only and
+  uses both, and may pair an origin-derived repository with an explicit `--host`; other actions
+  still refuse that mismatch. Catalogued client subcommands dispatch through one primary adapter (`GCB_PRIMARY`,
+  default `gh`); an unsupported primary fails closed. Catalogued domains without a native command —
+  including `gcb issue`, `gcb run`, `gcb discussion`, `gcb repo` and `gcb search` — are shorthands
+  through that same adapter, and only the domains the selected primary declares are accepted. A
+  native domain forwards catalogued subcommands it does not handle itself (for example
+  `gcb pr view ...`) only when the selected primary declares its domain. `gcb gh` is the explicit
+  `gh` route and does not consult the selected primary; it accepts bare `--as-user` for `appUser`
+  actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
+  Top-level `gcb --help` lists the selected primary's declared domains; only the gh catalog expands
+  them with `GH_ACTIONS` subcommands.
   `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
   broker routes, including the host's flag-only review path; `denyApprove` matches repository
   patterns and refuses only the `approve` event, leaving `--request-changes` and `--comment`. An
@@ -117,7 +125,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   private repositories; the socket route's app identity may still fall back to a metadata-only
   installation token when the token is absent. Allowlisted repositories and fork-admitted actions
   that are not repository-optional keep the ordinary app/person/host account path;
-  repository-optional searches are not admitted by `allowFork`. The host route does not admit
+  repository-optional searches are not admitted by `allowFork`, and repository creation
+  (`repo:fork`) needs a direct allowlist entry rather than lineage admission. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On
   GitHub Enterprise Server the public OAuth token cannot be used because `publicClientId` is
   `github.com`-only. A global search runs only with the public OAuth token; explicit
@@ -435,7 +444,7 @@ Full detail and the measurements behind them:
 | `packages/core/src/gh-version.ts`                        | gh release parsing and comparison for a fixed action's `minimumGhVersion`                  |
 | `packages/client/src/helper.ts`                          | the container-side credential helper                                                       |
 | `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                       |
-| `packages/client/src/commands/`                          | setup, probe, logs, pr, repo, gh, remotes and the shared host-submit helper                |
+| `packages/client/src/commands/`                          | setup, probe, logs, pr, push, gh, remotes and the shared host-submit helper                |
 | `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                           |
 | `packages/host/src/config.ts`                            | YAML configuration                                                                         |
 | `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                               |

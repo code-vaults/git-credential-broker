@@ -139,15 +139,17 @@ GitHub CLI 2.94.0 or newer and remain a preview command in gh. `discussion view 
 be combined with `--json`, `--after` needs `--comments`, `--jq` and `--template` need `--json`, and the
 catalog does not expose `--web`.
 
-`gcb pr <subcommand>`, `gcb run <subcommand>`, `gcb issue <subcommand>` and
-`gcb discussion <subcommand>` are shorthands for the same actions when the catalog has one —
-`gcb pr view 12`, `gcb pr close 12`, `gcb run list`,
+`gcb <domain> <subcommand>` is a shorthand for the same action whenever the selected primary's
+catalog declares `<domain>` — for example `gcb pr view 12`, `gcb run list`,
 `gcb issue create --repo owner/name --title "A title" --body "A body"`,
-`gcb discussion create --category "Q&A" --title "A question" --body "Details"`.
-The same rule covers every other catalogued action not implemented natively: `gcb search code ...`,
-`gcb auth status ...` and `gcb repo file|compare ...` all forward to `gcb gh` without the explicit
-`gh` word.
-Catalogued actions dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails closed).
+`gcb discussion create --category "Q&A" --title "A question" --body "Details"`,
+`gcb search code ...`, `gcb auth status ...` and `gcb repo file|compare|fork ...` all forward to
+the selected primary (default `gh`) without the explicit `gh` word. The built-in `gcb pr` flag-only
+lifecycle remains available independently of that shorthand.
+Catalogued shorthands dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails
+closed); `gcb gh` is the explicit `gh` route regardless of the selected primary.
+Top-level `gcb --help` follows the selected primary's declared domains; `gcb <domain> --help` asks
+that primary for its commands.
 The flag-only `gcb pr` form
 described below is still what runs the lifecycle `gh` cannot express (opening as a person, review
 threads); `gcb pr --close` is not accepted; use `gcb pr close <number>` (or `gcb gh pr close`).
@@ -187,9 +189,15 @@ be written", not "this source produced the commit". Use a host-owned clone when 
 matters, and signed commits when the signer matters.
 
 `gcb repo fork [owner/name]` creates a fork under a person's account. An app cannot own a fork, so
-`--as-user` is required: bare uses the broker's authorized user, a login uses the host broker. Without
-a repository it forks the checkout's `origin`. `--host` selects the host; otherwise the origin remote's host is
-used when available, and `github.com` is the fallback.
+`--as-user` is required: bare uses the broker's authorized user, a login uses the host broker. The
+checkout's `origin` supplies the default repository, and its host supplies the default host even
+when an explicit repository is supplied; `--host` overrides it, and `github.com` is the fallback
+when there is no origin.
+
+```sh
+gcb repo fork acme/widget --as-user        # broker's authorized person
+gcb repo fork acme/widget --as-user alice  # host account alice
+```
 
 Inside a checkout, `--repo` can be omitted when `origin` names a usable GitHub repository whose
 host matches `--host`; otherwise pass `--repo`, or the matching `--host`. A repository-optional
@@ -202,7 +210,9 @@ identity may fall back to a metadata-only installation token. An explicit person
 (bare `--as-user`) is refused for that public exception rather than using a credential that may
 reach private repositories. Allowlisted repositories and fork-admitted actions that are not
 repository-optional keep the ordinary app/person/host-account path;
-repository-optional searches are not admitted by `allowFork`. A bare `--as-user` cannot run a
+repository-optional searches and repository creation (`repo:fork`) are not admitted by `allowFork`;
+the repository named in a `repo:fork` request (the repository to fork) needs a direct allowlist
+entry. A bare `--as-user` cannot run a
 global search; omit it so the public OAuth token is used. Public reads from `gcb gh` use the app
 broker socket; host accounts are only selected with `--as-user <login>`.
 
@@ -693,13 +703,14 @@ gcb issue comment 94 --as-user --body "a note"
 ```
 
 The host broker creates pull requests, submits reviews, replies to review comments, edits pull
-requests, runs catalogued actions and forks with the gh account named by the request; catalogued
-actions include issue create/edit/comment/close/reopen and pull request close/reopen. It has no
+requests and runs catalogued actions with the gh account named by the request; catalogued actions
+include issue create/edit/comment/close/reopen and pull request close/reopen. It has no
 merge action. For `repo fork`, review replies, reviews, pull request edit, issue edit/comment and any
 request that names `--repo` explicitly — every review always carries its repository, even when
 derived from origin — it checks the repository against the broker config's allowlist (pass
-`--config`), except a catalogued action that is not repository-optional / `gcb pr create` on the parent of an
-allowlisted fork with `allowFork` (see the configuration table). An explicit `--repo` needs no
+`--config`), except a catalogued action that is not repository-optional and not `repo:fork` /
+`gcb pr create` on the parent of an allowlisted fork with `allowFork` (see the configuration
+table). An explicit `--repo` needs no
 checkout of that repository; without one, a checkout must exist. When there is no checkout at all,
 the client and host broker use the shared `~/.gcb-host/channel` instead of
 `.git/gcb/host-broker`; the request must carry `--repo`, and the host broker must run in its normal
@@ -982,7 +993,7 @@ Per host, keyed exactly as git reports it (`github.com`, or `host:port` for othe
 | `allowForkPush`   | Default `false`. Allow a **public** fork whose parent/source is an allowlisted repository. For `gcb push`, the host verifies the relation and uses the host account/SSH key; the App need not be installed on the fork. For the app credential path, the App must be installed with `contents: write`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `sshAccounts`     | Optional map from gh login to an SSH host alias for `gcb push`, e.g. `{ "example-user": "github-example-user" }`. SSH aliases keep their own key/port/proxy settings; a login without an entry is refused rather than falling back to the default key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `actions`         | Optional per-host action policy, e.g. `{ "pr:close": { "deny": true } }`. A global top-level `actions` deny still wins; `pr:review.denyApprove` lists repository patterns where only `--approve` is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `allowFork`       | Default `false`. Allow a catalogued **action** that is not repository-optional (`gcb gh …`, `gcb issue …`) and lifecycle `gcb pr create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Repository-optional searches (`search:code`) are not admitted by `allowFork`; add the parent to `allow` or use `allowPublicRead`. Wildcard entries are not used for inference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `allowFork`       | Default `false`. Allow a catalogued **action** that is not repository-optional (`gcb gh …`, `gcb issue …`), except repository creation (`repo:fork`), and lifecycle `gcb pr create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Repository-optional searches (`search:code`) and `repo:fork` are not admitted by `allowFork`; add the parent or the repository to fork directly to `allow`, or use `allowPublicRead` for reads. Wildcard entries are not used for inference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 `github-app`: `clientId` (preferred `iss`), `appId` (fallback), `publicClientId` (optional public-read
 OAuth App client id, `github.com` only), `privateKeyPath` or `privateKeyPem`, `permissions`, `apiBaseUrl` (GitHub
@@ -1055,7 +1066,7 @@ this working, and the traps it already paid for, are in [AGENTS.md](AGENTS.md).
 
 ```
 packages/core/src/        shared parser, protocol, types, platform helpers and the gh action catalog
-packages/client/src/     credential helper, setup, probe, logs, pr, gh
+packages/client/src/     credential helper, primary adapter, setup, probe, logs, pr, push, gh
 packages/host/src/       YAML config, providers, broker, daemon and host commands
 packages/*/bin/          the two installed gcb bins (client and host)
 test/                    unit tests, plus an end-to-end push over authenticated smart HTTP
@@ -1217,9 +1228,13 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `search prs`                         | `pull_requests: read`                                                     |
 | `repo file`                          | `contents: read`                                                          |
 | `repo compare`                       | `contents: read`                                                          |
+| `repo fork`                          |                                                                           |
 | `auth status`                        |                                                                           |
 
 <!-- action-permissions:end -->
+
+`repo fork` is person-only and uses no App permission: run it with `--as-user` (the broker's
+authorized person) or `--as-user <login>` (a host account).
 
 `pr revert` needs `gh` 2.83.0 or newer; older stock `gh` binaries do not have that subcommand.
 

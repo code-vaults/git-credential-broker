@@ -1938,26 +1938,51 @@ describe('createGithubAppProvider', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('forks with the authorized user token', async () => {
+  it('runs repo:fork through gh with the authorized user token', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fork-user-'))
     writeFileSync(join(dir, 'user.refresh'), 'refresh-from-authorize\n', 'utf8')
+    const argvFile = join(dir, 'argv')
+    const envFile = join(dir, 'env')
+    const gh = join(dir, 'gh')
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > ${argvFile}\nprintf '%s|%s' "$GH_TOKEN" "$GH_HOST" > ${envFile}\nexit 0\n`,
+      'utf8',
+    )
+    chmodSync(gh, 0o755)
     const stub = createStubFetch({
       installations: [{ id: 42, account: { login: 'acme' } }],
       nowMs,
-      fork: { full_name: 'me/widget', html_url: 'https://github.com/me/widget' },
     })
-    const forked = await providerFor(stub, { privateKeyPath: join(dir, 'app.pem') }).pullRequest!({
-      action: 'fork',
-      identity: 'user',
-      host: 'github.com',
-      owner: 'acme',
-      repo: 'widget',
-    })
-    assert.equal(forked.url, 'https://github.com/me/widget')
-    const request = stub.calls.find(call => call.url.endsWith('/forks'))
-    assert.equal(request?.authorization, 'Bearer person-token')
-    assert.equal(request?.method, 'POST')
-    rmSync(dir, { recursive: true, force: true })
+    try {
+      const result = await providerFor(
+        stub,
+        { privateKeyPath: join(dir, 'app.pem') },
+        gh,
+      ).runAction?.({
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'widget',
+        full: 'acme/widget',
+        action: 'repo:fork',
+        values: { repository: 'acme/widget' },
+        identity: 'user',
+      })
+      assert.equal(result?.code, 0)
+      assert.deepEqual(readFileSync(argvFile, 'utf8').trim().split('\n'), [
+        'repo',
+        'fork',
+        '--',
+        'acme/widget',
+      ])
+      assert.equal(readFileSync(envFile, 'utf8'), 'person-token|github.com')
+      assert.equal(
+        stub.calls.some(call => call.url.endsWith('/forks')),
+        false,
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('forces the app identity when asked, even with a user token on disk', async () => {

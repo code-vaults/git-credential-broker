@@ -25,13 +25,13 @@ describe('host submit outside a checkout', () => {
     const dir = globalChannelDir()
     mkdirSync(dir, { recursive: true })
     chmodSync(dir, 0o700)
-    writeHostBroker(dir, { pid: 1, kinds: ['fork'] })
+    writeHostBroker(dir, { pid: 1, kinds: ['action'] })
     const answering = (async () => {
       const deadline = Date.now() + 2_000
       while (Date.now() < deadline) {
         const [id] = listRequests(dir)
         if (id !== undefined) {
-          writeResult(dir, id, { url: 'https://github.com/me/widget' })
+          writeResult(dir, id, { stdout: 'https://github.com/me/widget\n', stderr: '', code: 0 })
           return
         }
         await new Promise(resolve => setTimeout(resolve, 10))
@@ -40,8 +40,8 @@ describe('host submit outside a checkout', () => {
     })()
     try {
       const code = await submitToHostBroker(
-        { kind: 'fork', repo: 'acme/widget' },
-        answer => `ok ${answer.url ?? ''}`,
+        { kind: 'action', action: 'repo:fork', repo: 'acme/widget', values: {} },
+        answer => `ok ${answer.stdout ?? ''}`,
       )
       assert.equal(code, 0)
       await answering

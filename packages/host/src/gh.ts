@@ -30,6 +30,11 @@ export const DEFAULT_GH_OUTPUT_BYTES = 200_000
 /** Time between SIGTERM and SIGKILL on a timed-out action. */
 export const KILL_GRACE_MS = 2_000
 
+/** The fork URL gh prints on success, when the fork was newly created. */
+export function forkUrlFromOutput(stdout: string): string | undefined {
+  return /https?:\/\/\S+/u.exec(stdout)?.[0]
+}
+
 /** What one gh invocation produced. */
 export interface GhRunResult {
   readonly code: number | null

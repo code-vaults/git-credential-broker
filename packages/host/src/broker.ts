@@ -40,6 +40,7 @@ import {
 } from 'gcb-core'
 import type { ActionValues, AuditSink, BrokerConfig, Provider, WireResponse } from 'gcb-core'
 
+import { forkUrlFromOutput } from './gh.ts'
 import { parseProxy, withProxy, type ProxyChoice } from './http.ts'
 import {
   hostConfig,
@@ -347,6 +348,7 @@ export function createRequestHandler(
       !allowedRepo &&
       message['op'] === 'action' &&
       requestedSpec?.repoOptional !== true &&
+      requestedSpec?.allowFork !== false &&
       block.allowFork === true &&
       provider.isForkOf !== undefined
     ) {
@@ -607,6 +609,10 @@ export function createRequestHandler(
           )
           return result.warning === undefined ? refusal : { ...refusal, warning: result.warning }
         }
+        const forkUrl =
+          ghAction === 'repo:fork' && result.code === 0
+            ? forkUrlFromOutput(result.stdout)
+            : undefined
         audit.record({
           event: 'action',
           decision: 'allow',
@@ -623,6 +629,7 @@ export function createRequestHandler(
           truncated: result.truncated === true,
           timed_out: result.timedOut === true,
           bytes: Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr),
+          ...(forkUrl === undefined ? {} : { fork_url: forkUrl }),
         })
         return {
           ok: true,
@@ -701,8 +708,7 @@ export function createRequestHandler(
         action !== 'threads' &&
         action !== 'reply' &&
         action !== 'edit' &&
-        action !== 'resolve' &&
-        action !== 'fork'
+        action !== 'resolve'
       ) {
         return denyPullRequest(
           CODES.BAD_REQUEST,
@@ -721,13 +727,6 @@ export function createRequestHandler(
           CODES.BAD_REQUEST,
           `bad identity ${JSON.stringify(identity)}`,
           'the identity must be app or user',
-        )
-      }
-      if (action === 'fork' && identity !== 'user') {
-        return denyPullRequest(
-          CODES.BAD_REQUEST,
-          'fork without a user identity',
-          'a fork must be owned by a person',
         )
       }
       const title = message['title']
@@ -845,7 +844,6 @@ export function createRequestHandler(
         action !== 'open' &&
         action !== 'resolve' &&
         action !== 'edit' &&
-        action !== 'fork' &&
         (typeof number !== 'number' || !Number.isInteger(number) || number <= 0)
       ) {
         return denyPullRequest(
@@ -893,13 +891,12 @@ export function createRequestHandler(
           ...(typeof commentId === 'number' ? { comment_id: commentId } : {}),
           ...(typeof head === 'string' ? { head } : {}),
           ...(typeof base === 'string' ? { base } : {}),
-          ...(action === 'fork'
-            ? { fork_url: result.url }
-            : { pr_number: result.number, pr_url: result.url }),
+          pr_number: result.number,
+          pr_url: result.url,
         })
         return {
           ok: true,
-          ...(action === 'fork' ? {} : { prNumber: result.number }),
+          prNumber: result.number,
           prUrl: result.url,
           prState: result.state,
           prStatus: result.status,

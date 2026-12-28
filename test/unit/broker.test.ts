@@ -295,52 +295,75 @@ describe('broker request handling', () => {
     assert.equal(events.at(-1)?.['pr_number'], 7)
   })
 
-  it('forks without a pull request number', async () => {
+  it('runs repo:fork as a person through the action route', async () => {
     const seen: unknown[] = []
     const forked: Provider = {
       name: 'fork-test',
       getCredential: () => Promise.reject(new Error('not used here')),
-      pullRequest: request => {
+      runAction: request => {
         seen.push(request.action, request.identity)
-        return Promise.resolve({ number: 0, url: 'https://github.com/me/widget' })
+        return Promise.resolve({
+          stdout: 'https://github.com/me/widget\n',
+          stderr: '',
+          code: 0,
+          signal: null,
+          truncated: false,
+          timedOut: false,
+        })
       },
     }
     const { handle, events } = makeHarness(['acme/widget'], forked)
     const response = await handle({
       ...REQUEST,
-      op: 'pull-request',
-      action: 'fork',
+      op: 'action',
+      ghAction: 'repo:fork',
+      values: { repository: 'acme/widget' },
       identity: 'user',
     })
     assert.equal(response.ok, true)
-    assert.equal(response.prUrl, 'https://github.com/me/widget')
-    assert.equal(response.prNumber, undefined)
-    assert.deepEqual(seen, ['fork', 'user'])
+    assert.equal(response.stdout, 'https://github.com/me/widget\n')
+    assert.equal(response.exitCode, 0)
+    assert.deepEqual(seen, ['repo:fork', 'user'])
+    assert.equal(events.at(-1)?.['event'], 'action')
+    assert.equal(events.at(-1)?.['action'], 'repo:fork')
+    assert.equal(events.at(-1)?.['identity'], 'user')
     assert.equal(events.at(-1)?.['fork_url'], 'https://github.com/me/widget')
-    assert.equal('pr_number' in (events.at(-1) ?? {}), false)
   })
 
-  it('refuses a fork as the app', async () => {
-    const { handle } = makeHarness()
+  it('refuses repo:fork without the user identity', async () => {
+    for (const identity of [undefined, 'app']) {
+      const { handle, events } = makeHarness()
+      const response = await handle({
+        ...REQUEST,
+        op: 'action',
+        ghAction: 'repo:fork',
+        values: { repository: 'acme/widget' },
+        ...(identity === undefined ? {} : { identity }),
+      })
+      assert.equal(response.ok, false)
+      assert.equal(response.code, 'bad-request')
+      assert.match(response.reason ?? '', /that action requires --as-user/u)
+      assert.equal(events.at(-1)?.['event'], 'action')
+      assert.equal(events.at(-1)?.['decision'], 'deny')
+    }
+  })
+
+  it('refuses repo:fork for a repository outside the allowlist', async () => {
+    const { handle } = makeHarness(['other/repo'])
     const response = await handle({
       ...REQUEST,
-      op: 'pull-request',
-      action: 'fork',
-      identity: 'app',
+      op: 'action',
+      ghAction: 'repo:fork',
+      values: { repository: 'acme/widget' },
+      identity: 'user',
     })
     assert.equal(response.ok, false)
-    assert.equal(response.code, 'bad-request')
-    assert.match(response.reason ?? '', /a fork must be owned by a person/u)
+    assert.equal(response.code, 'repo-not-allowed')
   })
 
   it('records a refused pull request as a pull-request event', async () => {
     const { handle, events } = makeHarness()
-    const response = await handle({
-      ...REQUEST,
-      op: 'pull-request',
-      action: 'fork',
-      identity: 'app',
-    })
+    const response = await handle({ ...REQUEST, op: 'pull-request', action: 'merge' })
     assert.equal(response.ok, false)
     assert.equal(events.at(-1)?.['event'], 'pull-request')
     assert.equal(events.at(-1)?.['decision'], 'deny')
@@ -1124,6 +1147,36 @@ describe('broker actions', () => {
       values: { query: ['deque'] },
     })
     assert.equal(response.ok, false)
+    assert.equal(forkChecked, false)
+    assert.equal(called, false)
+  })
+
+  it('does not admit repo:fork through allowFork', async () => {
+    let forkChecked = false
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        forkChecked = true
+        return true
+      },
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, { allowFork: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/widget',
+      ghAction: 'repo:fork',
+      values: { repository: 'acme/widget' },
+      identity: 'user',
+    })
+    assert.equal(response.ok, false)
+    assert.equal(response.code, 'repo-not-allowed')
     assert.equal(forkChecked, false)
     assert.equal(called, false)
   })

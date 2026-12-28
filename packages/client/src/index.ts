@@ -32,7 +32,37 @@ function cataloguedSubcommands(domain: string): string {
     .join('|')
 }
 
-export const CLIENT_HELP = `gcb-client — container-side git credential helper and broker client.
+/** The catalog the client dispatches against for the selected primary. */
+function selectedCatalog(primary?: Primary): PrimaryCatalog | undefined {
+  if (primary !== undefined) {
+    return primary.catalog
+  }
+  const envPrimary = resolvePrimary()
+  return envPrimary === undefined ? GH_CATALOG : envPrimary.catalog
+}
+
+/** The catalogued section of the top-level help. */
+function catalogHelp(catalog: PrimaryCatalog | undefined): string {
+  const domains = catalog?.domains
+  if (domains === undefined || domains.size === 0) {
+    return 'The selected primary declares no catalogued domains.'
+  }
+  if (catalog === GH_CATALOG) {
+    const lines = [...domains].map(
+      domain => `  ${domain.padEnd(10)} ${cataloguedSubcommands(domain)}`,
+    )
+    return `Catalogued gh actions (shorthands for gcb gh)\n${lines.join('\n')}`
+  }
+  return [
+    'Catalogued domains declared by the selected primary',
+    ...[...domains].map(domain => `  ${domain}`),
+    'Run `gcb <domain> --help` for the commands the selected primary provides.',
+  ].join('\n')
+}
+
+/** Top-level client help for the selected primary. */
+export function clientHelp(catalog: PrimaryCatalog | undefined): string {
+  return `gcb-client — container-side git credential helper and broker client.
 
 Usage: gcb <command> [options]
 
@@ -40,15 +70,11 @@ Commands
   setup      Configure this environment's git to use the broker
   probe      Ask the broker what it would do for a repository, without pushing
   logs       Read a workflow job's log through the broker
-  pr         Use the broker's pull-request lifecycle; these run as gh actions:
-             ${cataloguedSubcommands('pr')}
-  run        Run a workflow run action: ${cataloguedSubcommands('run')}
-  issue      Run an issue action: ${cataloguedSubcommands('issue')}
+  pr         Use the broker's pull-request lifecycle
   push       Push the current branch from the host, without a token here
-  discussion Run a discussion action: ${cataloguedSubcommands('discussion')}
-  repo       Create a fork as a person: fork
   gh         Run a catalogued GitHub action through the broker
-             Other catalogued domains (such as search) are shorthands for gcb gh.
+
+${catalogHelp(catalog)}
 
 As a git credential helper
   gcb get|store|erase    # what git calls; store and erase are no-ops
@@ -58,9 +84,13 @@ Environment
   GIT_BROKER_REQUIRE=1    Fail closed instead of behaving as if not installed when unconfigured
   GIT_BROKER_SOCKET_FILE  Where to read the socket path from when no variable is set
   GCB_PROXY               Per-push broker proxy: a URL, or empty for direct
-  GCB_PRIMARY             CLI that runs catalogued actions (default: gh)
+  GCB_PRIMARY             CLI that runs catalogued shorthands (default: gh)
 
 Host commands such as init/stage/compose/diagnose are in gcb-host.`
+}
+
+/** Help for the default gh catalog, kept for callers that import it directly. */
+export const CLIENT_HELP = clientHelp(GH_CATALOG)
 
 /** Ask the selected action's own scan, rather than a second interpretation of its argv. */
 async function actionAsksHelp(
@@ -77,13 +107,7 @@ async function actionAsksHelp(
 export async function runClient(argv: readonly string[], primary?: Primary): Promise<number> {
   const choose = async (): Promise<Primary> =>
     primary ?? (await import('./primary.ts')).primaryFromEnv()
-  const envPrimary = primary === undefined ? resolvePrimary() : undefined
-  const catalog: PrimaryCatalog | undefined =
-    primary === undefined
-      ? envPrimary === undefined
-        ? GH_CATALOG
-        : envPrimary.catalog
-      : (primary.catalog ?? GH_CATALOG)
+  const catalog = selectedCatalog(primary)
   const [command, ...rest] = argv
   switch (command) {
     case 'setup':
@@ -96,9 +120,13 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       // The catalog is the one source for an action, so the shorthand asks it rather than keeping a
       // second list: a subcommand the catalog does not have stays with the flag-only lifecycle.
       // Bare `pr` asks the catalog too, where `run` needs no branch: the flag-only path would only
-      // tell it that --repo is required.
+      // tell it that --repo is required. Without a declared `pr` domain, native help is the fallback.
+      const prDeclared = catalog?.domains.has('pr') === true
       if (rest.length === 0) {
-        return (await choose()).run(['pr'])
+        if (prDeclared) {
+          return (await choose()).run(['pr'])
+        }
+        return (await import('./commands/pr.ts')).runPr(['--help'])
       }
       const sub = rest[0]
       if (
@@ -115,7 +143,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
         // Accept the obvious spelling instead of making the caller discover that `create` must go.
         return (await import('./commands/pr.ts')).runPr(rest.slice(1))
       }
-      if (sub !== undefined && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
+      if (prDeclared && sub !== undefined && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
         if (await actionAsksHelp('pr', sub, rest)) {
           return (await import('./commands/gh.ts')).runGh(['pr', ...rest], {
             unreachableExitCode: 3,
@@ -125,33 +153,8 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       }
       return (await import('./commands/pr.ts')).runPr(rest)
     }
-    case 'run':
-      if (await actionAsksHelp('run', rest[0], rest)) {
-        return (await import('./commands/gh.ts')).runGh(['run', ...rest])
-      }
-      return (await choose()).run(['run', ...rest])
-    case 'issue':
-      if (await actionAsksHelp('issue', rest[0], rest)) {
-        return (await import('./commands/gh.ts')).runGh(['issue', ...rest])
-      }
-      return (await choose()).run(['issue', ...rest])
     case 'push':
       return (await import('./commands/push.ts')).runPush(rest)
-    case 'discussion':
-      if (await actionAsksHelp('discussion', rest[0], rest)) {
-        return (await import('./commands/gh.ts')).runGh(['discussion', ...rest])
-      }
-      return (await choose()).run(['discussion', ...rest])
-    case 'repo': {
-      const sub = rest[0]
-      if (catalog === GH_CATALOG && sub !== undefined && Object.hasOwn(GH_ACTIONS, `repo:${sub}`)) {
-        if (await actionAsksHelp('repo', sub, rest)) {
-          return (await import('./commands/gh.ts')).runGh(['repo', ...rest])
-        }
-        return (await choose()).run(['repo', ...rest])
-      }
-      return (await import('./commands/repo.ts')).runRepo(rest)
-    }
     case 'gh':
       return (await import('./commands/gh.ts')).runGh(rest)
     default: {
@@ -186,6 +189,8 @@ export const clientBackend: CommandBackend = {
       ),
     ]
   },
-  help: CLIENT_HELP,
+  get help() {
+    return clientHelp(selectedCatalog())
+  },
   run: runClient,
 }

@@ -33,6 +33,7 @@ import {
   listRequests,
   readHostBroker,
   readResult,
+  removeResult,
   writeHostBroker,
   writeRequest,
 } from '../../packages/core/src/host-request.ts'
@@ -321,7 +322,12 @@ describe('host status', () => {
       assert.equal(startup?.pid, child.pid)
       assert.equal(startup?.config, null)
       const config = forkConfig(root, 'acme/widget')
-      const id = writeRequest(dir, { kind: 'fork', repo: 'acme/widget' })
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'pr:view',
+        repo: 'acme/widget',
+        values: { number: 7 },
+      })
       const requestDeadline = Date.now() + 5_000
       while (Date.now() < requestDeadline) {
         if (readResult(dir, id) !== undefined) {
@@ -532,6 +538,26 @@ describe('the host broker, once', () => {
     assert.equal(code, 0)
     assert.match(readResult(dir, id)?.error ?? '', /head branch/)
     assert.deepEqual(listRequests(dir), [], 'and it is dropped rather than retried forever')
+  })
+
+  it('answers a retired fork request explicitly instead of dropping it', async () => {
+    rmSync(argvFile, { force: true })
+    mkdirSync(dir, { recursive: true })
+    const id = 'legacy-fork'
+    writeFileSync(
+      join(dir, `${id}.json`),
+      JSON.stringify({ v: 1, id, kind: 'fork', repo: 'acme/widget', account: 'alice' }),
+    )
+    try {
+      const code = await runHostBroker(['--repo', repo, '--command', command, '--once'])
+      assert.equal(code, 0)
+      assert.match(readResult(dir, id)?.error ?? '', /fork requests are retired/u)
+      assert.equal(existsSync(argvFile), false, 'the program did not run')
+      assert.equal(listRequests(dir).includes(id), false)
+      assert.equal(existsSync(join(dir, `${id}.json.working`)), false)
+    } finally {
+      removeResult(dir, id)
+    }
   })
 })
 
@@ -762,10 +788,15 @@ describe('the host broker global channel', () => {
     writeFileSync(command, '#!/bin/sh\necho "https://github.com/me/widget"\n', 'utf8')
     chmodSync(command, 0o755)
     try {
-      const id = writeRequest(dir, { kind: 'fork', repo: 'acme/widget' })
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'pr:view',
+        repo: 'acme/widget',
+        values: { number: 7 },
+      })
       const code = await runHostBroker(['--command', command, '--config', config, '--once'])
       assert.equal(code, 0)
-      assert.equal(readResult(dir, id)?.url, 'https://github.com/me/widget')
+      assert.equal(readResult(dir, id)?.stdout, 'https://github.com/me/widget\n')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -803,9 +834,14 @@ describe('the host broker global channel validation', () => {
     try {
       mkdirSync(dir, { recursive: true })
       chmodSync(dir, 0o700)
-      writeHostBroker(dir, { pid: process.pid, kinds: ['fork'] })
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
       chmodSync(dir, 0o777)
-      const id = writeRequest(dir, { kind: 'fork', repo: 'acme/widget' })
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'pr:view',
+        repo: 'acme/widget',
+        values: { number: 7 },
+      })
       const code = await runHostBroker(['--command', command, '--config', config, '--once'])
       assert.equal(code, 0)
       assert.equal(statSync(dir).mode & 0o777, 0o777)
@@ -1221,8 +1257,8 @@ describe('the host broker push route', () => {
   })
 })
 
-describe('the host broker fork route', () => {
-  it('runs gh repo fork with the repository and returns its URL', async () => {
+describe('the host broker repo:fork action', () => {
+  it('runs gh repo fork as the named host account', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-'))
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
@@ -1236,16 +1272,32 @@ describe('the host broker fork route', () => {
       command,
       '#!/bin/sh\nprintf \'%s\\n\' "$@" > ' +
         argvFile +
-        '\nprintf \'%s|%s\' "$GH_HOST" "$GH_TOKEN" > ' +
+        '\nprintf \'%s|%s|%s\' "$GH_HOST" "$GH_CONFIG_DIR" "${GH_TOKEN-}" > ' +
         envFile +
         '\necho "https://github.com/me/widget"\n',
       'utf8',
     )
     chmodSync(command, 0o755)
-    const previousToken = process.env['GH_TOKEN']
+    const configDir = join(root, '.config', 'gh-alice')
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n  user: alice\n', 'utf8')
+    const previous = {
+      HOME: process.env['HOME'],
+      GH_TOKEN: process.env['GH_TOKEN'],
+      GITHUB_TOKEN: process.env['GITHUB_TOKEN'],
+    }
+    process.env['HOME'] = root
+    process.env['GH_TOKEN'] = 'inherited-token'
+    delete process.env['GITHUB_TOKEN']
     try {
-      process.env['GH_TOKEN'] = 'inherited-token'
-      const id = writeRequest(dir, { kind: 'fork', repo: 'Acme/Widget', host: 'github.com' })
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'repo:fork',
+        repo: 'acme/widget',
+        host: 'github.com',
+        values: { repository: 'acme/widget' },
+        account: 'alice',
+      })
       const code = await runHostBroker([
         '--repo',
         repo,
@@ -1256,46 +1308,46 @@ describe('the host broker fork route', () => {
         '--once',
       ])
       assert.equal(code, 0)
-      assert.equal(readResult(dir, id)?.url, 'https://github.com/me/widget')
+      const result = readResult(dir, id)
+      assert.equal(result?.error, undefined)
+      assert.equal(result?.stdout, 'https://github.com/me/widget\n')
       assert.deepEqual(readFileSync(argvFile, 'utf8').trim().split('\n'), [
         'repo',
         'fork',
-        'Acme/Widget',
+        '--',
+        'acme/widget',
       ])
-      assert.equal(readFileSync(envFile, 'utf8'), 'github.com|inherited-token')
+      assert.equal(readFileSync(envFile, 'utf8'), `github.com|${configDir}|`)
     } finally {
-      if (previousToken === undefined) {
-        delete process.env['GH_TOKEN']
-      } else {
-        process.env['GH_TOKEN'] = previousToken
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = value
+        }
       }
       rmSync(root, { recursive: true, force: true })
     }
   })
-})
 
-describe('an existing fork', () => {
-  it("turns gh's already-exists line into a URL", async () => {
-    const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-existing-'))
+  it('refuses repo:fork without a named host account', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-account-'))
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
     writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
     const config = forkConfig(root, 'acme/widget')
     const dir = channelDir(join(repo, '.git'))
-    const envFile = join(root, 'env')
+    const marker = join(root, 'ran')
     const command = join(root, 'not-gh')
-    writeFileSync(
-      command,
-      `#!/bin/sh\nprintf '%s|%s' "$GH_HOST" "$GH_TOKEN" > ${envFile}\necho "me/widget already exists" >&2\nexit 0\n`,
-      'utf8',
-    )
+    writeFileSync(command, '#!/bin/sh\ntouch ' + marker + '\n', 'utf8')
     chmodSync(command, 0o755)
-    const previousToken = process.env['GH_TOKEN']
-    const previousHost = process.env['GH_HOST']
     try {
-      process.env['GH_TOKEN'] = 'inherited-token'
-      process.env['GH_HOST'] = 'enterprise.example'
-      const id = writeRequest(dir, { kind: 'fork', repo: 'acme/widget' })
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'repo:fork',
+        repo: 'acme/widget',
+        values: { repository: 'acme/widget' },
+      })
       const code = await runHostBroker([
         '--repo',
         repo,
@@ -1306,77 +1358,17 @@ describe('an existing fork', () => {
         '--once',
       ])
       assert.equal(code, 0)
-      assert.equal(
-        readResult(dir, id)?.url,
-        'https://github.com/me/widget',
-        'a request with no host still reports the default',
+      assert.match(
+        readResult(dir, id)?.error ?? '',
+        /repo:fork needs --as-user <login> on the host route/u,
       )
-      assert.equal(
-        readFileSync(envFile, 'utf8'),
-        'github.com|inherited-token',
-        'and gh is forced to that host',
-      )
+      assert.equal(existsSync(marker), false)
     } finally {
-      if (previousToken === undefined) {
-        delete process.env['GH_TOKEN']
-      } else {
-        process.env['GH_TOKEN'] = previousToken
-      }
-      if (previousHost === undefined) {
-        delete process.env['GH_HOST']
-      } else {
-        process.env['GH_HOST'] = previousHost
-      }
       rmSync(root, { recursive: true, force: true })
     }
   })
-})
 
-describe('an enterprise fork host', () => {
-  it('keeps the token class gh uses for that host', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-ghes-'))
-    const repo = join(root, 'checkout')
-    mkdirSync(join(repo, '.git'), { recursive: true })
-    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
-    const config = forkConfig(root, 'acme/widget', 'ghe.example')
-    const dir = channelDir(join(repo, '.git'))
-    const envFile = join(root, 'env')
-    const command = join(root, 'not-gh')
-    writeFileSync(
-      command,
-      `#!/bin/sh\nprintf '%s|%s' "$GH_HOST" "$GH_ENTERPRISE_TOKEN" > ${envFile}\necho "me/widget already exists" >&2\nexit 0\n`,
-      'utf8',
-    )
-    chmodSync(command, 0o755)
-    const previous = process.env['GH_ENTERPRISE_TOKEN']
-    try {
-      process.env['GH_ENTERPRISE_TOKEN'] = 'enterprise-token'
-      const id = writeRequest(dir, { kind: 'fork', repo: 'acme/widget', host: 'ghe.example' })
-      const code = await runHostBroker([
-        '--repo',
-        repo,
-        '--command',
-        command,
-        '--config',
-        config,
-        '--once',
-      ])
-      assert.equal(code, 0)
-      assert.equal(readResult(dir, id)?.url, 'https://ghe.example/me/widget')
-      assert.equal(readFileSync(envFile, 'utf8'), 'ghe.example|enterprise-token')
-    } finally {
-      if (previous === undefined) {
-        delete process.env['GH_ENTERPRISE_TOKEN']
-      } else {
-        process.env['GH_ENTERPRISE_TOKEN'] = previous
-      }
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('a fork outside the allowlist', () => {
-  it('is refused before gh runs', async () => {
+  it('refuses repo:fork outside the allowlist before gh runs', async () => {
     const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-denied-'))
     const repo = join(root, 'checkout')
     mkdirSync(join(repo, '.git'), { recursive: true })
@@ -1385,10 +1377,17 @@ describe('a fork outside the allowlist', () => {
     const dir = channelDir(join(repo, '.git'))
     const marker = join(root, 'ran')
     const command = join(root, 'not-gh')
-    writeFileSync(command, `#!/bin/sh\ntouch ${marker}\n`, 'utf8')
+    writeFileSync(command, '#!/bin/sh\ntouch ' + marker + '\n', 'utf8')
     chmodSync(command, 0o755)
     try {
-      const id = writeRequest(dir, { kind: 'fork', repo: 'acme/widget', host: 'github.com' })
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'repo:fork',
+        repo: 'acme/widget',
+        host: 'github.com',
+        values: { repository: 'acme/widget' },
+        account: 'alice',
+      })
       const code = await runHostBroker([
         '--repo',
         repo,
@@ -1402,6 +1401,66 @@ describe('a fork outside the allowlist', () => {
       assert.match(readResult(dir, id)?.error ?? '', /not in the allowlist/u)
       assert.equal(existsSync(marker), false)
     } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not admit repo:fork through allowFork', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-broker-fork-allow-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = join(root, 'broker.config.yml')
+    writeFileSync(
+      config,
+      `socketPath: ${join(root, 'broker.sock')}\nhosts:\n  github.com:\n    provider: static\n    username: x\n    password: y\n    allowFork: true\n    allow:\n      - alice/widget\n`,
+      'utf8',
+    )
+    const dir = channelDir(join(repo, '.git'))
+    const marker = join(root, 'ran')
+    const command = join(root, 'not-gh')
+    writeFileSync(command, '#!/bin/sh\ntouch ' + marker + '\nexit 1\n', 'utf8')
+    chmodSync(command, 0o755)
+    const previous = {
+      HOME: process.env['HOME'],
+      GH_TOKEN: process.env['GH_TOKEN'],
+      GITHUB_TOKEN: process.env['GITHUB_TOKEN'],
+    }
+    try {
+      process.env['HOME'] = root
+      delete process.env['GH_TOKEN']
+      delete process.env['GITHUB_TOKEN']
+      const accountDir = join(root, '.config', 'gh-alice')
+      mkdirSync(accountDir, { recursive: true })
+      writeFileSync(join(accountDir, 'hosts.yml'), 'github.com:\n  user: alice\n', 'utf8')
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'repo:fork',
+        repo: 'acme/widget',
+        host: 'github.com',
+        values: { repository: 'acme/widget' },
+        account: 'alice',
+      })
+      const code = await runHostBroker([
+        '--repo',
+        repo,
+        '--command',
+        command,
+        '--config',
+        config,
+        '--once',
+      ])
+      assert.equal(code, 0)
+      assert.match(readResult(dir, id)?.error ?? '', /not in the allowlist/u)
+      assert.equal(existsSync(marker), false)
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = value
+        }
+      }
       rmSync(root, { recursive: true, force: true })
     }
   })
