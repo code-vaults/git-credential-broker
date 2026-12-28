@@ -19,6 +19,7 @@ import {
   shapeGhActionOutput,
   type ActionValues,
 } from 'gcb-core'
+import { stringify as stringifyYaml } from 'yaml'
 
 import { setHostToken } from './gh-env.ts'
 import { checkGhVersion } from './gh-version.ts'
@@ -316,20 +317,25 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   env.HOME = home
   env.GH_CONFIG_DIR = configDir
   mkdirSync(configDir, { recursive: true })
-  // gh runs --jq in the same process, so a caller expression could print GH_TOKEN via env.
-  // Keep the token in the isolated config file instead when jq is present. Write the host entry for
-  // every action so a per-host api_host override reaches gh through the same isolated config.
-  const hostLines = [`${host}:`]
+  // Write the host entry for every action so a per-host api_host override reaches gh through the
+  // same isolated config, not only when --jq is present. For --jq, keep the token in the config
+  // file because gh runs the caller expression in the same process and could read GH_TOKEN.
+  const hostEntry: Record<string, string> = {}
   if (usesJq) {
-    hostLines.push(`    oauth_token: ${options.token}`, '    user: gcb')
+    hostEntry.oauth_token = options.token
+    hostEntry.user = 'gcb'
   }
   if (apiHost !== undefined) {
-    hostLines.push(`    api_host: ${apiHost}`)
+    hostEntry.api_host = apiHost
   }
   try {
+    // gh 2.100's legacy-config migration requires a token in hosts.yml when config.yml is absent,
+    // so a token-in-env action or an api_host-only entry would fail. Record the current config
+    // version so the isolated directory is not mistaken for a pre-migration one.
+    writeFileSync(path.join(configDir, 'config.yml'), 'version: "1"\n', { mode: 0o600 })
     writeFileSync(
       path.join(configDir, 'hosts.yml'),
-      `${hostLines.length === 1 ? `${host}: {}\n` : `${hostLines.join('\n')}\n`}`,
+      stringifyYaml({ [host]: hostEntry }, { indent: 4, lineWidth: 0 }),
       { mode: 0o600 },
     )
   } catch (error) {

@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 
+import { parse as parseYaml } from 'yaml'
+
 import { KILL_GRACE_MS, resolveGhApiHost, runGhAction } from '../../packages/host/src/gh.ts'
 
 const onWindows = process.platform === 'win32'
@@ -504,6 +506,37 @@ describe('runGhAction apiBaseUrl', { skip: onWindows }, () => {
     assert.match(result.stdout, /HOST=github\.com/u)
     assert.match(result.stdout, /TOKEN=app-token/u)
     assert.match(result.stdout, /CONFIG=\[github\.com: \{\}\]/u)
+  })
+
+  it('writes a config.yml so gh does not treat a tokenless host entry as legacy config', async () => {
+    const gh = shim('printf "CONFIGYML=[%s]\\n" "$(cat "$GH_CONFIG_DIR/config.yml")"')
+    const result = await runGhAction({
+      action: 'pr:view',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 'app-token',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.match(result.stdout, /CONFIGYML=\[version: "1"\]/u)
+  })
+
+  it('quotes a host key that YAML would otherwise parse as a sequence', async () => {
+    const gh = shim('cat "$GH_CONFIG_DIR/hosts.yml"')
+    const result = await runGhAction({
+      action: 'pr:view',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 'app-token',
+      host: '[::1]',
+      apiBaseUrl: 'https://[::1]/api/v3',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.equal(result.stdout, '"[::1]": {}\n')
+    assert.deepEqual(parseYaml(result.stdout), { '[::1]': {} })
   })
 
   it('sets api_host from a host-only apiBaseUrl without changing GH_HOST', async () => {
