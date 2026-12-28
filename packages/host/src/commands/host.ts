@@ -697,6 +697,13 @@ async function sweep(
   ) => void,
 ): Promise<number> {
   let answered = 0
+  const answer = (id: string, result: HostResult): void => {
+    try {
+      writeResult(dir, id, result)
+    } finally {
+      removeRequest(dir, id)
+    }
+  }
   const reclaimed = reclaimAbandoned(dir)
   for (const id of reclaimed.unknown) {
     warn(`reclaimed ${id}: outcome unknown; the request was left by a host that exited`)
@@ -724,16 +731,14 @@ async function sweep(
     if ('retired' in request) {
       const error =
         'fork requests are retired; upgrade the client and use the catalogued repo:fork action'
-      writeResult(dir, id, { error })
-      removeRequest(dir, id)
+      answer(id, { error })
       warn(`refused ${id}: ${error}`)
       answered += 1
       continue
     }
     if (requestAge > ANSWER_TIMEOUT_MS) {
       const error = `request ${id} expired before the host claimed it`
-      writeResult(dir, id, { error })
-      removeRequest(dir, id)
+      answer(id, { error })
       warn(`refused ${id}: it expired before the host claimed it`)
       continue
     }
@@ -753,8 +758,7 @@ async function sweep(
     }
     if (problems.length > 0) {
       const error = problems.join('; ')
-      writeResult(dir, id, { error })
-      removeRequest(dir, id)
+      answer(id, { error })
       warn(`refused ${id}: ${error}`)
       answered += 1
       continue
@@ -763,8 +767,7 @@ async function sweep(
     const proxy = parseProxy(request.proxy)
     if (proxy === false) {
       const error = 'invalid proxy in the request'
-      writeResult(dir, id, { error })
-      removeRequest(dir, id)
+      answer(id, { error })
       warn(`refused ${id}: invalid proxy`)
       answered += 1
       continue
@@ -786,9 +789,12 @@ async function sweep(
       writeResult(dir, id, result)
       delivered = true
     } finally {
-      auditAction(request, result, Date.now() - startedAt, delivered)
+      try {
+        auditAction(request, result, Date.now() - startedAt, delivered)
+      } finally {
+        removeRequest(dir, id)
+      }
     }
-    removeRequest(dir, id)
     if (result.error === undefined) {
       say(
         request.kind === 'reply'

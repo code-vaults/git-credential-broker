@@ -79,6 +79,11 @@ interface DecisionContext {
   helper_pid: number | null
 }
 
+/** The fork URL gh prints on success, when the fork was newly created. */
+function forkUrlFromOutput(stdout: string): string | undefined {
+  return /https?:\/\/\S+/u.exec(stdout)?.[0]
+}
+
 /** The mutable part of a running broker: reload swaps these together. */
 export interface HandlerState {
   config: BrokerConfig
@@ -608,6 +613,10 @@ export function createRequestHandler(
           )
           return result.warning === undefined ? refusal : { ...refusal, warning: result.warning }
         }
+        const forkUrl =
+          ghAction === 'repo:fork' && result.code === 0
+            ? forkUrlFromOutput(result.stdout)
+            : undefined
         audit.record({
           event: 'action',
           decision: 'allow',
@@ -624,6 +633,7 @@ export function createRequestHandler(
           truncated: result.truncated === true,
           timed_out: result.timedOut === true,
           bytes: Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr),
+          ...(forkUrl === undefined ? {} : { fork_url: forkUrl }),
         })
         return {
           ok: true,

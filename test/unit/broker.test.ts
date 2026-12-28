@@ -327,6 +327,7 @@ describe('broker request handling', () => {
     assert.equal(events.at(-1)?.['event'], 'action')
     assert.equal(events.at(-1)?.['action'], 'repo:fork')
     assert.equal(events.at(-1)?.['identity'], 'user')
+    assert.equal(events.at(-1)?.['fork_url'], 'https://github.com/me/widget')
   })
 
   it('refuses repo:fork without the user identity', async () => {

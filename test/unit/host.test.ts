@@ -1421,7 +1421,18 @@ describe('the host broker repo:fork action', () => {
     const command = join(root, 'not-gh')
     writeFileSync(command, '#!/bin/sh\ntouch ' + marker + '\nexit 1\n', 'utf8')
     chmodSync(command, 0o755)
+    const previous = {
+      HOME: process.env['HOME'],
+      GH_TOKEN: process.env['GH_TOKEN'],
+      GITHUB_TOKEN: process.env['GITHUB_TOKEN'],
+    }
     try {
+      process.env['HOME'] = root
+      delete process.env['GH_TOKEN']
+      delete process.env['GITHUB_TOKEN']
+      const accountDir = join(root, '.config', 'gh-alice')
+      mkdirSync(accountDir, { recursive: true })
+      writeFileSync(join(accountDir, 'hosts.yml'), 'github.com:\n  user: alice\n', 'utf8')
       const id = writeRequest(dir, {
         kind: 'action',
         action: 'repo:fork',
@@ -1443,6 +1454,13 @@ describe('the host broker repo:fork action', () => {
       assert.match(readResult(dir, id)?.error ?? '', /not in the allowlist/u)
       assert.equal(existsSync(marker), false)
     } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = value
+        }
+      }
       rmSync(root, { recursive: true, force: true })
     }
   })
