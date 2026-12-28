@@ -447,6 +447,67 @@ describe('createGithubAppProvider', () => {
     }
   })
 
+  it('writes the configured apiBaseUrl api_host into the action host config', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gcb-action-api-base-'))
+    const gh = join(dir, 'gh')
+    writeFileSync(
+      gh,
+      '#!/bin/sh\nprintf "HOST=%s\\nCONFIG=[%s]\\n" "$GH_HOST" "$(cat "$GH_CONFIG_DIR/hosts.yml")"\n',
+    )
+    chmodSync(gh, 0o755)
+    const permissions = {
+      pull_requests: 'read',
+      contents: 'read',
+      checks: 'read',
+      statuses: 'read',
+    }
+    const stub = createStubFetch({
+      installations: [{ id: 42, account: { login: 'Acme' } }],
+      nowMs,
+      appPermissions: permissions,
+      installationPermissions: permissions,
+    })
+    const provider = providerFor(stub, { apiBaseUrl: 'https://gh-gateway.example.com' }, gh)
+    try {
+      const result = await provider.runAction?.({
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'widget',
+        full: 'acme/widget',
+        action: 'pr:view',
+        values: { number: 7 },
+      })
+      assert.equal(result?.code, 0)
+      assert.match(result?.stdout ?? '', /HOST=github\.com/u)
+      assert.match(
+        result?.stdout ?? '',
+        /CONFIG=\["github\.com":\n {4}api_host: "gh-gateway\.example\.com"\]/u,
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses an apiBaseUrl gh cannot represent before minting a token', async () => {
+    const stub = createStubFetch({
+      installations: [{ id: 42, account: { login: 'Acme' } }],
+      nowMs,
+    })
+    const provider = providerFor(stub, { apiBaseUrl: 'https://ghe.example/custom/api/v3' })
+    await assert.rejects(
+      provider.runAction?.({
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'widget',
+        full: 'acme/widget',
+        action: 'pr:view',
+        values: { number: 7 },
+      }) ?? Promise.resolve(null),
+      /cannot run gh actions/u,
+    )
+    assert.equal(stub.calls.length, 0)
+  })
+
   it('reports a rejected action-token revoke', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gcb-action-revoke-reject-'))
     const gh = join(dir, 'gh')

@@ -1001,6 +1001,14 @@ Enterprise, must be HTTPS), `apiVersion`, `installationCacheSeconds`, `verifyApp
 (default `true`). `permissions` must be a subset of what the app was actually granted; the broker
 checks once per process and names any missing permission.
 
+`apiBaseUrl` is used directly by App HTTP calls, so it may include a path (for example
+`https://ghe.example/api/v3`). Catalogued `gh` actions require a host-only base: the standard GHES
+`/api/v3` path is accepted as gh's default, and a different bare hostname is written as gh's
+`api_host` in the isolated action configuration. An `api_host` override needs gh 2.100.0 or newer;
+an older gh silently ignores the setting and uses its default endpoint. A non-standard API path is
+refused at action dispatch and remains provider-only; `--as-user <login>` actions use the selected
+host account's own gh configuration.
+
 `static`: `username`, `password`, `passwordPath` or `passwordEnv`, `expiresInSeconds`.
 
 `actions.pr:review.denyApprove` accepts the same `owner/repo` and whole-segment wildcard patterns as

@@ -54,6 +54,8 @@ export interface GhRunOptions {
   readonly repo?: string
   readonly token: string
   readonly host?: string
+  /** The configured GitHub API base for the host; see {@link resolveGhApiHost}. */
+  readonly apiBaseUrl?: string
   readonly ghPath?: string
   readonly timeoutMs?: number
   readonly maxOutputBytes?: number
@@ -63,6 +65,82 @@ export interface GhRunOptions {
   readonly env?: NodeJS.ProcessEnv
   /** Per-command proxy: absent = copy env, null = direct, string = this proxy. */
   readonly proxy?: string | null
+}
+
+/**
+ * Gh's default API endpoint for one canonical host, as the host authority and fixed API path.
+ *
+ * Gh builds `https://api.github.com/` for github.com, `https://api.<tenant>.ghe.com/` for a
+ * `.ghe.com` tenant, and `https://<host>/api/v3/` for GitHub Enterprise Server.
+ */
+function ghDefaultApi(host: string): { readonly host: string; readonly path: string } {
+  if (host === 'github.com') {
+    return { host: 'api.github.com', path: '' }
+  }
+  if (host.endsWith('.ghe.com')) {
+    return { host: `api.${host}`, path: '' }
+  }
+  return { host, path: '/api/v3' }
+}
+
+/** Refuse an API base that gh actions cannot represent, without echoing host configuration. */
+function ghApiBaseError(host: string, detail: string): Error {
+  return new Error(`apiBaseUrl for ${host} cannot run gh actions: ${detail}`)
+}
+
+/**
+ * Resolve the gh `api_host` override for a host's configured `apiBaseUrl`.
+ *
+ * Direct provider HTTP calls accept any HTTPS base, including a custom path. A catalogued gh action
+ * cannot: gh's `api_host` hostname replaces only the host and keeps gh's fixed API path. This
+ * validation belongs to the gh action executor, so another primary can support custom paths.
+ *
+ * @param host - The canonical configured host.
+ * @param apiBaseUrl - The configured provider API base, when present.
+ * @returns The bare hostname to write as `api_host`, or undefined when gh's default already
+ *   matches.
+ * @throws {Error} When the API base cannot be represented by gh's `api_host` setting.
+ */
+export function resolveGhApiHost(host: string, apiBaseUrl: string | undefined): string | undefined {
+  if (apiBaseUrl === undefined) {
+    return undefined
+  }
+  const normalizedHost = host.toLowerCase()
+  let url: URL
+  try {
+    url = new URL(apiBaseUrl)
+  } catch {
+    throw ghApiBaseError(normalizedHost, 'it is not a valid HTTPS URL')
+  }
+  if (url.protocol !== 'https:') {
+    throw ghApiBaseError(normalizedHost, 'it must be an HTTPS URL')
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw ghApiBaseError(normalizedHost, 'it must not contain credentials')
+  }
+  if (url.search !== '' || url.hash !== '') {
+    throw ghApiBaseError(normalizedHost, 'it must not contain a query or fragment')
+  }
+  const expected = ghDefaultApi(normalizedHost)
+  const path = url.pathname.replace(/\/+$/u, '')
+  if (path !== expected.path) {
+    throw ghApiBaseError(
+      normalizedHost,
+      expected.path === ''
+        ? 'gh only supports a bare hostname for this host; custom API paths cannot be routed'
+        : `gh only supports a bare hostname and its fixed ${expected.path} API path; custom API paths cannot be routed`,
+    )
+  }
+  if (url.host.toLowerCase() === expected.host) {
+    return undefined
+  }
+  if (url.port !== '' || url.hostname.includes(':')) {
+    throw ghApiBaseError(
+      normalizedHost,
+      "gh's api_host setting accepts a hostname only, without a port or IPv6 literal",
+    )
+  }
+  return url.hostname
 }
 
 /**
@@ -210,6 +288,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
     throw new Error('maxOutputBytes must be a non-negative safe integer')
   }
   const host = options.host?.toLowerCase() ?? 'github.com'
+  const apiHost = resolveGhApiHost(host, options.apiBaseUrl)
   const usesJq = options.values['jq'] !== undefined
   const source = options.env ?? process.env
   const env: NodeJS.ProcessEnv = {
@@ -237,19 +316,30 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   env.HOME = home
   env.GH_CONFIG_DIR = configDir
   mkdirSync(configDir, { recursive: true })
+  // Write the host entry for every action so a per-host api_host override reaches gh through the
+  // same isolated config, not only when --jq is present. For --jq, keep the token in the config
+  // file because gh runs the caller expression in the same process and could read GH_TOKEN.
+  const hostKey = JSON.stringify(host)
+  const hostLines = [`${hostKey}:`]
   if (usesJq) {
-    // gh runs --jq in the same process, so a caller expression could print GH_TOKEN via env.
-    // Keep the token in the isolated config file instead when jq is present.
-    try {
-      writeFileSync(
-        path.join(configDir, 'hosts.yml'),
-        `${host}:\n    oauth_token: ${options.token}\n    user: gcb\n`,
-        { mode: 0o600 },
-      )
-    } catch (error) {
-      rmSync(home, { recursive: true, force: true })
-      throw error
-    }
+    hostLines.push(`    oauth_token: ${options.token}`, '    user: gcb')
+  }
+  if (apiHost !== undefined) {
+    hostLines.push(`    api_host: ${JSON.stringify(apiHost)}`)
+  }
+  try {
+    // gh 2.100's legacy-config migration requires a token in hosts.yml when config.yml is absent,
+    // so a token-in-env action or an api_host-only entry would fail. Record the current config
+    // version so the isolated directory is not mistaken for a pre-migration one.
+    writeFileSync(path.join(configDir, 'config.yml'), 'version: "1"\n', { mode: 0o600 })
+    writeFileSync(
+      path.join(configDir, 'hosts.yml'),
+      hostLines.length === 1 ? `${hostKey}: {}\n` : `${hostLines.join('\n')}\n`,
+      { mode: 0o600 },
+    )
+  } catch (error) {
+    rmSync(home, { recursive: true, force: true })
+    throw error
   }
   if (!usesJq) {
     setHostToken(env, host, options.token)

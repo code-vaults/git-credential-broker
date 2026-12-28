@@ -40,7 +40,7 @@ import {
  */
 import { userTokenPath } from '../config.ts'
 import { refreshUserToken } from '../device-flow.ts'
-import { runGhAction } from '../gh.ts'
+import { resolveGhApiHost, runGhAction } from '../gh.ts'
 import { currentProxyKey, proxyFetch } from '../http.ts'
 import { repoAllowed } from '../policy.ts'
 import {
@@ -784,6 +784,11 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           'public reads outside the allowlist cannot use --as-user; omit --as-user',
         )
       }
+      try {
+        resolveGhApiHost(host, cfg.apiBaseUrl)
+      } catch (error) {
+        throw new ProviderConfigError((error as Error).message)
+      }
       let token = ''
       let minted = false
       if (request.publicRead === true) {
@@ -883,6 +888,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
             : { repo: request.full }),
           token,
           host: request.host,
+          apiBaseUrl: cfg.apiBaseUrl,
           ghPath,
           env: process.env,
           proxy: request.proxy,
