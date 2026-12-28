@@ -176,11 +176,12 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   custom path, but gh runs with `GH_HOST=<canonical host>` and can only route a bare API hostname
   through the isolated `hosts.yml` `api_host` setting; gh's fixed API path is not changed. Compare
   against gh's default API hosts (`github.com` → `api.github.com`, `<tenant>.ghe.com` →
-  `api.<tenant>.ghe.com`, GHES → the same host with `/api/v3`) before setting an override, and
-  refuse any other path or a port at action dispatch. An `api_host` override also requires gh
-  2.100.0 or newer; older gh silently ignores the setting and uses its default endpoint. This
-  validation belongs to the gh executor, not core or the broker, because another primary may
-  support custom API paths.
+  `api.<tenant>.ghe.com`, GHES → the same host with `/api/v3`) before setting an override; a match
+  is accepted even when the GHES host carries a port. Any other API host must be a bare hostname
+  without a port, and an unsupported path is refused at action dispatch. An `api_host` override
+  also requires gh 2.100.0 or newer; older gh silently ignores the setting and uses its default
+  endpoint. This validation belongs to the gh executor, not core or the broker, because another
+  primary may support custom API paths.
 - **Dependencies belong to the package that uses them.** `gcb-client` has no runtime dependencies;
   `gcb-host` owns `yaml`. npm installs them; there is no esbuild/bundle step. `stage` is export-only
   and does not install or build, so a commit deployment must install its production dependencies in
