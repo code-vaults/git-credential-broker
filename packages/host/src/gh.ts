@@ -19,7 +19,6 @@ import {
   shapeGhActionOutput,
   type ActionValues,
 } from 'gcb-core'
-import { stringify as stringifyYaml } from 'yaml'
 
 import { setHostToken } from './gh-env.ts'
 import { checkGhVersion } from './gh-version.ts'
@@ -320,13 +319,13 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   // Write the host entry for every action so a per-host api_host override reaches gh through the
   // same isolated config, not only when --jq is present. For --jq, keep the token in the config
   // file because gh runs the caller expression in the same process and could read GH_TOKEN.
-  const hostEntry: Record<string, string> = {}
+  const hostKey = JSON.stringify(host)
+  const hostLines = [`${hostKey}:`]
   if (usesJq) {
-    hostEntry.oauth_token = options.token
-    hostEntry.user = 'gcb'
+    hostLines.push(`    oauth_token: ${options.token}`, '    user: gcb')
   }
   if (apiHost !== undefined) {
-    hostEntry.api_host = apiHost
+    hostLines.push(`    api_host: ${JSON.stringify(apiHost)}`)
   }
   try {
     // gh 2.100's legacy-config migration requires a token in hosts.yml when config.yml is absent,
@@ -335,7 +334,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
     writeFileSync(path.join(configDir, 'config.yml'), 'version: "1"\n', { mode: 0o600 })
     writeFileSync(
       path.join(configDir, 'hosts.yml'),
-      stringifyYaml({ [host]: hostEntry }, { indent: 4, lineWidth: 0 }),
+      hostLines.length === 1 ? `${hostKey}: {}\n` : `${hostLines.join('\n')}\n`,
       { mode: 0o600 },
     )
   } catch (error) {

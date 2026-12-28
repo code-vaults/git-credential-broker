@@ -147,7 +147,7 @@ describe('runGhAction', { skip: onWindows }, () => {
     })
     assert.equal(result.code, 0)
     assert.match(result.stdout, /TOKEN=\[\]/)
-    assert.match(result.stdout, /github\.com:\n {4}oauth_token: app-token/)
+    assert.match(result.stdout, /"github\.com":\n {4}oauth_token: app-token/)
   })
 
   it('refuses jq when the proxy URL carries credentials, including scheme-less URLs', async () => {
@@ -505,7 +505,7 @@ describe('runGhAction apiBaseUrl', { skip: onWindows }, () => {
     assert.equal(result.code, 0)
     assert.match(result.stdout, /HOST=github\.com/u)
     assert.match(result.stdout, /TOKEN=app-token/u)
-    assert.match(result.stdout, /CONFIG=\[github\.com: \{\}\]/u)
+    assert.match(result.stdout, /CONFIG=\["github\.com": \{\}\]/u)
   })
 
   it('writes a config.yml so gh does not treat a tokenless host entry as legacy config', async () => {
@@ -555,7 +555,10 @@ describe('runGhAction apiBaseUrl', { skip: onWindows }, () => {
     })
     assert.equal(result.code, 0)
     assert.match(result.stdout, /HOST=github\.com/u)
-    assert.match(result.stdout, /CONFIG=\[github\.com:\n {4}api_host: gh-gateway\.example\.com\]/u)
+    assert.match(
+      result.stdout,
+      /CONFIG=\["github\.com":\n {4}api_host: "gh-gateway\.example\.com"\]/u,
+    )
   })
 
   it('writes api_host and the isolated token together for a jq action', async () => {
@@ -576,7 +579,7 @@ describe('runGhAction apiBaseUrl', { skip: onWindows }, () => {
     assert.match(result.stdout, /TOKEN=\[\]/u)
     assert.match(
       result.stdout,
-      /CONFIG=\[ghe\.example:\n {4}oauth_token: app-token\n {4}user: gcb\n {4}api_host: api\.ghe\.example\]/u,
+      /CONFIG=\["ghe\.example":\n {4}oauth_token: app-token\n {4}user: gcb\n {4}api_host: "api\.ghe\.example"\]/u,
     )
   })
 
@@ -593,7 +596,7 @@ describe('runGhAction apiBaseUrl', { skip: onWindows }, () => {
       env: { PATH: process.env.PATH },
     })
     assert.equal(result.code, 0)
-    assert.equal(result.stdout, 'ghe.example: {}\n')
+    assert.equal(result.stdout, '"ghe.example": {}\n')
   })
 
   it('refuses an apiBaseUrl gh cannot represent before starting gh', async () => {

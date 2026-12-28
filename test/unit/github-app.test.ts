@@ -481,7 +481,7 @@ describe('createGithubAppProvider', () => {
       assert.match(result?.stdout ?? '', /HOST=github\.com/u)
       assert.match(
         result?.stdout ?? '',
-        /CONFIG=\[github\.com:\n {4}api_host: gh-gateway\.example\.com\]/u,
+        /CONFIG=\["github\.com":\n {4}api_host: "gh-gateway\.example\.com"\]/u,
       )
     } finally {
       rmSync(dir, { recursive: true, force: true })
