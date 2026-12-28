@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 
-import { KILL_GRACE_MS, runGhAction } from '../../packages/host/src/gh.ts'
+import { KILL_GRACE_MS, resolveGhApiHost, runGhAction } from '../../packages/host/src/gh.ts'
 
 const onWindows = process.platform === 'win32'
 
@@ -427,6 +427,161 @@ describe('runGhAction options', { skip: onWindows }, () => {
         }),
         /non-negative safe integer/,
       )
+    }
+  })
+})
+
+describe('resolveGhApiHost', () => {
+  it('maps gh default API hosts and accepts the standard GHES path', () => {
+    assert.equal(resolveGhApiHost('github.com', undefined), undefined)
+    assert.equal(resolveGhApiHost('github.com', 'https://api.github.com'), undefined)
+    assert.equal(resolveGhApiHost('github.com', 'https://api.github.com/'), undefined)
+    assert.equal(resolveGhApiHost('ghe.example', 'https://ghe.example/api/v3'), undefined)
+    assert.equal(resolveGhApiHost('ghe.example', 'https://ghe.example/api/v3/'), undefined)
+    assert.equal(resolveGhApiHost('tenant.ghe.com', 'https://api.tenant.ghe.com'), undefined)
+    assert.equal(resolveGhApiHost('ghe.example:8443', 'https://ghe.example:8443/api/v3'), undefined)
+  })
+
+  it('returns the bare API hostname for a non-default API host', () => {
+    assert.equal(
+      resolveGhApiHost('github.com', 'https://gh-gateway.example.com'),
+      'gh-gateway.example.com',
+    )
+    assert.equal(
+      resolveGhApiHost('github.com', 'https://gh-gateway.example.com/'),
+      'gh-gateway.example.com',
+    )
+    assert.equal(
+      resolveGhApiHost('ghe.example', 'https://api.ghe.example/api/v3'),
+      'api.ghe.example',
+    )
+    assert.equal(resolveGhApiHost('tenant.ghe.com', 'https://api.ghe.example'), 'api.ghe.example')
+  })
+
+  it('refuses paths, ports, credentials and non-HTTPS values gh cannot represent', () => {
+    for (const apiBaseUrl of [
+      'https://ghe.example/custom/api/v3',
+      'https://ghe.example/api/v3/other',
+      'https://api.github.com/api/v3',
+      'https://api.github.com?x=1',
+      'https://api.github.com#fragment',
+      'https://user:pass@api.github.com',
+      'https://gh-gateway.example.com:8443',
+      'http://api.github.com',
+      'not a url',
+    ]) {
+      assert.throws(
+        () => resolveGhApiHost('github.com', apiBaseUrl),
+        /cannot run gh actions/u,
+        apiBaseUrl,
+      )
+    }
+    assert.throws(
+      () => resolveGhApiHost('ghe.example', 'https://ghe.example/custom/api/v3'),
+      /cannot run gh actions.*fixed \/api\/v3/u,
+    )
+    assert.throws(
+      () => resolveGhApiHost('ghe.example:8443', 'https://api.ghe.example:8443/api/v3'),
+      /hostname only/u,
+    )
+  })
+})
+
+describe('runGhAction apiBaseUrl', { skip: onWindows }, () => {
+  it('writes the host entry for every action and keeps the token in the environment', async () => {
+    const gh = shim(
+      'printf "HOST=%s\\nTOKEN=%s\\nCONFIG=[%s]\\n" "$GH_HOST" "$GH_TOKEN" "$(cat "$GH_CONFIG_DIR/hosts.yml")"',
+    )
+    const result = await runGhAction({
+      action: 'pr:view',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 'app-token',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.match(result.stdout, /HOST=github\.com/u)
+    assert.match(result.stdout, /TOKEN=app-token/u)
+    assert.match(result.stdout, /CONFIG=\[github\.com: \{\}\]/u)
+  })
+
+  it('sets api_host from a host-only apiBaseUrl without changing GH_HOST', async () => {
+    const gh = shim(
+      'printf "HOST=%s\\nTOKEN=%s\\nCONFIG=[%s]\\n" "$GH_HOST" "$GH_TOKEN" "$(cat "$GH_CONFIG_DIR/hosts.yml")"',
+    )
+    const result = await runGhAction({
+      action: 'pr:view',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 'app-token',
+      host: 'github.com',
+      apiBaseUrl: 'https://gh-gateway.example.com',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.match(result.stdout, /HOST=github\.com/u)
+    assert.match(result.stdout, /CONFIG=\[github\.com:\n {4}api_host: gh-gateway\.example\.com\]/u)
+  })
+
+  it('writes api_host and the isolated token together for a jq action', async () => {
+    const gh = shim(
+      'printf "TOKEN=[%s]\\nCONFIG=[%s]\\n" "$GH_TOKEN" "$(cat "$GH_CONFIG_DIR/hosts.yml")"',
+    )
+    const result = await runGhAction({
+      action: 'pr:view',
+      values: { number: 7, json: 'body', jq: '.body' },
+      repo: 'acme/widget',
+      token: 'app-token',
+      host: 'ghe.example',
+      apiBaseUrl: 'https://api.ghe.example/api/v3',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.match(result.stdout, /TOKEN=\[\]/u)
+    assert.match(
+      result.stdout,
+      /CONFIG=\[ghe\.example:\n {4}oauth_token: app-token\n {4}user: gcb\n {4}api_host: api\.ghe\.example\]/u,
+    )
+  })
+
+  it('does not add an api_host override for the standard GHES base', async () => {
+    const gh = shim('cat "$GH_CONFIG_DIR/hosts.yml"')
+    const result = await runGhAction({
+      action: 'pr:view',
+      values: { number: 7 },
+      repo: 'acme/widget',
+      token: 'app-token',
+      host: 'ghe.example',
+      apiBaseUrl: 'https://ghe.example/api/v3',
+      ghPath: gh,
+      env: { PATH: process.env.PATH },
+    })
+    assert.equal(result.code, 0)
+    assert.equal(result.stdout, 'ghe.example: {}\n')
+  })
+
+  it('refuses an apiBaseUrl gh cannot represent before starting gh', async () => {
+    const marker = path.join(os.tmpdir(), `gcb-gh-api-base-${process.pid}-${Date.now()}`)
+    const gh = shim(`printf ran > ${JSON.stringify(marker)}`)
+    try {
+      await assert.rejects(
+        runGhAction({
+          action: 'pr:view',
+          values: { number: 7 },
+          repo: 'acme/widget',
+          token: 'app-token',
+          apiBaseUrl: 'https://ghe.example/custom/api/v3',
+          ghPath: gh,
+          env: { PATH: process.env.PATH },
+        }),
+        /custom API paths/u,
+      )
+      assert.equal(fs.existsSync(marker), false)
+    } finally {
+      fs.rmSync(marker, { force: true })
     }
   })
 })
