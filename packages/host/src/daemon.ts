@@ -43,7 +43,7 @@ export function parseArgs(argv: readonly string[]): DaemonArgs {
   let help = false
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
-    if (argument === undefined) {
+    if (argument == null) {
       continue
     }
     if (argument === '--config') {

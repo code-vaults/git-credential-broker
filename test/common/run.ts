@@ -97,7 +97,7 @@ export function tryRunAsync(
     let stderr = ''
     let settled = false
     const timer =
-      options.timeoutMs === undefined
+      options.timeoutMs == null
         ? null
         : setTimeout(() => {
             child.kill('SIGKILL')

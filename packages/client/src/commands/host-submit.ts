@@ -81,25 +81,22 @@ async function exchange(
   }
   const { noun, needed } = KINDS[request.kind ?? 'pull-request']
   const gitDir = findGitDir(process.cwd())
-  if (gitDir === undefined && request.repo === undefined && request.kind !== 'action') {
+  if (gitDir == null && request.repo == null && request.kind !== 'action') {
     fail('--as-user needs --repo outside a git checkout')
   }
-  const dir = gitDir === undefined ? globalChannelDir() : channelDir(gitDir)
+  const dir = gitDir == null ? globalChannelDir() : channelDir(gitDir)
   const hostBroker = readHostBroker(dir)
-  if (hostBroker === undefined) {
+  if (hostBroker == null) {
     fail(
       `no host broker is watching ${dir}\n` +
-        (gitDir === undefined
+        (gitDir == null
           ? '  start one on the host in root-serving mode: gcb host\n'
           : '  start one on the host: gcb host --repo <that checkout>\n') +
         '  if one is already running, restart it from this gcb-host version\n' +
         '  or drop --as-user to do it as the app instead',
     )
   }
-  if (
-    needed !== undefined &&
-    !(Array.isArray(hostBroker.kinds) && hostBroker.kinds.includes(needed))
-  ) {
+  if (needed != null && !(Array.isArray(hostBroker.kinds) && hostBroker.kinds.includes(needed))) {
     fail(
       `the host broker does not advertise ${needed} support; restart it from this gcb-host version`,
     )
@@ -114,17 +111,17 @@ async function exchange(
   const configured = Number(process.env['GCB_HOST_TIMEOUT_MS'])
   if (Number.isInteger(configured) && configured > 0) {
     timeoutMs = configured
-    if (claimedTimeoutMs !== undefined) {
+    if (claimedTimeoutMs != null) {
       claimedTimeoutMs = Math.min(claimedTimeoutMs, configured)
     }
   }
   let answer = await waitForAnswer(dir, id, timeoutMs, claimedTimeoutMs)
-  if (answer === undefined) {
+  if (answer == null) {
     answer = await waitForResult(dir, id, 300, 50)
   }
-  if (answer === undefined) {
+  if (answer == null) {
     const waited =
-      claimedTimeoutMs !== undefined && existsSync(join(dir, `${id}.json.working`))
+      claimedTimeoutMs != null && existsSync(join(dir, `${id}.json.working`))
         ? claimedTimeoutMs
         : timeoutMs
     fail(noAnswerMessage(dir, id, noun, waited))
@@ -149,11 +146,11 @@ async function waitForAnswer(
   let claimedDeadline: number | undefined
   for (;;) {
     const answer = readResult(dir, id)
-    if (answer !== undefined) {
+    if (answer != null) {
       return answer
     }
     const now = Date.now()
-    if (claimedTimeoutMs !== undefined && existsSync(join(dir, `${id}.json.working`))) {
+    if (claimedTimeoutMs != null && existsSync(join(dir, `${id}.json.working`))) {
       claimedDeadline ??= now + claimedTimeoutMs
       if (now >= claimedDeadline) {
         return undefined
@@ -178,7 +175,7 @@ export async function submitToHostBroker(
   claimedTimeoutMs?: number,
 ): Promise<number> {
   const answer = await exchange(request, ANSWER_TIMEOUT_MS, claimedTimeoutMs)
-  if (answer.error !== undefined) {
+  if (answer.error != null) {
     fail(`the host broker could not do it: ${answer.error}`)
   }
   say(success(answer))
@@ -194,13 +191,13 @@ export async function submitToHostBroker(
 export async function submitActionToHostBroker(request: HostActionRequest): Promise<number> {
   const action = getGhAction(request.action)
   const answer = await exchange(request, ANSWER_TIMEOUT_MS, action.timeoutSeconds * 1_000 + 30_000)
-  if (answer.error !== undefined) {
+  if (answer.error != null) {
     fail(`the host broker could not do it: ${answer.error}`)
   }
-  if (answer.stdout !== undefined && answer.stdout !== '') {
+  if (answer.stdout != null && answer.stdout !== '') {
     process.stdout.write(answer.stdout)
   }
-  if (answer.stderr !== undefined && answer.stderr !== '') {
+  if (answer.stderr != null && answer.stderr !== '') {
     process.stderr.write(answer.stderr)
   }
   return answer.code === 0 ? 0 : 1

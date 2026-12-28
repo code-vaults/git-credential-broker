@@ -313,10 +313,10 @@ describe('gcb pr identity flags', () => {
         { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         const [id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await sleep(10)
         }
       }
@@ -365,10 +365,10 @@ describe('gcb pr identity flags', () => {
       )
       let id: string | undefined
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         ;[id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await sleep(10)
         }
       }
@@ -409,10 +409,10 @@ describe('gcb pr identity flags', () => {
       )
       let id: string | undefined
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         ;[id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await sleep(10)
         }
       }
@@ -451,10 +451,10 @@ describe('gcb pr identity flags', () => {
       )
       let id: string | undefined
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         ;[id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await sleep(10)
         }
       }
@@ -499,10 +499,10 @@ describe('gcb pr identity flags', () => {
       )
       let id: string | undefined
       let request
-      for (let attempt = 0; attempt < 400 && request === undefined; attempt += 1) {
+      for (let attempt = 0; attempt < 400 && request == null; attempt += 1) {
         ;[id] = listRequests(dir)
-        request = id === undefined ? undefined : readRequest(dir, id)
-        if (request === undefined) {
+        request = id == null ? undefined : readRequest(dir, id)
+        if (request == null) {
           await sleep(10)
         }
       }

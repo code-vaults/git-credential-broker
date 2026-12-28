@@ -31,7 +31,7 @@ export function parseGhVersion(output: string): readonly [number, number, number
 export function ghVersionAtLeast(output: string, minimum: string): boolean {
   const actual = parseGhVersion(output)
   const required = /^(\d+)\.(\d+)\.(\d+)$/.exec(minimum)
-  if (actual === undefined || required === null) {
+  if (actual == null || required === null) {
     return false
   }
   const expected = [Number(required[1]), Number(required[2]), Number(required[3])] as const

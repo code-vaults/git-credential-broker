@@ -82,7 +82,7 @@ export function proxyCacheKey(proxy: ProxyChoice): string {
   if (proxy === null) {
     return 'direct'
   }
-  if (proxy !== undefined) {
+  if (proxy != null) {
     return `proxy:${proxy}`
   }
   return `env:${process.env['https_proxy'] ?? ''}|${process.env['HTTPS_PROXY'] ?? ''}|${process.env['http_proxy'] ?? ''}|${process.env['HTTP_PROXY'] ?? ''}|${process.env['no_proxy'] ?? ''}|${process.env['NO_PROXY'] ?? ''}|${process.env['NODE_USE_ENV_PROXY'] ?? ''}`
@@ -96,7 +96,7 @@ const returnResponse: XFetchMiddleware = async (_ctx, next) => {
   try {
     return await next()
   } catch (error) {
-    if (isXFetchError(error) && error.response !== undefined) {
+    if (isXFetchError(error) && error.response != null) {
       return error.response
     }
     throw error
@@ -145,12 +145,12 @@ export function currentProxyKey(): string {
 export function fetcherFor(proxy: ProxyChoice): FetchLike {
   const key = proxyCacheKey(proxy)
   let fetcher = instances.get(key)
-  if (fetcher === undefined) {
+  if (fetcher == null) {
     // A command may name a different proxy every time; keep the reuse bounded rather than letting
     // arbitrary URLs grow this map for the life of the broker.
     if (instances.size >= 16) {
       const oldest = instances.keys().next().value
-      if (oldest !== undefined) {
+      if (oldest != null) {
         instances.delete(oldest)
       }
     }

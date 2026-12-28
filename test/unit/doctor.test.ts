@@ -576,12 +576,12 @@ describe('gcb doctor', () => {
         assert.match(await output(['--config', host.config]), /host broker: not a regular file/)
       }
     } finally {
-      if (previousHome === undefined) {
+      if (previousHome == null) {
         delete process.env['HOME']
       } else {
         process.env['HOME'] = previousHome
       }
-      if (previousPath === undefined) {
+      if (previousPath == null) {
         delete process.env['PATH']
       } else {
         process.env['PATH'] = previousPath

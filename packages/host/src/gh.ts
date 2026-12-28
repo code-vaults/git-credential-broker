@@ -102,7 +102,7 @@ function ghApiBaseError(host: string, detail: string): Error {
  * @throws {Error} When the API base cannot be represented by gh's `api_host` setting.
  */
 export function resolveGhApiHost(host: string, apiBaseUrl: string | undefined): string | undefined {
-  if (apiBaseUrl === undefined) {
+  if (apiBaseUrl == null) {
     return undefined
   }
   const normalizedHost = host.toLowerCase()
@@ -158,7 +158,7 @@ function proxyUrlHasCredentials(env: NodeJS.ProcessEnv): boolean {
       continue
     }
     const value = env[key]
-    if (value === undefined || value === '') {
+    if (value == null || value === '') {
       continue
     }
     try {
@@ -197,7 +197,7 @@ function probeIssueTarget(
     let timedOut = false
 
     const killGroup = (signal: NodeJS.Signals): void => {
-      if (child.pid === undefined) {
+      if (child.pid == null) {
         return
       }
       try {
@@ -289,7 +289,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   }
   const host = options.host?.toLowerCase() ?? 'github.com'
   const apiHost = resolveGhApiHost(host, options.apiBaseUrl)
-  const usesJq = options.values['jq'] !== undefined
+  const usesJq = options.values['jq'] != null
   const source = options.env ?? process.env
   const env: NodeJS.ProcessEnv = {
     GH_HOST: host,
@@ -301,7 +301,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   }
   for (const key of PROXY_ENV_KEYS) {
     const value = source[key]
-    if (value !== undefined && value !== '') {
+    if (value != null && value !== '') {
       env[key] = value
     }
   }
@@ -324,7 +324,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   if (usesJq) {
     hostLines.push(`    oauth_token: ${options.token}`, '    user: gcb')
   }
-  if (apiHost !== undefined) {
+  if (apiHost != null) {
     hostLines.push(`    api_host: ${JSON.stringify(apiHost)}`)
   }
   try {
@@ -349,7 +349,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
   const timeoutMs = options.timeoutMs ?? action.timeoutSeconds * 1000
   const deadline = Date.now() + timeoutMs
   try {
-    if (action.minimumGhVersion !== undefined) {
+    if (action.minimumGhVersion != null) {
       const version = await checkGhVersion({
         action: action.name,
         minimum: action.minimumGhVersion,
@@ -359,7 +359,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         env,
         timeoutMs: Math.max(1, deadline - Date.now()),
       })
-      if (version.problem !== undefined) {
+      if (version.problem != null) {
         return {
           code: 1,
           signal: null,
@@ -375,7 +375,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       if (typeof number !== 'string' && typeof number !== 'number') {
         throw new Error(`${options.action} needs an issue number`)
       }
-      if (options.repo === undefined) {
+      if (options.repo == null) {
         throw new Error(`${options.action} needs a repository`)
       }
       await assertIssueTarget(
@@ -440,7 +440,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       }
 
       const signalGroup = (signal: 'SIGTERM' | 'SIGKILL' = 'SIGKILL'): boolean => {
-        if (child.pid === undefined) {
+        if (child.pid == null) {
           return false
         }
         try {
@@ -462,7 +462,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
       // active after close when the timeout path scheduled it, because gh itself may exit on SIGTERM
       // while a descendant that ignores SIGTERM is still in the group.
       const chase = (): void => {
-        if (killTimer !== undefined) {
+        if (killTimer != null) {
           return
         }
         if (!signalGroup()) {
@@ -546,7 +546,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
     if (
       action.requireUtf8 === true &&
       !result.truncated &&
-      rawStdout !== undefined &&
+      rawStdout != null &&
       !isUtf8(Buffer.concat(rawStdout))
     ) {
       return {
@@ -556,7 +556,7 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         stderr: `${result.stderr}${result.stderr.endsWith('\n') || result.stderr === '' ? '' : '\n'}the ${action.name} output is not valid UTF-8; refusing to return changed content\n`,
       }
     }
-    if (action.transform !== undefined) {
+    if (action.transform != null) {
       if (result.truncated) {
         return {
           ...result,

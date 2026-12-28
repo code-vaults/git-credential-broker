@@ -19,12 +19,12 @@ before(() => {
 })
 after(() => {
   rmSync(statusHome, { recursive: true, force: true })
-  if (previousHome === undefined) {
+  if (previousHome == null) {
     delete process.env['HOME']
   } else {
     process.env['HOME'] = previousHome
   }
-  if (previousUserProfile === undefined) {
+  if (previousUserProfile == null) {
     delete process.env['USERPROFILE']
   } else {
     process.env['USERPROFILE'] = previousUserProfile

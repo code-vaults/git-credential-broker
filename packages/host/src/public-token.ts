@@ -39,7 +39,7 @@ export function createPublicTokenSource(
   let renewing: Promise<string | undefined> | undefined
 
   async function token(fetchImpl: FetchLike): Promise<string | undefined> {
-    while (renewing !== undefined) {
+    while (renewing != null) {
       try {
         await renewing
       } catch {
@@ -58,7 +58,7 @@ export function createPublicTokenSource(
   }
 
   async function renew(fetchImpl: FetchLike): Promise<string | undefined> {
-    if (cfg.publicClientId === undefined || cfg.privateKeyPath === undefined) {
+    if (cfg.publicClientId == null || cfg.privateKeyPath == null) {
       return undefined
     }
     const path = publicTokenPath(cfg.privateKeyPath)
@@ -83,7 +83,7 @@ export function createPublicTokenSource(
       return undefined
     }
     const at = now()
-    if (cached !== undefined && cached.until > at + 60_000 && cached.source === held) {
+    if (cached != null && cached.until > at + 60_000 && cached.source === held) {
       return cached.token
     }
     let next
@@ -100,7 +100,7 @@ export function createPublicTokenSource(
         `the public OAuth token for ${host} has scopes (${next.scope}); public reads require a scope-less OAuth App`,
       )
     }
-    if (next.refreshToken !== undefined) {
+    if (next.refreshToken != null) {
       try {
         writeTokenLocked(path, next.refreshToken)
       } catch (error) {

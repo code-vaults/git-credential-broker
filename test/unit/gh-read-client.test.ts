@@ -48,9 +48,9 @@ async function waitForRequest(
 ): Promise<{ id: string; request: ReturnType<typeof readRequest> }> {
   for (let attempt = 0; attempt < 600; attempt += 1) {
     const [id] = listRequests(dir)
-    if (id !== undefined) {
+    if (id != null) {
       const request = readRequest(dir, id)
-      if (request !== undefined) {
+      if (request != null) {
         return { id, request }
       }
     }

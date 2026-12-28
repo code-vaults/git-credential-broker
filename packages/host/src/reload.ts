@@ -93,7 +93,7 @@ export class ConfigWatcher {
         if (name !== null && name !== path.basename(this.#file)) {
           return
         }
-        if (this.#debounce !== undefined) {
+        if (this.#debounce != null) {
           clearTimeout(this.#debounce)
         }
         this.#debounce = setTimeout(() => this.check(false), this.#debounceMs)
@@ -111,7 +111,7 @@ export class ConfigWatcher {
 
   /** Start the safety poll once; the watch is the primary, low-latency trigger. */
   #startPolling(): void {
-    if (this.#stopped || this.#timer !== undefined) {
+    if (this.#stopped || this.#timer != null) {
       return
     }
     this.#timer = setInterval(() => this.check(false), this.#intervalMs)
@@ -142,7 +142,7 @@ export class ConfigWatcher {
       return
     }
     this.#readError = undefined
-    if (next === undefined) {
+    if (next == null) {
       return
     }
     if (!this.#forcePending && next.digest === this.#last) {
@@ -169,10 +169,10 @@ export class ConfigWatcher {
   /** Stop both triggers. */
   stop(): void {
     this.#stopped = true
-    if (this.#timer !== undefined) {
+    if (this.#timer != null) {
       clearInterval(this.#timer)
     }
-    if (this.#debounce !== undefined) {
+    if (this.#debounce != null) {
       clearTimeout(this.#debounce)
     }
     this.#watch?.close()

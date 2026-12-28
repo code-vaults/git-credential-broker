@@ -36,11 +36,7 @@ export function isWsl(
   env: NodeJS.ProcessEnv = process.env,
   release: string = os.release(),
 ): boolean {
-  return (
-    env['WSL_DISTRO_NAME'] !== undefined ||
-    env['WSL_INTEROP'] !== undefined ||
-    /microsoft/i.test(release)
-  )
+  return env['WSL_DISTRO_NAME'] != null || env['WSL_INTEROP'] != null || /microsoft/i.test(release)
 }
 
 /**

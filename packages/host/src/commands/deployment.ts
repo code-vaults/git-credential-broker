@@ -97,7 +97,7 @@ export function requireFixedInSidecar(
   fixed: string,
   mode: DeploymentMode,
 ): void {
-  if (mode !== 'sidecar' || given === undefined || given === fixed) {
+  if (mode !== 'sidecar' || given == null || given === fixed) {
     return
   }
   throw new Error(

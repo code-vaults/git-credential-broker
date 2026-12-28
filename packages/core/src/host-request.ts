@@ -229,7 +229,7 @@ export function findGitDir(from: string): string | undefined {
   let current = resolve(from)
   for (;;) {
     const found = gitDirAt(current)
-    if (found !== undefined) {
+    if (found != null) {
       return found
     }
     const parent = dirname(current)
@@ -276,7 +276,7 @@ function readGitPointer(file: string): string | undefined {
   } catch {
     return undefined
   } finally {
-    if (fd !== undefined) {
+    if (fd != null) {
       closeSync(fd)
     }
   }
@@ -307,12 +307,12 @@ function gitDirAt(dir: string): string | undefined {
   // A worktree or submodule records its real git directory in a file. Open it once, without following
   // a symlink or blocking on a FIFO.
   const text = readGitPointer(candidate)
-  if (text === undefined) {
+  if (text == null) {
     return undefined
   }
   const match = /^gitdir:\s*(.+)$/m.exec(text)
   const pointed = match?.[1]?.trim()
-  if (pointed === undefined) {
+  if (pointed == null) {
     return undefined
   }
   // resolve() is lexical: a symlink inside the checkout satisfies a prefix check while pointing at a
@@ -372,7 +372,7 @@ export function discoverCheckouts(root: string, maxDepth = 4): { repo: string; d
   const realRoot = canonicalPath(root).replace(/[/\\]+$/, '')
   const walk = (current: string, depth: number): void => {
     const gitDir = gitDirAt(current)
-    if (gitDir !== undefined) {
+    if (gitDir != null) {
       // A `gitdir:` pointer is written by whoever has the checkout, which is the container. Serving a
       // channel at a path it names would let it choose where the host broker creates files, and running `gh`
       // there would let it choose which repository that checkout means. A worktree's pointer stays under
@@ -398,7 +398,7 @@ export function discoverCheckouts(root: string, maxDepth = 4): { repo: string; d
         }
         const child = join(current, entry.name)
         const childGit = gitDirAt(child)
-        if (childGit !== undefined && canonicalPath(childGit).startsWith(`${realRoot}${sep}`)) {
+        if (childGit != null && canonicalPath(childGit).startsWith(`${realRoot}${sep}`)) {
           found.push({ repo: child, dir: channelDir(childGit) })
         }
       }
@@ -497,7 +497,7 @@ export function requestProblems(request: HostRequest): string[] {
     if (!REPOSITORY.test(request.repo)) {
       problems.push('the repository is not owner/name')
     }
-    if (request.host !== undefined && !HOST.test(request.host)) {
+    if (request.host != null && !HOST.test(request.host)) {
       problems.push('the host is not a usable host')
     }
     if (!isPositiveNumber(request.number)) {
@@ -512,7 +512,7 @@ export function requestProblems(request: HostRequest): string[] {
     if (request.body.length > MAX_BODY_CHARS) {
       problems.push(`the body must be at most ${MAX_BODY_CHARS} characters`)
     }
-    if (request.account !== undefined && !LOGIN.test(request.account)) {
+    if (request.account != null && !LOGIN.test(request.account)) {
       problems.push('the account is not a usable GitHub login')
     }
     return problems
@@ -521,7 +521,7 @@ export function requestProblems(request: HostRequest): string[] {
     if (!REPOSITORY.test(request.repo)) {
       problems.push('the repository is not owner/name')
     }
-    if (request.host !== undefined && !HOST.test(request.host)) {
+    if (request.host != null && !HOST.test(request.host)) {
       problems.push('the host is not a usable host')
     }
     if (!isPositiveNumber(request.number)) {
@@ -540,7 +540,7 @@ export function requestProblems(request: HostRequest): string[] {
     if (request.event !== 'approve' && request.body.trim() === '') {
       problems.push('this review needs a body')
     }
-    if (request.account !== undefined && !LOGIN.test(request.account)) {
+    if (request.account != null && !LOGIN.test(request.account)) {
       problems.push('the account is not a usable GitHub login')
     }
     return problems
@@ -549,37 +549,37 @@ export function requestProblems(request: HostRequest): string[] {
     if (!REPOSITORY.test(request.repo)) {
       problems.push('the repository is not owner/name')
     }
-    if (request.host !== undefined && !HOST.test(request.host)) {
+    if (request.host != null && !HOST.test(request.host)) {
       problems.push('the host is not a usable host')
     }
     if (!isPositiveNumber(request.number)) {
       problems.push('the pull request number is not positive')
     }
     if (
-      request.title !== undefined &&
+      request.title != null &&
       (request.title.trim() === '' || request.title.length > MAX_TITLE_CHARS)
     ) {
       problems.push(`the title must be 1 to ${MAX_TITLE_CHARS} characters`)
     }
-    if (request.body !== undefined && request.body.length > MAX_BODY_CHARS) {
+    if (request.body != null && request.body.length > MAX_BODY_CHARS) {
       problems.push(`the body must be at most ${MAX_BODY_CHARS} characters`)
     }
-    if (request.base !== undefined && (!BRANCH.test(request.base) || request.base.includes('..'))) {
+    if (request.base != null && (!BRANCH.test(request.base) || request.base.includes('..'))) {
       problems.push('the base branch name is not usable')
     }
-    if (request.title === undefined && request.body === undefined && request.base === undefined) {
+    if (request.title == null && request.body == null && request.base == null) {
       problems.push('an edit needs a title, body or base')
     }
-    if (request.account !== undefined && !LOGIN.test(request.account)) {
+    if (request.account != null && !LOGIN.test(request.account)) {
       problems.push('the account is not a usable GitHub login')
     }
     return problems
   }
   if (request.kind === 'action') {
-    if (request.repo !== undefined && !REPOSITORY.test(request.repo)) {
+    if (request.repo != null && !REPOSITORY.test(request.repo)) {
       problems.push('the repository is not owner/name')
     }
-    if (request.host !== undefined && !HOST.test(request.host)) {
+    if (request.host != null && !HOST.test(request.host)) {
       problems.push('the host is not a usable host')
     }
     if (!/^[a-z]+:[a-z0-9-]+$/.test(request.action)) {
@@ -592,7 +592,7 @@ export function requestProblems(request: HostRequest): string[] {
     ) {
       problems.push('the action values are not an object')
     }
-    if (request.account !== undefined && !LOGIN.test(request.account)) {
+    if (request.account != null && !LOGIN.test(request.account)) {
       problems.push('the account is not a usable GitHub login')
     }
     return problems
@@ -601,16 +601,16 @@ export function requestProblems(request: HostRequest): string[] {
     if (!REPOSITORY.test(request.repo)) {
       problems.push('the repository is not owner/name')
     }
-    if (request.host !== undefined && !HOST.test(request.host)) {
+    if (request.host != null && !HOST.test(request.host)) {
       problems.push('the host is not a usable host')
     }
-    if (request.remote !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(request.remote)) {
+    if (request.remote != null && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(request.remote)) {
       problems.push('the remote name is not usable')
     }
-    if (request.force !== undefined && typeof request.force !== 'boolean') {
+    if (request.force != null && typeof request.force !== 'boolean') {
       problems.push('the force flag is not a boolean')
     }
-    if (request.forceWithLease !== undefined && typeof request.forceWithLease !== 'boolean') {
+    if (request.forceWithLease != null && typeof request.forceWithLease !== 'boolean') {
       problems.push('the force-with-lease flag is not a boolean')
     }
     if (request.force === true && request.forceWithLease === true) {
@@ -618,7 +618,7 @@ export function requestProblems(request: HostRequest): string[] {
     }
     if (
       request.forceWithLease === true &&
-      (request.expected === undefined || !COMMIT.test(request.expected))
+      (request.expected == null || !COMMIT.test(request.expected))
     ) {
       problems.push('force-with-lease needs a full expected commit')
     }
@@ -632,12 +632,12 @@ export function requestProblems(request: HostRequest): string[] {
     ) {
       problems.push('the branch name is not usable')
     }
-    if (request.account !== undefined && !LOGIN.test(request.account)) {
+    if (request.account != null && !LOGIN.test(request.account)) {
       problems.push('the account is not a usable GitHub login')
     }
     return problems
   }
-  if (request.repo !== undefined && !REPOSITORY.test(request.repo)) {
+  if (request.repo != null && !REPOSITORY.test(request.repo)) {
     problems.push('the repository is not owner/name')
   }
   if (!BRANCH.test(request.head) || request.head.includes('..')) {
@@ -655,7 +655,7 @@ export function requestProblems(request: HostRequest): string[] {
   if (request.body.length > MAX_BODY_CHARS) {
     problems.push(`the body must be at most ${MAX_BODY_CHARS} characters`)
   }
-  if (request.account !== undefined && !LOGIN.test(request.account)) {
+  if (request.account != null && !LOGIN.test(request.account)) {
     problems.push('the account is not a usable GitHub login')
   }
   return problems
@@ -765,9 +765,9 @@ export function readRequest(dir: string, id: string): HostRequest | undefined {
       kind: 'edit',
       repo: parsed.repo,
       number: parsed.number,
-      ...(parsed.title === undefined ? {} : { title: parsed.title }),
-      ...(parsed.body === undefined ? {} : { body: parsed.body }),
-      ...(parsed.base === undefined ? {} : { base: parsed.base }),
+      ...(parsed.title == null ? {} : { title: parsed.title }),
+      ...(parsed.body == null ? {} : { body: parsed.body }),
+      ...(parsed.base == null ? {} : { base: parsed.base }),
       ...(typeof parsed.host === 'string' ? { host: parsed.host } : {}),
       ...(typeof parsed.proxy === 'string' || parsed.proxy === null ? { proxy: parsed.proxy } : {}),
       ...(typeof parsed.account === 'string' ? { account: parsed.account } : {}),
@@ -1061,7 +1061,7 @@ export function reclaimAbandoned(dir: string): ReclaimedRequests {
       claim.pid <= 0x7fffffff
         ? claim.pid
         : undefined
-    if (pid === undefined) {
+    if (pid == null) {
       let age: number
       try {
         age = Date.now() - statSync(join(dir, entry.name)).mtimeMs
@@ -1085,7 +1085,7 @@ export function reclaimAbandoned(dir: string): ReclaimedRequests {
       })
       // Invariant: retire the working file only when an answer is readable, or when this sweep
       // published one. An unreadable pre-existing result stays pending for a later sweep.
-      if (!wrote && readResult(dir, id) === undefined) {
+      if (!wrote && readResult(dir, id) == null) {
         continue
       }
       removeRequest(dir, id)
@@ -1217,7 +1217,7 @@ export function readJson(file: string): unknown {
   } catch {
     return undefined
   } finally {
-    if (fd !== undefined) {
+    if (fd != null) {
       closeSync(fd)
     }
   }

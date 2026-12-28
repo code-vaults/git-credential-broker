@@ -345,7 +345,7 @@ const REVIEW_VERDICTS: ReadonlySet<string> = new Set([
   'DISMISSED',
 ])
 function mergeMethods(settings: MergeSettings | undefined): PrInspectMergeMethod[] {
-  if (settings === undefined) {
+  if (settings == null) {
     return []
   }
   const allowed = MERGE_METHODS.filter(entry => settings[entry.flag] === true)
@@ -437,7 +437,7 @@ function parseReviewRequest(value: unknown): ParsedReviewRequest {
         : {
             combinedSlug: shapeString(reviewer['combinedSlug'], 'requestedReviewer.combinedSlug'),
           }),
-      ...(reviewer['avatarUrl'] === undefined
+      ...(reviewer['avatarUrl'] == null
         ? {}
         : {
             avatarUrl: shapeNullableString(reviewer['avatarUrl'], 'requestedReviewer.avatarUrl'),
@@ -481,7 +481,7 @@ function reviewersOf(
             ? 'team'
             : undefined
     const login = kind === 'team' ? reviewer?.combinedSlug : reviewer?.login
-    if (kind === undefined || login === undefined) {
+    if (kind == null || login == null) {
       continue
     }
     reviewers.set(keyOf(kind, login), {
@@ -667,7 +667,7 @@ interface Rollup {
 }
 
 function parseRollup(value: unknown): Rollup | null | undefined {
-  if (value === undefined || value === null) {
+  if (value == null) {
     return value
   }
   const rollup = shapeRecord(value, 'statusCheckRollup')
@@ -693,7 +693,7 @@ function mapChecks(rollup: Rollup | null | undefined): MappedChecks {
   let unknownContext = false
   const retain = (key: string, order: number, check: PrInspectCheck, state: string): void => {
     const previous = latest.get(key)
-    if (previous === undefined || order > previous.order) {
+    if (previous == null || order > previous.order) {
       latest.set(key, { order, check, state })
     }
   }
@@ -844,7 +844,7 @@ function parseFullResult(stdout: string): PrInspectResult {
     mergeable,
     mergeStateStatus,
     mergeReady:
-      settings !== undefined &&
+      settings != null &&
       MERGERS.has(permission) &&
       state === 'OPEN' &&
       !isDraft &&
@@ -928,7 +928,7 @@ export function readPrInspect(
       return parseBriefResult(stdout)
     }
     const result = parseFullResult(stdout)
-    if (allowRelatedRepository === undefined) {
+    if (allowRelatedRepository == null) {
       return result
     }
     const closingIssues = result.closingIssues.filter(issue =>

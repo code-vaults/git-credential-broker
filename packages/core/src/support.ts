@@ -59,7 +59,7 @@ export function parseArgs(argv: readonly string[], options: ParseArgsOptions = {
     // `-h` is advertised in every usage line and could never be true: an argument without two dashes went
     // straight to positionals. Normalising here keeps every command's existing checks working.
     const argument = argv[index]?.replace(/^-h$/, '--help').replace(/^-(?=[A-Za-z])/, '--')
-    if (argument === undefined) {
+    if (argument == null) {
       continue
     }
     if (argument === '--') {
@@ -91,7 +91,7 @@ export function parseArgs(argv: readonly string[], options: ParseArgsOptions = {
       index += 1
       continue
     }
-    if (next !== undefined && !next.startsWith('--')) {
+    if (next != null && !next.startsWith('--')) {
       collected.set(name, [...(collected.get(name) ?? []), next])
       index += 1
     } else {
@@ -135,10 +135,10 @@ export function validateArgs(
   }
   // Without a flag set the caller's own layer owns both checks: it can tell a typo from a missing
   // operand, which this helper cannot.
-  if (known !== undefined) {
+  if (known != null) {
     for (const name of args.names) {
       if (!known.has(name)) {
-        fail(`unknown option --${name}${command === undefined ? '' : ` for ${command}`}`)
+        fail(`unknown option --${name}${command == null ? '' : ` for ${command}`}`)
       }
     }
     requireNoMissing(args)
@@ -156,7 +156,7 @@ export function validateArgs(
  */
 export function requireNoMissing(args: Args): void {
   const name = args.missingNames[0]
-  if (name !== undefined) {
+  if (name != null) {
     fail(`--${name} needs a value`)
   }
 }
@@ -187,10 +187,10 @@ export function helpRequested(args: Args, argv: readonly string[]): boolean {
 export function bodyFromArgs(args: Args): string | undefined {
   const inline = args.value('body')
   const file = args.value('body-file')
-  if (inline !== undefined && file !== undefined) {
+  if (inline != null && file != null) {
     fail('--body and --body-file are mutually exclusive')
   }
-  if (file === undefined) {
+  if (file == null) {
     return inline
   }
   try {
@@ -392,7 +392,7 @@ export function mountsTouchingHome(mountinfo: string, home: string): string[] {
   const found: string[] = []
   for (const line of mountinfo.split('\n')) {
     const field = line.split(' ')[4]
-    if (field === undefined) {
+    if (field == null) {
       continue
     }
     const point = path.resolve(decodeMountField(field))
@@ -571,7 +571,7 @@ function detectedMounts(
 export function mountedPaths(home: string = os.homedir(), source: MountSource = {}): string[] {
   const container = source.container ?? isInsideContainer()
   let mounts: string[] | undefined
-  if (source.mountinfo !== undefined) {
+  if (source.mountinfo != null) {
     mounts = mountsTouchingHome(source.mountinfo, home)
   } else if (source.inspect !== undefined) {
     mounts = source.inspect === null ? undefined : boundPathsTouchingHome(source.inspect, home)
@@ -585,7 +585,7 @@ export function mountedPaths(home: string = os.homedir(), source: MountSource = 
     mounts = detectedMounts(home, source.exec ?? runtimeExec)
   }
 
-  if (mounts === undefined) {
+  if (mounts == null) {
     throw new Error(
       'cannot tell which directories the container shares: ' +
         (container

@@ -297,7 +297,7 @@ function readExistingConfig(path: string): BrokerConfig | null {
  * @throws {Error} For any guard-rail violation.
  */
 export function performInit(input: InitInput): InitResult {
-  if (input.mode !== undefined && !DEPLOYMENT_MODES.includes(input.mode)) {
+  if (input.mode != null && !DEPLOYMENT_MODES.includes(input.mode)) {
     throw new Error(`--mode must be one of ${DEPLOYMENT_MODES.join(', ')}; got ${input.mode}`)
   }
 
@@ -332,7 +332,7 @@ export function performInit(input: InitInput): InitResult {
       const mode = input.mode ?? existingMode
       const switching = mode !== existingMode
 
-      if (switching && mode === 'host' && input.hostSocketPath === undefined) {
+      if (switching && mode === 'host' && input.hostSocketPath == null) {
         throw new Error(
           `${configPath} records the sidecar's socket path (${previous.socketPath}), which a host process cannot bind; ` +
             'pass --socket-path <the path the host process binds and the pusher reaches>',
@@ -345,7 +345,7 @@ export function performInit(input: InitInput): InitResult {
       // different path, because that is where the sidecar sees the same file — checking the
       // recorded path here would fail on every update.
       let keyPem: string | undefined
-      if (input.cert !== undefined) {
+      if (input.cert != null) {
         keyPem = readPrivateKey(input.cert)
       } else if (!fs.existsSync(artifacts.keyPath)) {
         throw new Error(`${artifacts.keyPath} is missing; pass --cert to install the key`)
@@ -365,9 +365,9 @@ export function performInit(input: InitInput): InitResult {
           input.hostSocketPath ?? carried?.socketPath ?? HOST_SOCKET_PATH_DEFAULT,
         )
         const carriedAudit = carried?.auditPath ?? undefined
-        if (input.auditPath !== undefined) {
+        if (input.auditPath != null) {
           paths = { ...paths, auditPath: input.auditPath }
-        } else if (carriedAudit !== undefined) {
+        } else if (carriedAudit != null) {
           paths = { ...paths, auditPath: carriedAudit }
         }
       }
@@ -395,22 +395,19 @@ export function performInit(input: InitInput): InitResult {
       if (allowChanged && !isDeepStrictEqual(mergedBlock.allow, block.allow)) {
         changes.push({ path: ['hosts', 'github.com', 'allow'], value: mergedBlock.allow })
       }
-      if (input.clientId !== undefined && input.clientId !== block.clientId) {
+      if (input.clientId != null && input.clientId !== block.clientId) {
         changes.push({ path: ['hosts', 'github.com', 'clientId'], value: input.clientId })
       }
-      if (input.appId !== undefined && input.appId !== block.appId) {
+      if (input.appId != null && input.appId !== block.appId) {
         changes.push({ path: ['hosts', 'github.com', 'appId'], value: input.appId })
       }
-      if (
-        input.permissions !== undefined &&
-        !isDeepStrictEqual(input.permissions, block.permissions)
-      ) {
+      if (input.permissions != null && !isDeepStrictEqual(input.permissions, block.permissions)) {
         changes.push({ path: ['hosts', 'github.com', 'permissions'], value: input.permissions })
       }
       fs.mkdirSync(artifacts.auditDir, { recursive: true })
       // Read and validate the replacement key before the merge, but install it only once the
       // merged configuration has passed validation and immediately before the config write.
-      if (keyPem !== undefined) {
+      if (keyPem != null) {
         writeSecretFile(artifacts.keyPath, keyPem)
       }
       writeConfig(configPath, config, input.force, changes)
@@ -437,13 +434,13 @@ export function performInit(input: InitInput): InitResult {
     const certPath = input.cert
     const clientId = input.clientId
     const appId = input.appId
-    if (certPath === undefined) {
+    if (certPath == null) {
       throw new Error('--cert is required when creating the configuration')
     }
-    if (clientId === undefined || clientId === '') {
+    if (clientId == null || clientId === '') {
       throw new Error('--client-id is required when creating the configuration')
     }
-    if (appId === undefined || appId <= 0) {
+    if (appId == null || appId <= 0) {
       throw new Error('--app-id is required when creating the configuration')
     }
 
@@ -530,7 +527,7 @@ so a different --socket-path or --audit-path is rejected rather than silently re
  * @throws {Error} When an entry is not `name=level`.
  */
 export function parsePermissions(raw: string | undefined): Record<string, string> | undefined {
-  if (raw === undefined) {
+  if (raw == null) {
     return undefined
   }
   const out: Record<string, string> = {}
@@ -598,8 +595,8 @@ export function resolveInitSelection(
 ): { readonly dir: string; readonly configPath: string | undefined } {
   const dir = path.resolve(args.dir ?? deploymentDir(resolveConfigPath(args.config, env)))
   const configPath =
-    args.config === undefined
-      ? args.dir === undefined
+    args.config == null
+      ? args.dir == null
         ? resolveConfigPath(undefined, env)
         : undefined
       : path.resolve(args.config)
@@ -621,12 +618,12 @@ export async function runInit(argv: readonly string[]): Promise<number> {
 
   const clientId = args.value('client-id')
   const appIdRaw = args.value('app-id')
-  const appId = appIdRaw === undefined ? undefined : Number(appIdRaw)
-  if (appId !== undefined && (!Number.isInteger(appId) || appId <= 0)) {
+  const appId = appIdRaw == null ? undefined : Number(appIdRaw)
+  if (appId != null && (!Number.isInteger(appId) || appId <= 0)) {
     fail('--app-id must be a positive integer')
   }
   const mode = args.value('mode')
-  if (mode !== undefined && !DEPLOYMENT_MODES.includes(mode as DeploymentMode)) {
+  if (mode != null && !DEPLOYMENT_MODES.includes(mode as DeploymentMode)) {
     fail(`--mode must be one of ${DEPLOYMENT_MODES.join(', ')}`)
   }
 
@@ -651,9 +648,7 @@ export async function runInit(argv: readonly string[]): Promise<number> {
     const verb = result.previous ? 'updated' : 'created'
     const wasMode = result.previous ? inferMode(result.previous) : undefined
     const modeLabel =
-      wasMode !== undefined && wasMode !== result.mode
-        ? `${wasMode} -> ${result.mode}`
-        : result.mode
+      wasMode != null && wasMode !== result.mode ? `${wasMode} -> ${result.mode}` : result.mode
     say(`mode           : ${modeLabel}`)
     say(`${verb.padEnd(15)}: ${result.configPath} (mode 600, validation passed)`)
     say(`installed key  : ${result.keyPath} (mode 600)`)
@@ -688,7 +683,7 @@ export async function runInit(argv: readonly string[]): Promise<number> {
       } else {
         say(`  gcb daemon --config ${result.configPath}    # host process`)
       }
-      if (wasMode !== undefined && wasMode !== result.mode) {
+      if (wasMode != null && wasMode !== result.mode) {
         say('')
         say(
           `NOTE: the recorded paths changed from the ${wasMode} layout to the ${result.mode} layout.`,

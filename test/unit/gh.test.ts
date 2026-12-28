@@ -274,7 +274,7 @@ describe('runGhAction', { skip: onWindows }, () => {
       pid = childPid
       assert.throws(() => process.kill(childPid, 0), /ESRCH/, 'the descendant is gone')
     } finally {
-      if (pid !== undefined) {
+      if (pid != null) {
         try {
           process.kill(pid, 'SIGKILL')
         } catch {

@@ -113,7 +113,7 @@ Common
 
 /** A positive decimal identifier that survives Number() without losing precision. */
 const isPositiveSafeInteger = (value: string | undefined): value is string =>
-  value !== undefined && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value))
+  value != null && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value))
 
 /**
  * Read the action out of the flags.
@@ -126,7 +126,7 @@ function actionOf(args: { has(name: string): boolean; value(name: string): strin
   // no value at all. Selecting the action from the flag's *presence* is what turns that into the refusal
   // below — reading only `value` let a bare `--edit` fall through to `update`, which patched the pull
   // request itself with the body meant for the comment.
-  const present = (name: string): boolean => args.has(name) || args.value(name) !== undefined
+  const present = (name: string): boolean => args.has(name) || args.value(name) != null
   if (args.has('approve') || args.has('request-changes') || args.has('review-comment')) {
     return 'submit-review' as const
   }
@@ -148,7 +148,7 @@ function actionOf(args: { has(name: string): boolean; value(name: string): strin
   if (args.has('status')) {
     return 'status' as const
   }
-  if (args.value('number') !== undefined) {
+  if (args.value('number') != null) {
     return 'update' as const
   }
   return 'open' as const
@@ -185,7 +185,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
 
   // Before --repo too: a bare `gcb pr --comment` should hear what the flag needs, not that --repo
   // is missing. An anchored comment (--file and --line) is still this command's to post.
-  if (args.has('comment') && args.value('file') === undefined && args.value('line') === undefined) {
+  if (args.has('comment') && args.value('file') == null && args.value('line') == null) {
     fail('--comment only posts an anchored review comment; pass --file and --line')
   }
 
@@ -196,7 +196,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     fail('--comment is an anchored review comment; use --review-comment for a review body')
   }
 
-  if (args.has('no-proxy') && args.value('proxy') !== undefined) {
+  if (args.has('no-proxy') && args.value('proxy') != null) {
     fail('--proxy and --no-proxy are mutually exclusive')
   }
   const proxy = args.has('no-proxy') ? null : args.value('proxy')
@@ -216,9 +216,9 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     fail('--repo needs a value (e.g. owner/name)')
   }
   let repo = repoArg
-  if (repo === undefined) {
+  if (repo == null) {
     const found = remoteRepo('origin', process.cwd())
-    if (found === undefined) {
+    if (found == null) {
       fail('--repo is required when the checkout has no usable origin remote')
     }
     if (found.host !== host.toLowerCase()) {
@@ -232,7 +232,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     fail('--repo needs a value (e.g. owner/name)')
   }
   let action: ReturnType<typeof actionOf> | 'review' = actionOf(args)
-  const hasReviewId = args.has('id') || args.value('id') !== undefined
+  const hasReviewId = args.has('id') || args.value('id') != null
   if (hasReviewId) {
     const conflicts = [
       'status',
@@ -254,7 +254,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
       'side',
     ]
     if (
-      conflicts.some(name => args.has(name) || args.value(name) !== undefined) ||
+      conflicts.some(name => args.has(name) || args.value(name) != null) ||
       (action !== 'update' && action !== 'open')
     ) {
       fail('--id only goes with --number and --jq')
@@ -271,7 +271,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
   }
   const account = accounts[0]
   if (
-    account !== undefined &&
+    account != null &&
     action !== 'open' &&
     action !== 'reply' &&
     action !== 'submit-review' &&
@@ -291,7 +291,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
         JSON.stringify(action),
     )
   }
-  if (account !== undefined && !LOGIN.test(account)) {
+  if (account != null && !LOGIN.test(account)) {
     fail(`--as-user must be a GitHub login or no value, got ${JSON.stringify(account)}`)
   }
   const identity = asUser || action === 'resolve' ? 'user' : 'app'
@@ -303,7 +303,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
   // rather than part of the value: sending `owner:branch` as a base names a branch that cannot exist.
   const baseBranch = (): string | undefined => {
     const raw = args.value('base')
-    if (raw === undefined) {
+    if (raw == null) {
       return undefined
     }
     try {
@@ -313,7 +313,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     }
   }
   const qualified = (value: string | undefined): string | undefined => {
-    if (value === undefined) {
+    if (value == null) {
       return undefined
     }
     try {
@@ -333,29 +333,29 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     if (!title) {
       fail('--title is required to open a pull request')
     }
-  } else if (action !== 'resolve' && action !== 'edit' && number === undefined) {
+  } else if (action !== 'resolve' && action !== 'edit' && number == null) {
     const verb = action === 'status' ? 'inspect' : action === 'submit-review' ? 'review' : action
     fail(`--number is required to ${verb} a pull request`)
   }
   // `--resolve` and `--edit` name their target by id and need no pull request number, but one given
   // anyway still has to be a number.
-  if (number !== undefined && !isPositiveSafeInteger(number)) {
+  if (number != null && !isPositiveSafeInteger(number)) {
     fail(`--number must be a positive integer, got ${JSON.stringify(number)}`)
   }
   const jq = args.value('jq')
-  if ((args.has('jq') && jq === undefined) || (jq !== undefined && jq.trim() === '')) {
+  if ((args.has('jq') && jq == null) || (jq != null && jq.trim() === '')) {
     fail('--jq needs an expression')
   }
-  if (jq !== undefined && action !== 'review') {
+  if (jq != null && action !== 'review') {
     fail('--jq only goes with --id')
   }
   const filePath = args.value('file')
   const lineArg = args.value('line')
   const side = (args.value('side') ?? 'right').toLowerCase()
-  if ((filePath === undefined) !== (lineArg === undefined)) {
+  if ((filePath == null) !== (lineArg == null)) {
     fail('an anchored comment needs both --file and --line, or neither')
   }
-  if (filePath !== undefined) {
+  if (filePath != null) {
     if (action !== 'comment') {
       fail('--file and --line anchor a comment, so they only go with --comment')
     }
@@ -369,14 +369,14 @@ export async function runPr(argv: readonly string[]): Promise<number> {
   const replyTo = args.value('reply-to')
   if (
     action === 'reply' &&
-    (replyTo === undefined || !Number.isInteger(Number(replyTo)) || Number(replyTo) <= 0)
+    (replyTo == null || !Number.isInteger(Number(replyTo)) || Number(replyTo) <= 0)
   ) {
     fail(`--reply-to needs the id of the comment being answered, got ${JSON.stringify(replyTo)}`)
   }
   const editId = args.value('edit')
   if (
     action === 'edit' &&
-    (editId === undefined || !Number.isInteger(Number(editId)) || Number(editId) <= 0)
+    (editId == null || !Number.isInteger(Number(editId)) || Number(editId) <= 0)
   ) {
     fail(`--edit needs the id of the review comment being changed, got ${JSON.stringify(editId)}`)
   }
@@ -385,11 +385,11 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     fail(`--id needs a positive review id, got ${JSON.stringify(reviewId)}`)
   }
   const resolveId = args.value('resolve')
-  if (action === 'resolve' && (resolveId === undefined || resolveId.trim() === '')) {
+  if (action === 'resolve' && (resolveId == null || resolveId.trim() === '')) {
     fail(`--resolve needs the id of the thread being resolved, got ${JSON.stringify(resolveId)}`)
   }
 
-  const hasBody = args.value('body') !== undefined || args.value('body-file') !== undefined
+  const hasBody = args.value('body') != null || args.value('body-file') != null
   let bodyValue: string | undefined
   let bodyRead = false
   const readBody = (): string | undefined => {
@@ -399,7 +399,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     }
     return bodyValue
   }
-  if (action === 'update' && title === undefined && !hasBody && base === undefined) {
+  if (action === 'update' && title == null && !hasBody && base == null) {
     fail('an update has to change something: pass --title, --body/--body-file or --base')
   }
   if ((action === 'comment' || action === 'reply' || action === 'edit') && !hasBody) {
@@ -424,15 +424,15 @@ export async function runPr(argv: readonly string[]): Promise<number> {
       host,
     ]
     const socketArg = args.value('socket')
-    if (socketArg !== undefined) {
+    if (socketArg != null) {
       ghArgs.push('--socket', socketArg)
     }
     if (args.has('no-proxy')) {
       ghArgs.push('--no-proxy')
-    } else if (args.value('proxy') !== undefined) {
+    } else if (args.value('proxy') != null) {
       ghArgs.push('--proxy', args.value('proxy') as string)
     }
-    if (jq !== undefined) {
+    if (jq != null) {
       ghArgs.push('--jq', jq)
     }
     return runGh(ghArgs, { unreachableExitCode: 3 })
@@ -440,42 +440,42 @@ export async function runPr(argv: readonly string[]): Promise<number> {
 
   if (action === 'update') {
     const body = hasBody ? readBody() : undefined
-    if (account !== undefined) {
+    if (account != null) {
       return submitToHostBroker(
         {
           kind: 'edit',
           repo,
           host,
           number: Number(number),
-          ...(title === undefined ? {} : { title }),
-          ...(body === undefined ? {} : { body }),
-          ...(base === undefined ? {} : { base }),
+          ...(title == null ? {} : { title }),
+          ...(body == null ? {} : { body }),
+          ...(base == null ? {} : { base }),
           account,
           proxy,
           session: 'pr',
           pid: process.pid,
         },
         answer =>
-          `edited #${answer.number ?? '?'} as ${account}${answer.url === undefined ? '' : `: ${answer.url}`}`,
+          `edited #${answer.number ?? '?'} as ${account}${answer.url == null ? '' : `: ${answer.url}`}`,
       )
     }
     const ghArgs = ['pr', 'edit', String(number), '--repo', repo, '--host', host]
-    if (title !== undefined) {
+    if (title != null) {
       ghArgs.push(`--title=${title}`)
     }
-    if (body !== undefined) {
+    if (body != null) {
       ghArgs.push(`--body=${body}`)
     }
-    if (base !== undefined) {
+    if (base != null) {
       ghArgs.push(`--base=${base}`)
     }
     const socketArg = args.value('socket')
-    if (socketArg !== undefined) {
+    if (socketArg != null) {
       ghArgs.push('--socket', socketArg)
     }
     if (args.has('no-proxy')) {
       ghArgs.push('--no-proxy')
-    } else if (args.value('proxy') !== undefined) {
+    } else if (args.value('proxy') != null) {
       ghArgs.push('--proxy', args.value('proxy') as string)
     }
     return runGh(ghArgs, { unreachableExitCode: 3, identity: asUser ? 'user' : 'app' })
@@ -497,7 +497,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
         'head',
         'base',
         'title',
-      ].some(name => args.has(name) || args.value(name) !== undefined)
+      ].some(name => args.has(name) || args.value(name) != null)
     ) {
       fail('--approve/--request-changes/--review-comment cannot be combined with another action')
     }
@@ -505,7 +505,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
       args.has('approve') ? 'approve' : undefined,
       args.has('request-changes') ? 'request-changes' : undefined,
       args.has('review-comment') ? 'comment' : undefined,
-    ].filter((event): event is 'approve' | 'request-changes' | 'comment' => event !== undefined)
+    ].filter((event): event is 'approve' | 'request-changes' | 'comment' => event != null)
     if (events.length !== 1) {
       fail('choose exactly one of --approve, --request-changes or --review-comment')
     }
@@ -521,7 +521,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
         `--${event === 'comment' ? 'review-comment' : 'request-changes'} needs --body or --body-file`,
       )
     }
-    if (account !== undefined) {
+    if (account != null) {
       return submitToHostBroker(
         {
           kind: 'review',
@@ -536,7 +536,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
           pid: process.pid,
         },
         answer =>
-          `submitted ${event} review on #${answer.number ?? '?'} as ${account}${answer.url === undefined ? '' : `: ${answer.url}`}`,
+          `submitted ${event} review on #${answer.number ?? '?'} as ${account}${answer.url == null ? '' : `: ${answer.url}`}`,
       )
     }
     const ghArgs = ['pr', 'review', String(number), '--repo', repo, '--host', host]
@@ -545,23 +545,23 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     } else {
       ghArgs.push(event === 'request-changes' ? '--request-changes' : '--comment')
     }
-    if (body !== undefined) {
+    if (body != null) {
       ghArgs.push(`--body=${body}`)
     }
     const socketArg = args.value('socket')
-    if (socketArg !== undefined) {
+    if (socketArg != null) {
       ghArgs.push('--socket', socketArg)
     }
     if (args.has('no-proxy')) {
       ghArgs.push('--no-proxy')
-    } else if (args.value('proxy') !== undefined) {
+    } else if (args.value('proxy') != null) {
       ghArgs.push('--proxy', args.value('proxy') as string)
     }
     return runGh(ghArgs, { unreachableExitCode: 3, identity: asUser ? 'user' : 'app' })
   }
 
-  if (account !== undefined && action === 'reply') {
-    if (number === undefined || replyTo === undefined) {
+  if (account != null && action === 'reply') {
+    if (number == null || replyTo == null) {
       fail('--as-user <login> needs --number and --reply-to')
     }
     const body = readBody()
@@ -582,19 +582,19 @@ export async function runPr(argv: readonly string[]): Promise<number> {
     )
   }
 
-  if (account !== undefined) {
-    if (head === undefined || title === undefined) {
+  if (account != null) {
+    if (head == null || title == null) {
       fail('--as-user needs --head and --title')
     }
     const body = hasBody ? readBody() : undefined
-    if (args.value('repo') !== undefined && host.toLowerCase() !== 'github.com') {
+    if (args.value('repo') != null && host.toLowerCase() !== 'github.com') {
       fail(
         '--as-user <login> with --repo only targets github.com; --host is not supported for create',
       )
     }
     return submitToHostBroker(
       {
-        ...(args.value('repo') === undefined ? {} : { repo }),
+        ...(args.value('repo') == null ? {} : { repo }),
         head,
         base: base ?? 'main',
         title,
@@ -609,7 +609,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
         `opened #${answer.number ?? '?'} (as ${account}, through the host broker): ${answer.url ?? '(no url)'}`,
     )
   }
-  if (socketPath === undefined) {
+  if (socketPath == null) {
     fail('no broker socket: pass --socket, set GIT_BROKER_SOCKET, or run `gcb setup`')
   }
 
@@ -627,15 +627,15 @@ export async function runPr(argv: readonly string[]): Promise<number> {
         path: repo,
         action,
         identity,
-        ...(number === undefined || action === 'edit' ? {} : { number: Number(number) }),
+        ...(number == null || action === 'edit' ? {} : { number: Number(number) }),
         ...(action === 'reply' ? { commentId: Number(replyTo) } : {}),
         ...(action === 'edit' ? { commentId: Number(editId) } : {}),
         ...(action === 'resolve' ? { threadId: args.value('resolve') } : {}),
-        ...(head === undefined ? {} : { head }),
-        ...(base === undefined ? {} : { base }),
-        ...(title === undefined ? {} : { title }),
-        ...(body === undefined ? {} : { body }),
-        ...(filePath === undefined ? {} : { filePath, line: Number(lineArg), side }),
+        ...(head == null ? {} : { head }),
+        ...(base == null ? {} : { base }),
+        ...(title == null ? {} : { title }),
+        ...(body == null ? {} : { body }),
+        ...(filePath == null ? {} : { filePath, line: Number(lineArg), side }),
         draft: args.has('draft'),
         session: 'pr',
         pid: process.pid,
@@ -681,7 +681,7 @@ export async function runPr(argv: readonly string[]): Promise<number> {
           : action === 'edit'
             ? 'edited a review comment on'
             : 'updated'
-  const state = response.prState === undefined ? '' : ` (${response.prState})`
+  const state = response.prState == null ? '' : ` (${response.prState})`
   say(`${done} #${response.prNumber ?? '?'}${state}: ${response.prUrl ?? '(no url)'}`)
   return 0
 }

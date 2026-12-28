@@ -71,7 +71,7 @@ export function runConfig(argv: readonly string[]): number {
     fail('usage: gcb config check|edit|allow|deny-approve|operations [--config <path>]')
   }
   if (command === 'operations') {
-    if (host !== undefined) {
+    if (host != null) {
       fail('--host is only supported by config deny-approve')
     }
     if (args.positionals.length !== 1) {
@@ -91,7 +91,7 @@ export function runConfig(argv: readonly string[]): number {
   if (args.has('json')) {
     fail('--json is only supported by config operations')
   }
-  if (command !== 'deny-approve' && host !== undefined) {
+  if (command !== 'deny-approve' && host != null) {
     fail('--host is only supported by config deny-approve')
   }
   if (command !== 'allow' && command !== 'deny-approve' && args.positionals.length !== 1) {
@@ -104,7 +104,7 @@ export function runConfig(argv: readonly string[]): number {
       fail(`cannot edit missing config ${path}`)
     }
     const editor = process.env['VISUAL'] ?? process.env['EDITOR']
-    if (editor === undefined || editor.trim() === '') {
+    if (editor == null || editor.trim() === '') {
       fail('config edit needs $VISUAL or $EDITOR')
     }
     // Edit in place: this path needs write access to the file; some editors also need its directory.
@@ -112,7 +112,7 @@ export function runConfig(argv: readonly string[]): number {
     const result = spawnSync('/bin/sh', ['-c', `${editor} "$@"`, editor, path], {
       stdio: 'inherit',
     })
-    if (result.error !== undefined) {
+    if (result.error != null) {
       fail(`cannot run editor ${JSON.stringify(editor)}: ${result.error.message}`)
     }
     if (result.status !== 0) {

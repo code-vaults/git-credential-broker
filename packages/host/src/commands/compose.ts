@@ -51,7 +51,7 @@ export const CODE_DIR = '/opt/gcb'
 
 /** A volume scalar as YAML, with compose's dollar escaping applied first. */
 function yamlVolume(host: string, container: string, mode?: string): string {
-  const raw = `${host}:${container}${mode === undefined ? '' : `:${mode}`}`
+  const raw = `${host}:${container}${mode == null ? '' : `:${mode}`}`
   const escaped = raw.replace(/\$/g, () => '$$')
   // Plain YAML is fine until a path has a space, '#' or another indicator; JSON quoting is valid YAML.
   return /^[A-Za-z0-9_./:@%+=,~-]+$/.test(raw) ? escaped : JSON.stringify(escaped)
@@ -89,7 +89,7 @@ export function renderCompose(input: ComposeInput): string {
     /\$/g,
     () => '$$',
   )
-  const fromCode = input.code !== undefined
+  const fromCode = input.code != null
 
   const origin = fromCode
     ? `# It runs the code mounted read-only from ${input.code}, which is whatever \`stage\` put there —
@@ -245,8 +245,8 @@ export function runCompose(argv: readonly string[]): number {
   const explicitConfig = args.value('config')
   const dirArg = args.value('dir')
   const configPath = path.resolve(
-    explicitConfig === undefined
-      ? dirArg === undefined
+    explicitConfig == null
+      ? dirArg == null
         ? resolveConfigPath()
         : path.join(dirArg, 'broker.config.yml')
       : resolveConfigPath(explicitConfig),
@@ -277,7 +277,7 @@ export function runCompose(argv: readonly string[]): number {
   // than defaulting to a made-up uid — a wrong `user:` line is a silent misconfiguration.
   const uid = process.getuid?.()
   const gid = process.getgid?.()
-  if (uid === undefined || gid === undefined) {
+  if (uid == null || gid == null) {
     fail('compose needs a POSIX uid and gid')
   }
   const user = args.value('user') ?? `${uid}:${gid}`

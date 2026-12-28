@@ -358,7 +358,7 @@ after(() => {
   rmSync(scratchHome, { recursive: true, force: true })
   for (const key of ENV_KEYS) {
     const value = savedEnv.get(key)
-    if (value === undefined) {
+    if (value == null) {
       delete process.env[key]
     } else {
       process.env[key] = value
@@ -374,12 +374,12 @@ async function withHome<T>(home: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work()
   } finally {
-    if (previous === undefined) {
+    if (previous == null) {
       delete process.env['HOME']
     } else {
       process.env['HOME'] = previous
     }
-    if (previousProfile === undefined) {
+    if (previousProfile == null) {
       delete process.env['USERPROFILE']
     } else {
       process.env['USERPROFILE'] = previousProfile
@@ -1153,7 +1153,7 @@ describe('host broker read-only gh actions', () => {
       )
       assert.deepEqual(fixture.calls(), [])
     } finally {
-      if (previous === undefined) {
+      if (previous == null) {
         delete process.env['GH_TOKEN']
       } else {
         process.env['GH_TOKEN'] = previous
@@ -1189,7 +1189,7 @@ describe('host broker read-only gh actions', () => {
         'ghs_alice',
       )
     } finally {
-      if (previous === undefined) {
+      if (previous == null) {
         delete process.env['GH_TOKEN']
       } else {
         process.env['GH_TOKEN'] = previous

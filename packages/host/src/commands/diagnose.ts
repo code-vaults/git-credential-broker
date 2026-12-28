@@ -59,14 +59,14 @@ import { assertProxyEnabled } from '../proxy.ts'
 
 export async function runDiagnose(argv: readonly string[]): Promise<number> {
   const args = parseArgs(argv, { booleans: ['help', 'no-proxy'] })
-  if (args.has('no-proxy') && args.value('proxy') !== undefined) {
+  if (args.has('no-proxy') && args.value('proxy') != null) {
     fail('--proxy and --no-proxy are mutually exclusive')
   }
-  if (args.has('proxy') && args.value('proxy') === undefined) {
+  if (args.has('proxy') && args.value('proxy') == null) {
     fail('--proxy needs a value')
   }
   const proxy = args.has('no-proxy') ? null : args.value('proxy')
-  if (proxy !== undefined && parseProxy(proxy) === false) {
+  if (proxy != null && parseProxy(proxy) === false) {
     fail('--proxy must be an http(s) URL')
   }
   if (proxy === undefined) {
@@ -98,7 +98,7 @@ export async function runDiagnose(argv: readonly string[]): Promise<number> {
   }
   const pem = readFileSync(block.privateKeyPath, 'utf8')
   const issuer = block.clientId ?? block.appId
-  if (issuer === undefined) {
+  if (issuer == null) {
     fail('the host block has neither clientId nor appId')
   }
   const api = block.apiBaseUrl ?? 'https://api.github.com'

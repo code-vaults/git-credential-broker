@@ -76,7 +76,7 @@ export function normalizeRepoPath(rawPath: unknown): RepoRef | null {
   }
   const rawOwner = match[1]
   const rawRepo = match[2]
-  if (rawOwner === undefined || rawRepo === undefined) {
+  if (rawOwner == null || rawRepo == null) {
     return null
   }
 
@@ -108,7 +108,7 @@ export function parseAllowEntry(entry: unknown): AllowEntry | null {
   }
   const owner = parts[0]
   const repo = parts[1]
-  if (owner === undefined || repo === undefined) {
+  if (owner == null || repo == null) {
     return null
   }
   const valid = (segment: string): boolean => segment === WILDCARD || SEGMENT_RE.test(segment)
