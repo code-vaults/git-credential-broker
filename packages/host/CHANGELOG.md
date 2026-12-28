@@ -1,5 +1,19 @@
 # gcb-host
 
+## 0.12.5
+
+### Patch Changes
+
+- [#195](https://github.com/code-vaults/git-credential-broker/pull/195) [`4be4fcb`](https://github.com/code-vaults/git-credential-broker/commit/4be4fcbdaa33afd43dcd1d59fcf3c908023bbb6f) Thanks [@JounQin](https://github.com/JounQin)! - Forward catalogued commands without a native handler to `gcb gh`; `gcb search code`, `gcb auth status`, and `gcb repo file|compare` now work without the explicit `gh` word, while native commands and flag-only lifecycle forms keep their existing dispatch.
+
+- [#201](https://github.com/code-vaults/git-credential-broker/pull/201) [`5b15cce`](https://github.com/code-vaults/git-credential-broker/commit/5b15ccedb730da3dce1b98a51e9f36608c1f5915) Thanks [@JounQin](https://github.com/JounQin)! - Catalogued `gh` actions now consume a host's `apiBaseUrl` through gh's isolated `api_host` configuration (gh 2.100.0 or newer for an override), require a host-only API base, and refuse unsupported paths before dispatch; direct App HTTP calls keep accepting custom API paths.
+
+- [#197](https://github.com/code-vaults/git-credential-broker/pull/197) [`36a965c`](https://github.com/code-vaults/git-credential-broker/commit/36a965c8e7e1d26417151dc24cf3319f7f8c27f7) Thanks [@JounQin](https://github.com/JounQin)! - Make `repo fork` a person-only catalogued `repo:fork` action, exposed as both `gcb gh repo fork` and `gcb repo fork`, with the socket person token and named host account routes, the origin-defaulted repository and host, and the existing allowlist checks. `allowFork` does not admit repository creation, so `repo:fork` needs a direct allowlist entry. The dedicated fork-only socket and host request paths are retired.
+  
+  Catalogued domains are plain shorthands through the selected primary and are accepted only when its catalog declares them, so `gcb issue`, `gcb run`, `gcb discussion` and `gcb repo` no longer have dedicated dispatch or a legacy flag-first spelling. Top-level `gcb --help` lists that primary's declared domains, explicit `--host` for `repo fork` remains accepted, and queued legacy fork requests receive an explicit retirement error.
+- Updated dependencies [[`4be4fcb`](https://github.com/code-vaults/git-credential-broker/commit/4be4fcbdaa33afd43dcd1d59fcf3c908023bbb6f), [`36a965c`](https://github.com/code-vaults/git-credential-broker/commit/36a965c8e7e1d26417151dc24cf3319f7f8c27f7)]:
+  - gcb-core@0.12.5
+
 ## 0.12.4
 
 ### Patch Changes
