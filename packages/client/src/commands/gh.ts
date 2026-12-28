@@ -378,13 +378,6 @@ export async function runGh(
       ? -1
       : action.positionals.findIndex(positional => positional.name === action.repoPositional)
   const positionalRepo = repoPositionalIndex < 0 ? undefined : args.positionals[repoPositionalIndex]
-  if (
-    explicitRepo !== undefined &&
-    positionalRepo !== undefined &&
-    explicitRepo.toLowerCase() !== positionalRepo.toLowerCase()
-  ) {
-    fail(`--repo ${JSON.stringify(explicitRepo)} and the repository argument disagree`)
-  }
   let repo = explicitRepo ?? positionalRepo
   const hostOverride = hostOption ?? actionHost
   let host = hostOverride ?? 'github.com'
@@ -581,9 +574,8 @@ export async function runGh(
     process.stderr.write('warning: the action output was truncated at the broker\x27s limit\n')
   }
   if (response.timedOut === true) {
-    const writeCaveat = Object.values(action.permissions).some(permission => permission === 'write')
-      ? '; a write may have completed before it was killed'
-      : ''
+    const writeCaveat =
+      action.readOnly === true ? '' : '; a write may have completed before it was killed'
     process.stderr.write(
       `warning: the action timed out after ${action.timeoutSeconds}s${writeCaveat}\n`,
     )

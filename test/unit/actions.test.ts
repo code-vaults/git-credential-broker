@@ -450,6 +450,12 @@ describe('gh action catalog', () => {
       '--',
       'acme/widget',
     ])
+    assert.deepEqual(buildGhArgv('repo:fork', { repository: 'Acme/Widget.git' }, 'acme/widget'), [
+      'repo',
+      'fork',
+      '--',
+      'acme/widget',
+    ])
     assert.throws(
       () => buildGhArgv('repo:fork', { repository: 'other/repo' }, 'acme/widget'),
       /does not match/u,

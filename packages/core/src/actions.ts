@@ -1259,6 +1259,11 @@ export function actionHostProblem(
 /** A repository as `owner/name`; the slashes are the only structural characters. */
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
+/** Compare repositories the way the broker normalizes a request path. */
+function repositoryKey(value: string): string {
+  return value.toLowerCase().replace(/\.git$/u, '')
+}
+
 /**
  * Build the canonical argv for one action.
  *
@@ -1335,7 +1340,7 @@ export function buildGhArgv(
       if (positional.name === action.repoPositional) {
         if (value !== undefined) {
           const text = asString(value, positional.name)
-          if (repo === undefined || text.toLowerCase() !== repo.toLowerCase()) {
+          if (repo === undefined || repositoryKey(text) !== repositoryKey(repo)) {
             throw new ActionError(
               `${name} repository ${JSON.stringify(text)} does not match ${JSON.stringify(repo ?? '')}`,
             )
