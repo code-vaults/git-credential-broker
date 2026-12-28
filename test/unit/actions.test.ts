@@ -431,6 +431,7 @@ describe('gh action catalog', () => {
     const action = getGhAction('repo:fork')
     assert.equal(action.appUser, true)
     assert.equal(action.personOnly, true)
+    assert.equal(action.allowFork, false)
     assert.equal(action.repoPositional, 'repository')
     assert.equal(action.hostFromOrigin, true)
     assert.deepEqual(action.permissions, {})

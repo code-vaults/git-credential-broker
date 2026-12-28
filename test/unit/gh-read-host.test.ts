@@ -56,6 +56,7 @@ else if (args[0] === 'api' && args.includes('graphql')) {
   kind = (args.find(a => a.startsWith('query=')) ?? '').includes('reviewThreads') ? 'full' : 'brief'
 } else if (args[0] === 'api' && args.some(a => a.includes('/contents/'))) kind = 'file'
 else if (args[0] === 'api' && args.some(a => a.includes('/compare/'))) kind = 'compare'
+else if (args[0] === 'repo' && args[1] === 'fork') kind = 'fork'
 let spec
 try {
   spec = JSON.parse(fs.readFileSync(path.join(fixtures, kind + '.json'), 'utf8'))
@@ -535,6 +536,29 @@ describe('host broker read-only gh actions', () => {
         records.map(record => record['session']),
         ['first-run', 'second-run'],
       )
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('records the created fork URL for a host repo:fork action', async () => {
+    const fixture = makeFixture()
+    try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      await withHome(fixture.root, async () => {
+        fixture.write('fork', { stdout: 'https://github.com/me/widget\n' })
+        const id = fixture.request(
+          'repo:fork',
+          { repository: 'acme/widget' },
+          { repo: 'acme/widget', account: 'alice' },
+        )
+        assert.equal(await fixture.run(), 0)
+        assert.equal(fixture.result(id)?.stdout, 'https://github.com/me/widget\n')
+        const records = fixture.hostAudit()
+        assert.equal(records.length, 1)
+        assert.equal(records[0]?.['action'], 'repo:fork')
+        assert.equal(records[0]?.['fork_url'], 'https://github.com/me/widget')
+      })
     } finally {
       fixture.cleanup()
     }

@@ -40,6 +40,7 @@ import {
 } from 'gcb-core'
 import type { ActionValues, AuditSink, BrokerConfig, Provider, WireResponse } from 'gcb-core'
 
+import { forkUrlFromOutput } from './gh.ts'
 import { parseProxy, withProxy, type ProxyChoice } from './http.ts'
 import {
   hostConfig,
@@ -77,11 +78,6 @@ interface DecisionContext {
   repo: string | null
   session: string | null
   helper_pid: number | null
-}
-
-/** The fork URL gh prints on success, when the fork was newly created. */
-function forkUrlFromOutput(stdout: string): string | undefined {
-  return /https?:\/\/\S+/u.exec(stdout)?.[0]
 }
 
 /** The mutable part of a running broker: reload swaps these together. */

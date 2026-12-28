@@ -206,6 +206,12 @@ describe('the host request channel', () => {
     assert.equal(existsSync(join(dir, `${invalid}.json.working`)), false)
     removeRequest(dir, invalid)
 
+    const empty = 'null-request'
+    writeFileSync(join(dir, `${empty}.json`), 'null')
+    assert.equal(claimRequest(dir, empty), undefined)
+    assert.equal(existsSync(join(dir, `${empty}.json.working`)), false)
+    removeRequest(dir, empty)
+
     const valid = 'explicit-pr'
     writeFileSync(
       join(dir, `${valid}.json`),

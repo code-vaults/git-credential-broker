@@ -959,7 +959,7 @@ export function claimRequest(dir: string, id: string): ClaimedRequest | undefine
   // The channel is written by the container, so the shape is not a given: the host broker's own checks run on
   // this next, and a request missing a string field would make them index undefined and take it down.
   const shaped =
-    request !== undefined &&
+    request != null &&
     // Untyped JSON: the file can spell account as an array or a number even though the type cannot.
     (request.account === undefined || typeof request.account === 'string') &&
     (request.kind === 'action'

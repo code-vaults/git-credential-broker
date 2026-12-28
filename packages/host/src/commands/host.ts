@@ -78,6 +78,7 @@ import { createAudit } from '../audit.ts'
 import { loadConfigSnapshot, resolveConfigPath } from '../config.ts'
 import { clearInheritedTokens, setHostToken, tokenKeys } from '../gh-env.ts'
 import { checkGhVersion } from '../gh-version.ts'
+import { forkUrlFromOutput } from '../gh.ts'
 import { applyProxyChoice, parseProxy, type ProxyChoice } from '../http.ts'
 import { hostConfig, parseAllowEntry, repoAllowed, reviewApproveDenied } from '../policy.ts'
 import { ConfigWatcher } from '../reload.ts'
@@ -458,6 +459,10 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         // The dispatcher already validated the action; keep the raw name if a caller bypassed it.
       }
       const session = request.session
+      const forkUrl =
+        request.action === 'repo:fork' && exitCode === 0
+          ? forkUrlFromOutput(result.stdout ?? '')
+          : undefined
       hostAudit.record({
         event: 'action',
         decision: 'allow',
@@ -475,6 +480,7 @@ export async function runHostBroker(argv: readonly string[]): Promise<number> {
         exit_code: exitCode,
         returned_code: delivered ? (result.code ?? null) : null,
         bytes: Buffer.byteLength(result.stdout ?? '') + Buffer.byteLength(result.stderr ?? ''),
+        ...(forkUrl === undefined ? {} : { fork_url: forkUrl }),
       })
     } catch (error) {
       warn(`could not audit the host action: ${(error as Error).message}`)

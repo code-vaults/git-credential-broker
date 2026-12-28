@@ -131,7 +131,10 @@ export interface GhAction {
    * The broker still validates and allowlists the repository path.
    */
   readonly repoPositional?: string
-  /** Without `--host`, use the checkout origin's host when one is available. */
+  /**
+   * Use the checkout origin to default the repository and, when no explicit host is given, its
+   * host. An explicit host may still pair with an origin-derived repository.
+   */
   readonly hostFromOrigin?: true
   /** The flag naming the GitHub host when the common `--host` is absent. */
   readonly hostFlag?: string

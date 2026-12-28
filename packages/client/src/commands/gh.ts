@@ -369,8 +369,6 @@ export async function runGh(
   ) {
     fail(`--host ${hostOption} and --${action.hostFlag} ${actionHost} name different hosts`)
   }
-  const origin = action.hostFromOrigin === true ? repoFromCheckout(process.cwd()) : undefined
-  const host = hostOption ?? actionHost ?? origin?.host ?? 'github.com'
   const explicitRepo = args.value('repo') ?? args.value('R')
   if (explicitRepo === undefined && repoOption) {
     fail('--repo needs a value; refusing to fall back to the checkout')
@@ -388,24 +386,32 @@ export async function runGh(
     fail(`--repo ${JSON.stringify(explicitRepo)} and the repository argument disagree`)
   }
   let repo = explicitRepo ?? positionalRepo
+  const hostOverride = hostOption ?? actionHost
+  let host = hostOverride ?? 'github.com'
   if (action.noRepo === true) {
     if (repo !== undefined) {
       fail(`gcb gh ${domain} ${command} does not take --repo`)
     }
-  } else if (repo === undefined && action.repoOptional !== true) {
-    const found = origin ?? repoFromCheckout(process.cwd())
-    if (found === undefined) {
-      fail('--repo is required when the checkout has no usable origin remote')
+  } else {
+    const needsCheckout =
+      (repo === undefined && action.repoOptional !== true) ||
+      (action.hostFromOrigin === true && hostOverride === undefined)
+    const checkout = needsCheckout ? repoFromCheckout(process.cwd()) : undefined
+    if (action.hostFromOrigin === true) {
+      host = hostOverride ?? checkout?.host ?? 'github.com'
     }
-    // `repo fork` has always been able to fork the origin repository on an explicit --host.
-    const hostOverride = hostOption ?? actionHost
-    const forkHostAllowed = domain === 'repo' && command === 'fork' && hostOverride !== undefined
-    if (found.host !== host.toLowerCase() && !forkHostAllowed) {
-      fail(
-        `the checkout's remote is on ${found.host}, but --host is ${host}; pass --repo or --host`,
-      )
+    if (repo === undefined && action.repoOptional !== true) {
+      if (checkout === undefined) {
+        fail('--repo is required when the checkout has no usable origin remote')
+      }
+      const originRepoOnExplicitHost = action.hostFromOrigin === true && hostOverride !== undefined
+      if (checkout.host !== host.toLowerCase() && !originRepoOnExplicitHost) {
+        fail(
+          `the checkout's remote is on ${checkout.host}, but --host is ${host}; pass --repo or --host`,
+        )
+      }
+      repo = checkout.repo
     }
-    repo = found.repo
   }
   for (const argument of rest) {
     if (argument === '--') {
