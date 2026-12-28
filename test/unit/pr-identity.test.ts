@@ -223,7 +223,7 @@ describe('gcb pr identity flags', () => {
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)
       assert.equal(seen['ghAction'], 'pr:create')
-      assert.ok(seen['identity'] == null || seen['identity'] === 'app')
+      assert.ok(seen['identity'] === undefined || seen['identity'] === 'app')
     } finally {
       repo.cleanup()
     }
