@@ -30,7 +30,7 @@ validated against the same action catalog and allowlist, never raw argv.
 
 The same route serves the read-only forge panel actions (`pr inspect`, `repo file`, `repo compare`
 and the repository-less `auth status`, whose `gh` side is fixed to `--no-refresh --active`), plus
-the person-only repository security advisory read (`advisory view`).
+the repository security advisory read (`advisory view`).
 When `auditPath` is configured, the socket daemon writes it. Host auditing is separately opt-in
 through `hostAuditPath`, a host-resolved file outside sidecar writable mounts; it uses the same
 common action fields and retention settings. Make sure the host service user can create/write the

@@ -1255,7 +1255,7 @@ describe('host broker read-only gh actions', () => {
     }
   })
 
-  it('serves advisory:view through the selected host account', async () => {
+  it('serves advisory:view through the selected host account and the default identity', async () => {
     const fixture = makeFixture()
     try {
       mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
@@ -1265,7 +1265,7 @@ describe('host broker read-only gh actions', () => {
         { ghsa: 'GHSA-hqq5-m67g-cpv8' },
         { repo: 'acme/widget', account: 'alice' },
       )
-      const refused = fixture.request(
+      const defaultIdentity = fixture.request(
         'advisory:view',
         { ghsa: 'GHSA-hqq5-m67g-cpv8' },
         { repo: 'acme/widget' },
@@ -1275,18 +1275,24 @@ describe('host broker read-only gh actions', () => {
       })
       assert.equal(fixture.result(ok)?.code, 0)
       assert.equal(fixture.result(ok)?.stdout, '{"ghsa_id":"GHSA-hqq5-m67g-cpv8"}\n')
-      assert.match(
-        fixture.result(refused)?.error ?? '',
-        /advisory:view needs --as-user <login> on the host route/u,
+      assert.equal(fixture.result(defaultIdentity)?.code, 0)
+      assert.equal(fixture.result(defaultIdentity)?.stdout, '{"ghsa_id":"GHSA-hqq5-m67g-cpv8"}\n')
+      const calls = fixture.calls().filter(candidate => candidate.args[0] === 'api')
+      assert.equal(calls.length, 2)
+      for (const call of calls) {
+        assert.deepEqual(call?.args, [
+          'api',
+          '--method',
+          'GET',
+          'repos/acme/widget/security-advisories/GHSA-hqq5-m67g-cpv8',
+        ])
+      }
+      const aliceCall = calls.find(
+        call => call.env['GH_CONFIG_DIR'] === join(fixture.root, '.config', 'gh-alice'),
       )
-      const call = fixture.calls().find(candidate => candidate.args[0] === 'api')
-      assert.deepEqual(call?.args, [
-        'api',
-        '--method',
-        'GET',
-        'repos/acme/widget/security-advisories/GHSA-hqq5-m67g-cpv8',
-      ])
-      assert.equal(call?.env['GH_CONFIG_DIR'], join(fixture.root, '.config', 'gh-alice'))
+      const defaultCall = calls.find(call => call.env['GH_CONFIG_DIR'] === null)
+      assert.ok(aliceCall != null)
+      assert.ok(defaultCall != null)
       assert.deepEqual(fixture.audit(), [])
       assert.equal(fixture.hostAudit()[0]?.['action'], 'advisory:view')
     } finally {

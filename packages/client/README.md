@@ -24,7 +24,8 @@ gcb setup
   read-only forge panel actions (JSON for `pr inspect`, raw file text, a pinned diff, and host
   login status)
 - `gcb gh advisory view <ghsa>` — fixed repository security advisory read (`gh` has no advisory
-  command; this calls the official REST endpoint through `gh api` and needs a person identity)
+  command; this calls the official REST endpoint through `gh api` and requests
+  `repository_advisories: read`)
 
 `GCB_PRIMARY` selects the CLI adapter for catalogued shorthands. The default is `gh`; an unsupported
 name fails closed. `gcb gh` is the explicit `gh` route. The host broker still performs the action.

@@ -21,6 +21,7 @@ export type GhPermission =
   | 'discussions'
   | 'issues'
   | 'pull_requests'
+  | 'repository_advisories'
   | 'statuses'
 
 /** The level requested for one permission. */
@@ -520,20 +521,18 @@ const AUTH_STATUS: GhAction = {
 
 // GitHub: GET /repos/{owner}/{repo}/security-advisories/{ghsa_id}
 // https://docs.github.com/en/rest/security-advisories/repository-advisories#get-a-repository-security-advisory
-// `gh` has no advisory command, so this is the official REST endpoint through `gh api`. A private
-// or unpublished advisory is only readable by a user with access to the repository, and the
-// catalog does not request the `repository_advisories` installation permission, so the action
-// requires a person identity (bare `--as-user` or a host `gh` account).
+// `gh` has no advisory command, so this is the official REST endpoint through `gh api`. An app
+// installation token needs the `repository_advisories: read` permission; a person (`--as-user` or
+// a host `gh` account) needs repository access to see unpublished advisories.
 const ADVISORY_VIEW: GhAction = {
   name: 'advisory:view',
   command: ['advisory', 'view'],
   positionals: [{ name: 'ghsa', type: 'string', required: true }],
   flags: [],
-  permissions: {},
+  permissions: { repository_advisories: 'read' },
   timeoutSeconds: 120,
   readOnly: true,
   appUser: true,
-  personOnly: true,
   api: {
     method: 'GET',
     endpoint: 'repos/{owner}/{repo}/security-advisories/{ghsa}',

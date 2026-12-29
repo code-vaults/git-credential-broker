@@ -330,14 +330,14 @@ describe('the read-only action catalog entries', () => {
     }
   })
 
-  it('declares advisory:view as a person-only fixed repository advisory read', () => {
+  it('declares advisory:view as a fixed repository advisory read', () => {
     const action = getGhAction('advisory:view')
     assert.equal(action.readOnly, true)
     assert.equal(action.appUser, true)
-    assert.equal(action.personOnly, true)
+    assert.equal(action.personOnly, undefined)
     assert.equal(action.noRepo, undefined)
     assert.equal(action.timeoutSeconds, 120)
-    assert.deepEqual(action.permissions, {})
+    assert.deepEqual(action.permissions, { repository_advisories: 'read' })
     assert.equal(action.api?.method, 'GET')
     assert.equal(action.api?.endpoint, 'repos/{owner}/{repo}/security-advisories/{ghsa}')
     assert.deepEqual(
