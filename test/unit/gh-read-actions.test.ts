@@ -330,6 +330,23 @@ describe('the read-only action catalog entries', () => {
     }
   })
 
+  it('declares advisory:view as a person-only fixed repository advisory read', () => {
+    const action = getGhAction('advisory:view')
+    assert.equal(action.readOnly, true)
+    assert.equal(action.appUser, true)
+    assert.equal(action.personOnly, true)
+    assert.equal(action.noRepo, undefined)
+    assert.equal(action.timeoutSeconds, 120)
+    assert.deepEqual(action.permissions, {})
+    assert.equal(action.api?.method, 'GET')
+    assert.equal(action.api?.endpoint, 'repos/{owner}/{repo}/security-advisories/{ghsa}')
+    assert.deepEqual(
+      action.positionals.map(positional => [positional.name, positional.type, positional.required]),
+      [['ghsa', 'string', true]],
+    )
+    assert.deepEqual(action.flags, [])
+  })
+
   it('builds the fixed pr inspect GraphQL argv for full and brief reads', () => {
     const full = buildGhArgv('pr:inspect', { number: 7 }, 'acme/widget')
     assert.deepEqual(full, [
@@ -409,6 +426,26 @@ describe('the read-only action catalog entries', () => {
       () => buildGhArgv('auth:status', { hostname: 'github.com' }, 'acme/widget'),
       /does not take --repo|invalid repository/u,
     )
+  })
+
+  it('builds the fixed repository security advisory request', () => {
+    assert.deepEqual(buildGhArgv('advisory:view', { ghsa: 'GHSA-hqq5-m67g-cpv8' }, 'acme/widget'), [
+      'api',
+      '--method',
+      'GET',
+      'repos/acme/widget/security-advisories/GHSA-hqq5-m67g-cpv8',
+    ])
+    assert.deepEqual(buildGhArgv('advisory:view', { ghsa: '../x y' }, 'acme/widget'), [
+      'api',
+      '--method',
+      'GET',
+      'repos/acme/widget/security-advisories/..%2Fx%20y',
+    ])
+    assert.throws(
+      () => buildGhArgv('advisory:view', {}, 'acme/widget'),
+      /advisory:view needs ghsa/u,
+    )
+    assert.throws(() => buildGhArgv('advisory:view', { ghsa: 'GHSA-x' }), /needs a repository/u)
   })
 
   it('binds a host selector to the policy host case-insensitively', () => {

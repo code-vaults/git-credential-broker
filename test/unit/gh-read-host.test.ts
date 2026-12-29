@@ -56,6 +56,7 @@ else if (args[0] === 'api' && args.includes('graphql')) {
   kind = (args.find(a => a.startsWith('query=')) ?? '').includes('reviewThreads') ? 'full' : 'brief'
 } else if (args[0] === 'api' && args.some(a => a.includes('/contents/'))) kind = 'file'
 else if (args[0] === 'api' && args.some(a => a.includes('/compare/'))) kind = 'compare'
+else if (args[0] === 'api' && args.some(a => a.includes('/security-advisories/'))) kind = 'advisory'
 else if (args[0] === 'repo' && args[1] === 'fork') kind = 'fork'
 let spec
 try {
@@ -1249,6 +1250,45 @@ describe('host broker read-only gh actions', () => {
       )
       assert.deepEqual(fixture.calls(), [])
       assert.deepEqual(fixture.hostAudit(), [])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  it('serves advisory:view through the selected host account', async () => {
+    const fixture = makeFixture()
+    try {
+      mkdirSync(join(fixture.root, '.config', 'gh-alice'), { recursive: true })
+      fixture.write('advisory', { stdout: '{"ghsa_id":"GHSA-hqq5-m67g-cpv8"}\n' })
+      const ok = fixture.request(
+        'advisory:view',
+        { ghsa: 'GHSA-hqq5-m67g-cpv8' },
+        { repo: 'acme/widget', account: 'alice' },
+      )
+      const refused = fixture.request(
+        'advisory:view',
+        { ghsa: 'GHSA-hqq5-m67g-cpv8' },
+        { repo: 'acme/widget' },
+      )
+      await withHome(fixture.root, async () => {
+        assert.equal(await fixture.run(), 0)
+      })
+      assert.equal(fixture.result(ok)?.code, 0)
+      assert.equal(fixture.result(ok)?.stdout, '{"ghsa_id":"GHSA-hqq5-m67g-cpv8"}\n')
+      assert.match(
+        fixture.result(refused)?.error ?? '',
+        /advisory:view needs --as-user <login> on the host route/u,
+      )
+      const call = fixture.calls().find(candidate => candidate.args[0] === 'api')
+      assert.deepEqual(call?.args, [
+        'api',
+        '--method',
+        'GET',
+        'repos/acme/widget/security-advisories/GHSA-hqq5-m67g-cpv8',
+      ])
+      assert.equal(call?.env['GH_CONFIG_DIR'], join(fixture.root, '.config', 'gh-alice'))
+      assert.deepEqual(fixture.audit(), [])
+      assert.equal(fixture.hostAudit()[0]?.['action'], 'advisory:view')
     } finally {
       fixture.cleanup()
     }
