@@ -992,7 +992,9 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         )
         const token = (json as { token?: unknown } | null)?.token
         if (typeof token !== 'string' || token === '') {
-          return false
+          throw new ProviderConfigError(
+            'GitHub did not return a token during the fork check; retry later',
+          )
         }
         const authenticated: FetchLike = (url, init) =>
           fetchImpl(url, {
@@ -1005,8 +1007,13 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           `${owner}/${repo}`,
           { apiVersion, label: 'fork', authenticated: true, signal },
           async response => {
-            if (!response.ok) {
+            if (response.status === 404) {
               return false
+            }
+            if (!response.ok) {
+              throw new ProviderConfigError(
+                `GitHub answered ${response.status} during the authenticated fork check; retry later or allowlist the repository`,
+              )
             }
             const text = await response.text()
             let body: {
@@ -1019,7 +1026,9 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
             try {
               body = JSON.parse(text) as typeof body
             } catch {
-              return false
+              throw new ProviderConfigError(
+                'GitHub returned an unreadable response during the fork check; retry later',
+              )
             }
             const isPublic = (
               value: { private?: unknown; visibility?: unknown } | null | undefined,
@@ -1049,7 +1058,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
         if (error instanceof ProviderConfigError) {
           throw error
         }
-        return false
+        throw new ProviderConfigError('GitHub could not verify the fork relationship; retry later')
       }
     },
 

@@ -33,6 +33,7 @@ const SECRET = 'unit-secret-value'
 interface Harness {
   handle(message: Record<string, unknown>): Promise<WireResponse>
   events: Array<Record<string, unknown>>
+  state: { config: BrokerConfig; providers: ReadonlyMap<string, Provider> }
 }
 
 /**
@@ -84,7 +85,8 @@ function makeHarness(
   const providers = new Map<string, Provider>([
     [HOST, providerOverride ?? createStaticProvider({ host: HOST, cfg: block })],
   ])
-  return { handle: createRequestHandler({ audit, state: { config, providers } }), events }
+  const state = { config, providers }
+  return { handle: createRequestHandler({ audit, state }), events, state }
 }
 
 /** A well-formed request for the allowlisted repository. */
@@ -939,6 +941,36 @@ describe('broker actions', () => {
     assert.doesNotMatch(String(response.reason), /not public/u)
   })
 
+  it('treats an unavailable public check as a provider error, not a private repository', async () => {
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isPublicRepository: async () => {
+        throw new Error('connect ECONNRESET 10.0.0.1:443')
+      },
+      runAction: async () => ({
+        stdout: '',
+        stderr: '',
+        code: 0,
+        signal: null,
+        truncated: false,
+        timedOut: false,
+      }),
+    }
+    const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/public',
+      ghAction: 'pr:view',
+      values: { number: 7 },
+    })
+    assert.equal(response.ok, false)
+    assert.equal(response.code, CODES.PROVIDER_ERROR)
+    assert.match(String(response.reason), /could not verify whether the repository is public/u)
+    assert.doesNotMatch(String(response.reason), /ECONNRESET|not public/u)
+  })
+
   it('keeps writes on the allowlist even when the repository is public', async () => {
     let calls = 0
     const provider: Provider = {
@@ -1248,15 +1280,60 @@ describe('broker actions', () => {
     assert.equal(called, true)
   })
 
-  it('falls back to public read when the fork check fails', async () => {
+  it('decides a public read before running fork inference', async () => {
+    let forkChecked = false
+    let called = false
+    let seen: unknown
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        forkChecked = true
+        return false
+      },
+      isPublicRepository: async () => true,
+      runAction: async request => {
+        called = true
+        seen = request
+        return {
+          stdout: '',
+          stderr: '',
+          code: 0,
+          signal: null,
+          truncated: false,
+          timedOut: false,
+        }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, {
+      allowFork: true,
+      allowPublicRead: true,
+    })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/public',
+      ghAction: 'pr:view',
+      values: { number: 7 },
+    })
+    assert.equal(response.ok, true)
+    assert.equal(called, true)
+    assert.equal(forkChecked, false)
+    assert.equal((seen as { publicRead?: boolean } | undefined)?.publicRead, true)
+    assert.equal(harness.events.at(-1)?.['fork_action'], false)
+  })
+
+  it('denies a non-public read without running the fork check', async () => {
+    let forkChecked = false
     let called = false
     const provider: Provider = {
       name: 'static',
       getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
       isForkOf: async () => {
-        throw new ProviderConfigError('GitHub rate-limited the fork check')
+        forkChecked = true
+        return true
       },
-      isPublicRepository: async () => true,
+      isPublicRepository: async () => false,
       runAction: async () => {
         called = true
         return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
@@ -1273,26 +1350,29 @@ describe('broker actions', () => {
       ghAction: 'pr:view',
       values: { number: 7 },
     })
-    assert.equal(response.ok, true)
-    assert.equal(called, true)
+    assert.equal(response.ok, false)
+    assert.equal(response.code, CODES.REPO_NOT_ALLOWED)
+    assert.match(String(response.reason), /not allowlisted/u)
+    assert.equal(forkChecked, false)
+    assert.equal(called, false)
   })
 
-  it('keeps the fork-check error when the public fallback also fails', async () => {
+  it('still uses fork admission for a person on a read-only action', async () => {
+    let publicChecked = false
+    let called = false
     const provider: Provider = {
       name: 'static',
       getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
-      isForkOf: async () => {
-        throw new ProviderConfigError('GitHub timed out during the fork check')
+      isForkOf: async (owner, repo, bases) =>
+        owner === 'alice' && repo === 'widget' && bases.includes('acme/widget'),
+      isPublicRepository: async () => {
+        publicChecked = true
+        return true
       },
-      isPublicRepository: async () => false,
-      runAction: async () => ({
-        stdout: '',
-        stderr: '',
-        code: 0,
-        signal: null,
-        truncated: false,
-        timedOut: false,
-      }),
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
     }
     const harness = makeHarness(['alice/widget'], provider, null, {
       allowFork: true,
@@ -1301,13 +1381,51 @@ describe('broker actions', () => {
     const response = await harness.handle({
       op: 'action',
       host: HOST,
-      path: 'acme/public',
+      path: 'acme/widget',
+      ghAction: 'pr:view',
+      values: { number: 7 },
+      identity: 'user',
+    })
+    assert.equal(response.ok, true)
+    assert.equal(called, true)
+    assert.equal(publicChecked, false)
+    assert.equal(harness.events.at(-1)?.['fork_action'], true)
+  })
+
+  it('preserves fork admission when the public check receives HTTP 503', async () => {
+    let publicChecks = 0
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async (owner, repo, bases) =>
+        owner === 'alice' && repo === 'widget' && bases.includes('acme/widget'),
+      isPublicRepository: async () => {
+        publicChecks += 1
+        throw new ProviderConfigError(
+          'GitHub answered 503 during the unauthenticated public-repository check; retry later or allowlist the repository',
+        )
+      },
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, {
+      allowFork: true,
+      allowPublicRead: true,
+    })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/widget',
       ghAction: 'pr:view',
       values: { number: 7 },
     })
-    assert.equal(response.ok, false)
-    assert.equal(response.code, CODES.PROVIDER_ERROR)
-    assert.match(String(response.reason), /timed out during the fork check/u)
+    assert.equal(response.ok, true)
+    assert.equal(called, true)
+    assert.equal(publicChecks, 1)
+    assert.equal(harness.events.at(-1)?.['fork_action'], true)
   })
 
   it('does not let a fork credential opt-in authorize catalog actions', async () => {

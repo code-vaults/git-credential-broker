@@ -126,9 +126,16 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   bare `--as-user` on the socket route is refused rather than using a credential that may reach
   private repositories; the socket route's app identity may still fall back to a metadata-only
   installation token when the token is absent. Allowlisted repositories and fork-admitted actions
-  that are not repository-optional keep the ordinary app/person/host account path;
-  repository-optional searches are not admitted by `allowFork`, and repository creation
-  (`repo:fork`) needs a direct allowlist entry rather than lineage admission. The host route does not admit
+  that are not repository-optional keep the ordinary app/person/host account path, but a `readOnly`
+  action under `allowPublicRead` with the app identity is decided by the public check before any
+  fork inference: a verified public repository takes the public-read path, and one the public check
+  refuses is denied as not public without consulting `allowFork`; a person identity still needs fork
+  admission because public reads refuse `--as-user`. A 5xx, unreadable body, transport failure, or
+  timeout from the public or fork check is an unavailable check, not a confirmed refusal: the public
+  check falls back to fork admission, and fork metadata errors surface as a provider error.
+  Repository-optional
+  searches are not admitted by `allowFork`, and repository creation (`repo:fork`) needs a direct
+  allowlist entry rather than lineage admission. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On
   GitHub Enterprise Server the public OAuth token cannot be used because `publicClientId` is
   `github.com`-only. A global search runs only with the public OAuth token; explicit

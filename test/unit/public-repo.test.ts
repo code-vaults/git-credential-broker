@@ -92,6 +92,29 @@ describe('the unauthenticated public repository check', () => {
     )
   })
 
+  it('treats a 5xx answer as an unavailable check, not a private repository', async () => {
+    await assert.rejects(
+      isPublicRepository(async () => response(503, {}), 'https://api.github.com', 'acme/widget'),
+      /answered 503.*public-repository check/u,
+    )
+  })
+
+  it('treats a rejected fetch as an unavailable check without raw error text', async () => {
+    await assert.rejects(
+      isPublicRepository(
+        async () => {
+          throw new Error('connect ECONNRESET 10.0.0.1:443')
+        },
+        'https://api.github.com',
+        'acme/widget',
+      ),
+      (error: unknown) =>
+        error instanceof ProviderConfigError &&
+        /could not complete the public-repository check/u.test(error.message) &&
+        !/ECONNRESET/u.test(error.message),
+    )
+  })
+
   it('refuses redirects and bounds the whole check', async () => {
     let redirect = ''
     await isPublicRepository(
@@ -182,20 +205,16 @@ describe('the unauthenticated public repository check', () => {
     )
   })
 
-  it('treats an unparseable body as not public', async () => {
+  it('treats an unparseable body as an unavailable check', async () => {
     const responseWithHtml = {
       ok: true,
       status: 200,
       headers: { get: () => null },
       text: async () => '<html>proxy error</html>',
     }
-    assert.equal(
-      await isPublicRepository(
-        async () => responseWithHtml,
-        'https://api.github.com',
-        'acme/widget',
-      ),
-      false,
+    await assert.rejects(
+      isPublicRepository(async () => responseWithHtml, 'https://api.github.com', 'acme/widget'),
+      /unreadable response.*public-repository check/u,
     )
   })
 

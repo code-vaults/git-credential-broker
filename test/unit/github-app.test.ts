@@ -820,6 +820,10 @@ describe('createGithubAppProvider', () => {
       false,
     )
     assert.equal(await provider(404, {}).isPublicRepository!('acme', 'widget'), false)
+    await assert.rejects(
+      provider(503, {}).isPublicRepository!('acme', 'widget'),
+      /answered 503.*public-repository check/u,
+    )
     await assert.rejects(provider(429, {}).isPublicRepository!('acme', 'widget'), /rate-limited/u)
     await assert.rejects(provider(403, {}).isPublicRepository!('acme', 'widget'), /refused/u)
   })
@@ -891,10 +895,20 @@ describe('createGithubAppProvider', () => {
       false,
     )
     assert.equal((await check(200, {}, false)).result, false)
+    assert.match((await check(503, {})).error?.message ?? '', /answered 503.*fork check/u)
     assert.match((await check(429, {})).error?.message ?? '', /rate-limited/u)
     assert.match(
       (await check(200, { fork: true }, true, 403)).error?.message ?? '',
       /rate-limited|refused/u,
+    )
+    await assert.rejects(
+      providerFor({
+        calls: [],
+        fetchImpl: async () => {
+          throw new Error('ECONNRESET')
+        },
+      }).isForkOf!('alice', 'widget', ['acme/widget']),
+      /could not verify the fork relationship/u,
     )
   })
 
