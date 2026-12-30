@@ -1,5 +1,13 @@
 # gcb-host
 
+## 0.13.2
+
+### Patch Changes
+
+- [#209](https://github.com/code-vaults/git-credential-broker/pull/209) [`3dcd6ec`](https://github.com/code-vaults/git-credential-broker/commit/3dcd6ec1d5278a1d0e63677d69c7b454f3320ec2) Thanks [@JounQin](https://github.com/JounQin)! - fix: decide a public read before fork admission and treat unavailable visibility or fork checks as provider errors
+- Updated dependencies []:
+  - gcb-core@0.13.2
+
 ## 0.13.1
 
 ### Patch Changes
