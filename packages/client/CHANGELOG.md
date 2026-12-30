@@ -1,5 +1,12 @@
 # gcb-client
 
+## 0.13.1
+
+### Patch Changes
+
+- Updated dependencies [[`04412a0`](https://github.com/code-vaults/git-credential-broker/commit/04412a00a0622a49b3b537a81f9a4cd37498ef74)]:
+  - gcb-core@0.13.1
+
 ## 0.13.0
 
 ### Minor Changes
