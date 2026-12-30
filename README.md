@@ -877,16 +877,12 @@ that public exception rather than using a token that may reach private repositor
 action under `allowPublicRead` that runs with the app identity is decided by the public check before
 any fork inference: a verified public repository takes the public-read path, and a repository the
 public check refuses is denied as not public without consulting `allowFork`. A person identity still
-uses fork admission because public reads refuse `--as-user`. A 5xx visibility answer is an
-unavailable check and still falls back to fork admission, while a 404 or a non-public body is a
-confirmed refusal. Fork-inference outcomes without an error are cached per host and requested
-repository for 5 minutes and cleared on configuration reload; errors (including a 5xx or transport
-failure while verifying fork metadata) are never cached, and an in-flight result from before a
-reload neither populates nor reads the new policy's cache. An
-allowlisted repository or
-fork-admitted action that is not repository-optional keeps the ordinary app/person/host account
-path; repository-optional searches are not admitted by
-`allowFork`. Without the token, the socket route's app identity can still fall back to a
+uses fork admission because public reads refuse `--as-user`. A 5xx, unreadable body, or timeout from
+the public or fork check is an unavailable check, not a confirmed refusal: the public check falls
+back to fork admission, and fork metadata errors surface as a provider error. An allowlisted
+repository or fork-admitted action that is not repository-optional keeps the ordinary
+app/person/host account path; repository-optional searches are not admitted by `allowFork`.
+Without the token, the socket route's app identity can still fall back to a
 metadata-only installation token for repository-scoped reads; the host route does not admit
 `allowPublicRead`. Neither bare nor named `--as-user` can make a global search run. On GitHub
 Enterprise Server the public OAuth token cannot be used because `publicClientId` is

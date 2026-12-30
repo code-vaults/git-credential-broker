@@ -40,7 +40,7 @@ import {
 } from 'gcb-core'
 import type { ActionValues, AuditSink, BrokerConfig, Provider, WireResponse } from 'gcb-core'
 
-import { ForkInferenceCache, inferForkAction } from './fork-inference.ts'
+import { inferForkAction } from './fork-inference.ts'
 import { forkUrlFromOutput } from './gh.ts'
 import { parseProxy, withProxy, type ProxyChoice } from './http.ts'
 import { hostConfig, normalizeRepoPath, repoAllowed, reviewApproveDenied } from './policy.ts'
@@ -152,9 +152,6 @@ export function createRequestHandler(
   const { audit, log = () => {} } = options
   const state = options.state
   const actionTimes = new Map<string, number[]>()
-  const forkCache = new ForkInferenceCache()
-  let forkCacheConfig: unknown
-  let forkCacheProviders: unknown
 
   /** Consume one action slot for a host, or report that its rolling minute is full. */
   function actionRateLimited(host: string): boolean {
@@ -207,11 +204,6 @@ export function createRequestHandler(
   ): Promise<WireResponse> {
     // One request keeps the snapshot it started with, even if a reload lands mid-flight.
     const current = { config: state.config, providers: state.providers }
-    if (forkCacheConfig !== current.config || forkCacheProviders !== current.providers) {
-      forkCache.clear()
-      forkCacheConfig = current.config
-      forkCacheProviders = current.providers
-    }
     const auditEvent = auditEventFor(message['op'])
     const context: DecisionContext = {
       host: typeof message['host'] === 'string' ? message['host'] : null,
@@ -331,19 +323,11 @@ export function createRequestHandler(
 
     const allowedRepo = repo != null && repoAllowed(block.allow, repo.full)
     let forkPush = false
-    let publicAction = false
-    if (
+    const publicAction =
       repo != null &&
       message['op'] === 'action' &&
       block.allowPublicRead === true &&
-      typeof message['ghAction'] === 'string'
-    ) {
-      try {
-        publicAction = getGhAction(message['ghAction']).readOnly === true
-      } catch {
-        // The action branch reports the bad action name; this is only the allowlist test.
-      }
-    }
+      requestedSpec?.readOnly === true
     let publicChecked = false
     let publicCheckRepo: boolean | undefined
     let publicCheckError: unknown
@@ -374,20 +358,7 @@ export function createRequestHandler(
       provider.isForkOf != null &&
       publicCheckRepo === undefined
     ) {
-      const cacheKey = `${block.host}\u0000${repo.full}`
-      const cacheMatches =
-        forkCacheConfig === current.config && forkCacheProviders === current.providers
-      let inference = cacheMatches ? forkCache.get(cacheKey) : undefined
-      if (inference == null) {
-        inference = await inferForkAction(provider, block.allow, repo.full)
-        if (
-          cacheMatches &&
-          forkCacheConfig === current.config &&
-          forkCacheProviders === current.providers
-        ) {
-          forkCache.set(cacheKey, inference)
-        }
-      }
+      const inference = await inferForkAction(provider, block.allow, repo.full)
       forkAction = inference.fork
       forkCheckError = inference.error
     }

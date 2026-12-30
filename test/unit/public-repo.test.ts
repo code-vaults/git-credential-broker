@@ -189,20 +189,16 @@ describe('the unauthenticated public repository check', () => {
     )
   })
 
-  it('treats an unparseable body as not public', async () => {
+  it('treats an unparseable body as an unavailable check', async () => {
     const responseWithHtml = {
       ok: true,
       status: 200,
       headers: { get: () => null },
       text: async () => '<html>proxy error</html>',
     }
-    assert.equal(
-      await isPublicRepository(
-        async () => responseWithHtml,
-        'https://api.github.com',
-        'acme/widget',
-      ),
-      false,
+    await assert.rejects(
+      isPublicRepository(async () => responseWithHtml, 'https://api.github.com', 'acme/widget'),
+      /unreadable response.*public-repository check/u,
     )
   })
 

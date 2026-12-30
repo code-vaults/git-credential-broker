@@ -110,7 +110,9 @@ export async function isPublicRepository(
         const body = JSON.parse(text) as { private?: unknown } | null
         return body?.private === false
       } catch {
-        return false
+        throw new ProviderConfigError(
+          'GitHub returned an unreadable response during the public-repository check; retry later',
+        )
       }
     },
   )

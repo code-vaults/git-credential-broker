@@ -130,14 +130,11 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   action under `allowPublicRead` with the app identity is decided by the public check before any
   fork inference: a verified public repository takes the public-read path, and one the public check
   refuses is denied as not public without consulting `allowFork`; a person identity still needs fork
-  admission because public reads refuse `--as-user`. A 5xx visibility answer is an unavailable check
-  and still falls back to fork admission, while a 404 or a non-public body is a confirmed refusal.
-  Error-free fork-inference outcomes are cached per host and requested repository for 5 minutes and
-  cleared on configuration reload; errors (including a 5xx or transport failure while verifying fork
-  metadata) are never cached, and an in-flight result from before a reload neither populates nor
-  reads the new policy's cache. Repository-optional searches are not admitted by
-  `allowFork`, and repository creation (`repo:fork`) needs a direct allowlist entry rather than
-  lineage admission. The host route does not admit
+  admission because public reads refuse `--as-user`. A 5xx, unreadable body, or timeout from the
+  public or fork check is an unavailable check, not a confirmed refusal: the public check falls back
+  to fork admission, and fork metadata errors surface as a provider error. Repository-optional
+  searches are not admitted by `allowFork`, and repository creation (`repo:fork`) needs a direct
+  allowlist entry rather than lineage admission. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On
   GitHub Enterprise Server the public OAuth token cannot be used because `publicClientId` is
   `github.com`-only. A global search runs only with the public OAuth token; explicit
