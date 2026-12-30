@@ -880,7 +880,9 @@ public check refuses is denied as not public without consulting `allowFork`. A p
 uses fork admission because public reads refuse `--as-user`. A 5xx visibility answer is an
 unavailable check and still falls back to fork admission, while a 404 or a non-public body is a
 confirmed refusal. Fork-inference outcomes without an error are cached per host and requested
-repository for 5 minutes and cleared on configuration reload; errors are never cached. An
+repository for 5 minutes and cleared on configuration reload; errors (including a 5xx or transport
+failure while verifying fork metadata) are never cached, and an in-flight result from before a
+reload is not written to the new policy's cache. An
 allowlisted repository or
 fork-admitted action that is not repository-optional keeps the ordinary app/person/host account
 path; repository-optional searches are not admitted by

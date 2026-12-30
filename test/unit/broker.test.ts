@@ -33,6 +33,7 @@ const SECRET = 'unit-secret-value'
 interface Harness {
   handle(message: Record<string, unknown>): Promise<WireResponse>
   events: Array<Record<string, unknown>>
+  state: { config: BrokerConfig; providers: ReadonlyMap<string, Provider> }
 }
 
 /**
@@ -84,7 +85,8 @@ function makeHarness(
   const providers = new Map<string, Provider>([
     [HOST, providerOverride ?? createStaticProvider({ host: HOST, cfg: block })],
   ])
-  return { handle: createRequestHandler({ audit, state: { config, providers } }), events }
+  const state = { config, providers }
+  return { handle: createRequestHandler({ audit, state }), events, state }
 }
 
 /** A well-formed request for the allowlisted repository. */
@@ -1424,6 +1426,70 @@ describe('broker actions', () => {
       assert.equal(response.code, CODES.REPO_NOT_ALLOWED)
     }
     assert.equal(forkChecks, 1)
+  })
+
+  it('does not let a stale in-flight fork check populate the cache after a reload', async () => {
+    let releaseOld!: (value: boolean) => void
+    let notifyStarted!: () => void
+    const started = new Promise<void>(resolve => {
+      notifyStarted = resolve
+    })
+    const oldProvider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: () => {
+        notifyStarted()
+        return new Promise<boolean>(resolve => {
+          releaseOld = resolve
+        })
+      },
+      isPublicRepository: async () => false,
+      runAction: async () => {
+        throw new Error('the action must not run')
+      },
+    }
+    let newChecks = 0
+    const newProvider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        newChecks += 1
+        return false
+      },
+      isPublicRepository: async () => false,
+      runAction: async () => {
+        throw new Error('the action must not run')
+      },
+    }
+    const harness = makeHarness(['alice/widget'], oldProvider, null, { allowFork: true })
+    const request = {
+      op: 'action',
+      host: HOST,
+      path: 'acme/public',
+      ghAction: 'pr:view',
+      values: { number: 7 },
+      identity: 'user',
+    }
+    const oldResponse = harness.handle(request)
+    await started
+    harness.state.config = {
+      ...harness.state.config,
+      hosts: {
+        [HOST]: {
+          ...harness.state.config.hosts[HOST]!,
+          allow: ['bob/widget'],
+        },
+      },
+    }
+    harness.state.providers = new Map([[HOST, newProvider]])
+    const fresh = await harness.handle(request)
+    assert.equal(fresh.code, CODES.REPO_NOT_ALLOWED)
+    assert.equal(newChecks, 1)
+    releaseOld(true)
+    await oldResponse
+    const cached = await harness.handle(request)
+    assert.equal(cached.code, CODES.REPO_NOT_ALLOWED)
+    assert.equal(newChecks, 1)
   })
 
   it('does not let a fork credential opt-in authorize catalog actions', async () => {

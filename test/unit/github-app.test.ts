@@ -895,10 +895,20 @@ describe('createGithubAppProvider', () => {
       false,
     )
     assert.equal((await check(200, {}, false)).result, false)
+    assert.match((await check(503, {})).error?.message ?? '', /answered 503.*fork check/u)
     assert.match((await check(429, {})).error?.message ?? '', /rate-limited/u)
     assert.match(
       (await check(200, { fork: true }, true, 403)).error?.message ?? '',
       /rate-limited|refused/u,
+    )
+    await assert.rejects(
+      providerFor({
+        calls: [],
+        fetchImpl: async () => {
+          throw new Error('ECONNRESET')
+        },
+      }).isForkOf!('alice', 'widget', ['acme/widget']),
+      /could not verify the fork relationship/u,
     )
   })
 

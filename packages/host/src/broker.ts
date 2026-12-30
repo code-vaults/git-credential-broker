@@ -378,7 +378,9 @@ export function createRequestHandler(
       let inference = forkCache.get(cacheKey)
       if (inference == null) {
         inference = await inferForkAction(provider, block.allow, repo.full)
-        forkCache.set(cacheKey, inference)
+        if (forkCacheConfig === current.config && forkCacheProviders === current.providers) {
+          forkCache.set(cacheKey, inference)
+        }
       }
       forkAction = inference.fork
       forkCheckError = inference.error
