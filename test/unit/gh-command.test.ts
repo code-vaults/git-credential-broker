@@ -234,22 +234,6 @@ describe('gcb gh', () => {
     assert.match(result.stderr, /--socket is the app broker route/u)
   })
 
-  it('rejects built-in pr review conflicts before reading stdin', async () => {
-    const result = await runClientWithOpenStdin([
-      'pr',
-      '--approve',
-      '--request-changes',
-      '--body-file',
-      '-',
-      '--number',
-      '7',
-      '--repo',
-      'acme/widget',
-    ])
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /exactly one of/u)
-  })
-
   it('rejects an invalid login before reading stdin', async () => {
     const result = await runClientWithOpenStdin([
       'gh',
@@ -284,17 +268,19 @@ describe('gcb gh', () => {
     assert.match(result.stderr, /exactly one of/u)
   })
 
-  it('rejects an empty resolve id before reading stdin', async () => {
+  it('rejects a missing required positional before reading stdin', async () => {
     const result = await runClientWithOpenStdin([
+      'gh',
       'pr',
-      '--resolve=',
+      'reply',
+      '7',
       '--body-file',
       '-',
       '--repo',
       'acme/widget',
     ])
     assert.equal(result.status, 1)
-    assert.match(result.stderr, /--resolve needs/u)
+    assert.match(result.stderr, /needs comment/u)
   })
 
   it('refuses --body together with --body-file', async () => {
@@ -567,19 +553,7 @@ describe('gcb gh', () => {
     assert.equal(login.status, 1)
     assert.match(login.stderr, /no host broker is watching/u)
 
-    const unsupported = await runGhCli([
-      'pr',
-      'create',
-      '--head',
-      'h',
-      '--title',
-      't',
-      '--body',
-      'b',
-      '--as-user',
-      '--repo',
-      'acme/widget',
-    ])
+    const unsupported = await runGhCli(['pr', 'close', '7', '--as-user', '--repo', 'acme/widget'])
     assert.equal(unsupported.status, 1)
     assert.match(unsupported.stderr, /does not support --as-user/u)
   })
@@ -1133,8 +1107,8 @@ describe('gcb gh', () => {
     }
   })
 
-  it('keeps the pr unreachable exit code', async () => {
-    const result = await runClient([
+  it('exits 1 when a gh pr action cannot reach the broker', async () => {
+    const result = await runGhCli([
       'pr',
       'view',
       '7',
@@ -1143,7 +1117,7 @@ describe('gcb gh', () => {
       '--socket',
       '/nonexistent',
     ])
-    assert.equal(result.status, 3)
+    assert.equal(result.status, 1)
     assert.match(result.stderr, /unreachable/)
   })
 

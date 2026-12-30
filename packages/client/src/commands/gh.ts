@@ -236,12 +236,6 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
   }
 }
 
-/** Whether a catalogued action's argv carries either --as-user form, in option position. */
-export function actionHasAsUser(actionName: string, rawRest: readonly string[]): boolean {
-  const scan = scanActionArgs(getGhAction(actionName), rawRest)
-  return scan.asUser || scan.account != null
-}
-
 /** Whether a catalogued action's argv asks for help, using the same scan. */
 export function actionHelpRequested(actionName: string, rawRest: readonly string[]): boolean {
   try {
@@ -283,11 +277,14 @@ finishes.`
  *
  * @param argv - Arguments after `gh`.
  * @returns The process exit code: 0 success, 1 refusal, and the requested unreachable code (1 by
- *   default; `pr` passes 3 for runPr's contract).
+ *   default).
  */
 export async function runGh(
   argv: readonly string[],
-  options: { readonly unreachableExitCode?: number; readonly identity?: 'app' | 'user' } = {},
+  options: {
+    readonly unreachableExitCode?: number
+    readonly identity?: 'app' | 'user'
+  } = {},
 ): Promise<number> {
   if (argv.length === 0) {
     say(GH_USAGE)

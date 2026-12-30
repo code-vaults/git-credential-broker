@@ -25,7 +25,7 @@ Commands
   doctor       Report config digest, last reload and socket state
   authorize    Authorize this app once for person-authored pull requests
 
-Client commands such as setup/probe/logs/pr are in gcb-client.`
+Client commands such as setup/probe/logs/push/gh are in gcb-client.`
 
 async function run(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv

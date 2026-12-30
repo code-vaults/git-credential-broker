@@ -1,4 +1,4 @@
-/** The client-side identity flags: the bare/value conflict. */
+/** The client-side identity flags for catalogued pull-request actions. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -30,6 +30,8 @@ async function listen(
       socket.end(
         JSON.stringify({
           ok: true,
+          stdout: '',
+          exitCode: 0,
           prNumber: 7,
           prUrl: 'https://example.test/pull/7',
           prStatus: 'resolved',
@@ -49,7 +51,7 @@ function checkout(): { root: string; cleanup: () => void } {
   return { root, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) }
 }
 
-describe('gcb pr identity flags', () => {
+describe('gcb gh pr identity flags', () => {
   it('refuses a bare --as-user together with a login, in every spelling', async () => {
     const repo = checkout()
     try {
@@ -65,19 +67,23 @@ describe('gcb pr identity flags', () => {
           [
             '--conditions=development',
             CLIENT_BIN,
+            'gh',
             'pr',
+            'create',
             '--repo',
             'acme/widget',
             '--head',
             'feat/x',
             '--title',
             't',
+            '--body',
+            'b',
             ...spelling,
           ],
           { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         assert.equal(result.status, 1, spelling.join(' '))
-        assert.match(result.stderr, /cannot be both bare and given a login/u)
+        assert.match(result.stderr, /--as-user may be given once/u)
         assert.equal(
           fs.existsSync(path.join(repo.root, '.git', 'gcb', 'host-broker')),
           false,
@@ -93,34 +99,36 @@ describe('gcb pr identity flags', () => {
     const repo = checkout()
     const socketPath = path.join(repo.root, 'broker.sock')
     try {
-      const cases: [readonly string[], string][] = [
-        [[], 'app'],
-        [['--as-user'], 'user'],
-        [['--resolve', 'T1'], 'user'],
+      const create = [
+        'pr',
+        'create',
+        '--repo',
+        'acme/widget',
+        '--head',
+        'feat/x',
+        '--title',
+        't',
+        '--body',
+        'b',
       ]
-      for (const [extra, expected] of cases) {
+      const cases: [readonly string[], string | undefined][] = [
+        [create, undefined],
+        [[...create, '--as-user'], 'user'],
+        [['pr', 'resolve', 'T1', '--as-user', '--repo', 'acme/widget'], 'user'],
+      ]
+      for (const [args, expected] of cases) {
         let seen: unknown
         const server = await listen(socketPath, request => {
           seen = request['identity']
         })
         const result = await tryRunAsync(
           process.execPath,
-          [
-            '--conditions=development',
-            CLIENT_BIN,
-            'pr',
-            '--repo',
-            'acme/widget',
-            ...(extra.includes('--resolve') ? [] : ['--head', 'feat/x', '--title', 't']),
-            '--socket',
-            socketPath,
-            ...extra,
-          ],
+          ['--conditions=development', CLIENT_BIN, 'gh', ...args, '--socket', socketPath],
           { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         await new Promise<void>(resolve => server.close(() => resolve()))
-        assert.equal(result.status, 0, extra.join(' ') + '\n' + result.stderr)
-        assert.equal(seen, expected, extra.join(' '))
+        assert.equal(result.status, 0, args.join(' ') + '\n' + result.stderr)
+        assert.equal(seen, expected, args.join(' '))
       }
     } finally {
       repo.cleanup()
@@ -136,6 +144,7 @@ describe('gcb pr identity flags', () => {
           [
             '--conditions=development',
             CLIENT_BIN,
+            'gh',
             'pr',
             'create',
             spelling,
@@ -145,6 +154,8 @@ describe('gcb pr identity flags', () => {
             'feat/x',
             '--title',
             't',
+            '--body',
+            'b',
           ],
           { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
@@ -156,37 +167,7 @@ describe('gcb pr identity flags', () => {
     }
   })
 
-  it('refuses --host other than github.com when --repo is explicit', async () => {
-    const repo = checkout()
-    try {
-      const result = await tryRunAsync(
-        process.execPath,
-        [
-          '--conditions=development',
-          CLIENT_BIN,
-          'pr',
-          'create',
-          '--as-user',
-          'alice',
-          '--host',
-          'ghe.example',
-          '--repo',
-          'acme/widget',
-          '--head',
-          'feat/x',
-          '--title',
-          't',
-        ],
-        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
-      )
-      assert.equal(result.status, 1)
-      assert.match(result.stderr, /only targets github\.com/)
-    } finally {
-      repo.cleanup()
-    }
-  })
-
-  it('keeps pr create without as-user on the catalog', async () => {
+  it('creates a pull request with the app identity', async () => {
     const repo = checkout()
     const socketPath = path.join(repo.root, 'broker.sock')
     try {
@@ -203,6 +184,7 @@ describe('gcb pr identity flags', () => {
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
           'create',
           '--repo',
@@ -223,7 +205,7 @@ describe('gcb pr identity flags', () => {
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)
       assert.equal(seen['ghAction'], 'pr:create')
-      assert.ok(seen['identity'] === undefined || seen['identity'] === 'app')
+      assert.equal(seen['identity'], undefined)
     } finally {
       repo.cleanup()
     }
@@ -233,15 +215,55 @@ describe('gcb pr identity flags', () => {
     const repo = checkout()
     const socketPath = path.join(repo.root, 'broker.sock')
     try {
-      const cases: readonly string[][] = [
-        ['--edit', '123', '--body', 'fixed'],
-        ['--number', '7', '--comment', '--file', 'a.ts', '--line', '1', '--body', 'note'],
-        ['--number', '7', '--approve'],
-        ['--number', '7', '--review-comment', '--body=--approve'],
-        ['--number', '7', '--review-comment', '--body', '--help'],
-        ['--number', '7', '--title', 'fixed'],
+      const cases: readonly {
+        readonly args: readonly string[]
+        readonly action: string
+        readonly values: Record<string, unknown>
+      }[] = [
+        {
+          args: ['pr', 'review-comment-edit', '123', '--body', 'fixed'],
+          action: 'pr:review-comment-edit',
+          values: { comment: '123', body: 'fixed' },
+        },
+        {
+          args: [
+            'pr',
+            'review-comment',
+            '7',
+            '--file',
+            'a.ts',
+            '--line',
+            '1',
+            '--side',
+            'RIGHT',
+            '--body',
+            'note',
+          ],
+          action: 'pr:review-comment',
+          values: { number: '7', file: 'a.ts', line: '1', side: 'RIGHT', body: 'note' },
+        },
+        {
+          args: ['pr', 'review', '7', '--approve'],
+          action: 'pr:review',
+          values: { number: '7', approve: true },
+        },
+        {
+          args: ['pr', 'review', '7', '--comment', '--body=--approve'],
+          action: 'pr:review',
+          values: { number: '7', comment: true, body: '--approve' },
+        },
+        {
+          args: ['pr', 'review', '7', '--comment', '--body', '--help'],
+          action: 'pr:review',
+          values: { number: '7', comment: true, body: '--help' },
+        },
+        {
+          args: ['pr', 'edit', '7', '--title', 'fixed'],
+          action: 'pr:edit',
+          values: { number: '7', title: 'fixed' },
+        },
       ]
-      for (const extra of cases) {
+      for (const testCase of cases) {
         let seen: Record<string, unknown> = {}
         const server = await listen(
           socketPath,
@@ -255,33 +277,21 @@ describe('gcb pr identity flags', () => {
           [
             '--conditions=development',
             CLIENT_BIN,
-            'pr',
+            'gh',
+            ...testCase.args,
             '--as-user',
             '--repo',
             'acme/widget',
             '--socket',
             socketPath,
-            ...extra,
           ],
           { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
         await new Promise<void>(resolve => server.close(() => resolve()))
-        assert.equal(result.status, 0, extra.join(' '))
-        assert.equal(seen['identity'], 'user', extra.join(' '))
-        if (extra.includes('--approve')) {
-          assert.equal(seen['ghAction'], 'pr:review')
-          assert.deepEqual(seen['values'], { number: '7', approve: true })
-        }
-        if (extra.includes('--body=--approve')) {
-          assert.equal((seen['values'] as Record<string, unknown>)['body'], '--approve')
-        }
-        if (extra.at(-1) === '--help') {
-          assert.equal((seen['values'] as Record<string, unknown>)['body'], '--help')
-        }
-        if (extra.includes('--title')) {
-          assert.equal(seen['ghAction'], 'pr:edit')
-          assert.equal((seen['values'] as Record<string, unknown>)['title'], 'fixed')
-        }
+        assert.equal(result.status, 0, testCase.args.join(' '))
+        assert.equal(seen['identity'], 'user', testCase.args.join(' '))
+        assert.equal(seen['ghAction'], testCase.action, testCase.args.join(' '))
+        assert.deepEqual(seen['values'], testCase.values, testCase.args.join(' '))
       }
     } finally {
       repo.cleanup()
@@ -292,21 +302,21 @@ describe('gcb pr identity flags', () => {
     const repo = checkout()
     const dir = channelDir(path.join(repo.root, '.git'))
     try {
-      writeHostBroker(dir, { pid: process.pid, kinds: ['reply'] })
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
       const pending = tryRunAsync(
         process.execPath,
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--as-user',
-          'alice',
-          '--number',
+          'reply',
           '7',
-          '--reply-to',
           '123',
           '--body',
           'a reply',
+          '--as-user',
+          'alice',
           '--repo',
           'acme/widget',
         ],
@@ -321,20 +331,20 @@ describe('gcb pr identity flags', () => {
         }
       }
       assert.ok(request, 'the request reached the host broker')
-      assert.equal(request?.kind, 'reply')
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.kind === 'action' ? request.action : undefined, 'pr:reply')
       assert.equal(request?.account, 'alice')
       assert.equal(request?.repo, 'acme/widget')
-      assert.equal(request?.number, 7)
-      assert.equal(request?.commentId, 123)
-      assert.equal(request?.body, 'a reply')
-      const [id] = listRequests(dir)
-      writeResult(dir, id as string, {
-        number: 7,
-        url: 'https://github.com/acme/widget/pull/7#discussion_r1',
+      assert.deepEqual(request?.kind === 'action' ? request.values : undefined, {
+        number: '7',
+        comment: '123',
+        body: 'a reply',
       })
+      const [id] = listRequests(dir)
+      writeResult(dir, id as string, { stdout: 'replied\n', stderr: '', code: 0 })
       const result = await pending
       assert.equal(result.status, 0)
-      assert.match(result.stdout, /replied on #7 as alice/)
+      assert.equal(result.stdout, 'replied\n')
     } finally {
       repo.cleanup()
     }
@@ -344,12 +354,13 @@ describe('gcb pr identity flags', () => {
     const repo = checkout()
     const dir = channelDir(path.join(repo.root, '.git'))
     try {
-      writeHostBroker(dir, { pid: process.pid, kinds: ['pull-request'] })
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
       const pending = tryRunAsync(
         process.execPath,
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
           'create',
           '--as-user',
@@ -360,6 +371,8 @@ describe('gcb pr identity flags', () => {
           'feat/x',
           '--title',
           'a title',
+          '--body',
+          'a body',
         ],
         { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
@@ -373,8 +386,15 @@ describe('gcb pr identity flags', () => {
         }
       }
       assert.ok(request, 'the request reached the host broker')
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.kind === 'action' ? request.action : undefined, 'pr:create')
       assert.equal(request?.repo, 'acme/widget')
-      writeResult(dir, id as string, { number: 7, url: 'https://github.com/acme/widget/pull/7' })
+      assert.deepEqual(request?.kind === 'action' ? request.values : undefined, {
+        head: 'feat/x',
+        title: 'a title',
+        body: 'a body',
+      })
+      writeResult(dir, id as string, { stdout: '', stderr: '', code: 0 })
       const result = await pending
       assert.equal(result.status, 0)
     } finally {
@@ -382,7 +402,7 @@ describe('gcb pr identity flags', () => {
     }
   })
 
-  it('does not turn a checkout-derived repo into an explicit one', async () => {
+  it('sends the checkout-derived repo with a host action', async () => {
     const repo = checkout()
     execFileSync('git', ['init', '-q'], { cwd: repo.root })
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/widget.git'], {
@@ -390,12 +410,13 @@ describe('gcb pr identity flags', () => {
     })
     const dir = channelDir(path.join(repo.root, '.git'))
     try {
-      writeHostBroker(dir, { pid: process.pid, kinds: ['pull-request'] })
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
       const pending = tryRunAsync(
         process.execPath,
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
           'create',
           '--as-user',
@@ -404,6 +425,8 @@ describe('gcb pr identity flags', () => {
           'feat/x',
           '--title',
           'a title',
+          '--body',
+          'a body',
         ],
         { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
@@ -417,8 +440,9 @@ describe('gcb pr identity flags', () => {
         }
       }
       assert.ok(request, 'the request reached the host broker')
-      assert.equal(request?.repo, undefined)
-      writeResult(dir, id as string, { number: 7, url: 'https://github.com/acme/widget/pull/7' })
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.repo, 'acme/widget')
+      writeResult(dir, id as string, { stdout: '', stderr: '', code: 0 })
       const result = await pending
       assert.equal(result.status, 0)
     } finally {
@@ -430,20 +454,21 @@ describe('gcb pr identity flags', () => {
     const repo = checkout()
     const dir = channelDir(path.join(repo.root, '.git'))
     try {
-      writeHostBroker(dir, { pid: process.pid, kinds: ['review'] })
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
       const pending = tryRunAsync(
         process.execPath,
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--as-user',
-          'alice',
-          '--number',
+          'review',
           '7',
-          '--review-comment',
+          '--comment',
           '--body',
           'looks good',
+          '--as-user',
+          'alice',
           '--repo',
           'acme/widget',
         ],
@@ -459,17 +484,18 @@ describe('gcb pr identity flags', () => {
         }
       }
       assert.ok(request, 'the review reached the host broker')
-      assert.equal(request?.kind, 'review')
-      assert.equal(request?.event, 'comment')
-      assert.equal(request?.body, 'looks good')
-      assert.equal(request?.number, 7)
-      writeResult(dir, id as string, {
-        number: 7,
-        url: 'https://github.com/acme/widget/pull/7#pullrequestreview-9',
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.kind === 'action' ? request.action : undefined, 'pr:review')
+      assert.equal(request?.repo, 'acme/widget')
+      assert.deepEqual(request?.kind === 'action' ? request.values : undefined, {
+        number: '7',
+        comment: true,
+        body: 'looks good',
       })
+      writeResult(dir, id as string, { stdout: 'reviewed\n', stderr: '', code: 0 })
       const result = await pending
       assert.equal(result.status, 0)
-      assert.match(result.stdout, /submitted comment review on #7 as alice/u)
+      assert.equal(result.stdout, 'reviewed\n')
     } finally {
       repo.cleanup()
     }
@@ -479,19 +505,20 @@ describe('gcb pr identity flags', () => {
     const repo = checkout()
     const dir = channelDir(path.join(repo.root, '.git'))
     try {
-      writeHostBroker(dir, { pid: process.pid, kinds: ['edit'] })
+      writeHostBroker(dir, { pid: process.pid, kinds: ['action'] })
       const pending = tryRunAsync(
         process.execPath,
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--as-user',
-          'alice',
-          '--number',
+          'edit',
           '7',
           '--title',
           'fixed',
+          '--as-user',
+          'alice',
           '--repo',
           'acme/widget',
         ],
@@ -507,12 +534,16 @@ describe('gcb pr identity flags', () => {
         }
       }
       assert.ok(request, 'the edit reached the host broker')
-      assert.equal(request?.kind, 'edit')
-      assert.equal(request?.title, 'fixed')
-      writeResult(dir, id as string, { number: 7, url: 'https://github.com/acme/widget/pull/7' })
+      assert.equal(request?.kind, 'action')
+      assert.equal(request?.kind === 'action' ? request.action : undefined, 'pr:edit')
+      assert.deepEqual(request?.kind === 'action' ? request.values : undefined, {
+        number: '7',
+        title: 'fixed',
+      })
+      writeResult(dir, id as string, { stdout: 'edited\n', stderr: '', code: 0 })
       const result = await pending
       assert.equal(result.status, 0)
-      assert.match(result.stdout, /edited #7 as alice/u)
+      assert.equal(result.stdout, 'edited\n')
     } finally {
       repo.cleanup()
     }
@@ -521,26 +552,28 @@ describe('gcb pr identity flags', () => {
   it('treats -h in a title or body-file position as help', async () => {
     const repo = checkout()
     try {
-      for (const flag of ['--title', '--body-file']) {
+      for (const args of [
+        ['pr', 'edit', '7', '--as-user', 'alice', '--title', '-h', '--repo', 'acme/widget'],
+        [
+          'pr',
+          'review',
+          '7',
+          '--as-user',
+          'alice',
+          '--comment',
+          '--body-file',
+          '-h',
+          '--repo',
+          'acme/widget',
+        ],
+      ]) {
         const result = await tryRunAsync(
           process.execPath,
-          [
-            '--conditions=development',
-            CLIENT_BIN,
-            'pr',
-            '--as-user',
-            'alice',
-            '--number',
-            '7',
-            flag,
-            '-h',
-            '--repo',
-            'acme/widget',
-          ],
+          ['--conditions=development', CLIENT_BIN, 'gh', ...args],
           { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
         )
-        assert.equal(result.status, 0, flag)
-        assert.match(result.stdout, /Usage: gcb pr/u)
+        assert.equal(result.status, 0, args.join(' '))
+        assert.match(result.stdout, /Usage: gcb gh/u)
       }
     } finally {
       repo.cleanup()
@@ -555,10 +588,11 @@ describe('gcb pr identity flags', () => {
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--as-user',
-          '--number',
+          'review',
           '7',
+          '--as-user',
           '--approve',
           '--body',
           '--repo',
@@ -574,13 +608,17 @@ describe('gcb pr identity flags', () => {
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
+          'create',
           '--as-user',
           'alice',
-          '--number',
-          '7',
+          '--head',
+          'feat/x',
           '--title',
           't',
+          '--body',
+          'b',
           '--base',
           '--repo',
           'acme/widget',
@@ -602,24 +640,30 @@ describe('gcb pr identity flags', () => {
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--as-user',
-          '--number',
+          'review-comment',
           '7',
-          '--review-comment',
+          '--as-user',
+          '--file',
+          'a.ts',
+          '--line',
+          '1',
+          '--side',
+          'RIGHT',
           '--repo',
           'acme/widget',
         ],
         { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
       )
       assert.equal(result.status, 1)
-      assert.match(result.stderr, /review-comment needs --body or --body-file/u)
+      assert.match(result.stderr, /gcb gh pr review-comment needs --body/u)
     } finally {
       repo.cleanup()
     }
   })
 
-  it('keeps a plain reply on the app identity', async () => {
+  it('sends a plain reply on the app identity', async () => {
     const repo = checkout()
     const socketPath = path.join(repo.root, 'broker.sock')
     try {
@@ -632,10 +676,10 @@ describe('gcb pr identity flags', () => {
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--number',
+          'reply',
           '7',
-          '--reply-to',
           '123',
           '--body',
           'a reply',
@@ -648,7 +692,7 @@ describe('gcb pr identity flags', () => {
       )
       await new Promise<void>(resolve => server.close(() => resolve()))
       assert.equal(result.status, 0)
-      assert.equal(seen['identity'], 'app')
+      assert.equal(seen['identity'], undefined)
     } finally {
       repo.cleanup()
     }
@@ -667,10 +711,10 @@ describe('gcb pr identity flags', () => {
         [
           '--conditions=development',
           CLIENT_BIN,
+          'gh',
           'pr',
-          '--number',
+          'reply',
           '7',
-          '--reply-to',
           '123',
           '--body',
           'a reply',
@@ -690,36 +734,21 @@ describe('gcb pr identity flags', () => {
     }
   })
 
-  it('accepts pr create --as-user as the lifecycle spelling', async () => {
+  it('does not accept the removed flat lifecycle flags', async () => {
     const repo = checkout()
-    const socketPath = path.join(repo.root, 'broker.sock')
     try {
-      let seen: unknown
-      const server = await listen(socketPath, request => {
-        seen = request['identity']
-      })
-      const result = await tryRunAsync(
-        process.execPath,
-        [
-          '--conditions=development',
-          CLIENT_BIN,
-          'pr',
-          'create',
-          '--as-user',
-          '--repo',
-          'acme/widget',
-          '--head',
-          'feat/x',
-          '--title',
-          't',
-          '--socket',
-          socketPath,
-        ],
-        { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
-      )
-      await new Promise<void>(resolve => server.close(() => resolve()))
-      assert.equal(result.status, 0)
-      assert.equal(seen, 'user')
+      for (const args of [
+        ['--as-user', '--repo', 'acme/widget', '--head', 'feat/x', '--title', 't', '--body', 'b'],
+        ['--number', '1', '--approve', '--repo', 'acme/widget'],
+      ]) {
+        const result = await tryRunAsync(
+          process.execPath,
+          ['--conditions=development', CLIENT_BIN, 'gh', 'pr', ...args],
+          { cwd: repo.root, env: clientEnv(), timeoutMs: 5_000 },
+        )
+        assert.equal(result.status, 1, args.join(' '))
+        assert.match(result.stderr, /unknown gh action "pr:--/u, args.join(' '))
+      }
     } finally {
       repo.cleanup()
     }

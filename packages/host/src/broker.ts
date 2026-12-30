@@ -837,7 +837,7 @@ export function createRequestHandler(
         return denyPullRequest(
           CODES.BAD_REQUEST,
           'bad threadId',
-          'resolving needs the id of the thread, which --threads prints',
+          'resolving needs the id of the thread, which gcb gh pr threads prints',
         )
       }
       if (

@@ -318,8 +318,9 @@ describe('the primary dispatch seam', () => {
 
   it('does not let a bad primary block person or host routes', async () => {
     for (const args of [
-      ['pr', '--number', '1', '--approve', '--repo', 'acme/widget'],
+      ['gh', 'pr', 'review', '1', '--approve', '--repo', 'acme/widget'],
       [
+        'gh',
         'pr',
         'create',
         '--as-user',
@@ -384,26 +385,26 @@ describe('the primary dispatch seam', () => {
   })
 
   it('does not treat an -as-user title as the create identity', async () => {
-    const result = await tryRunAsync(
-      process.execPath,
-      [
-        '--conditions=development',
-        CLIENT_BIN,
-        'pr',
-        'create',
-        '--title',
-        '-as-user',
-        '--body',
-        'b',
-        '--head',
-        'h',
-        '--repo',
-        'acme/widget',
-      ],
-      { env: clientEnv({ GCB_PRIMARY: 'glab' }), timeoutMs: 5_000 },
-    )
+    const result = await tryRunAsync(process.execPath, [
+      '--conditions=development',
+      CLIENT_BIN,
+      'gh',
+      'pr',
+      'create',
+      '--title',
+      '-as-user',
+      '--body',
+      'b',
+      '--head',
+      'h',
+      '--repo',
+      'acme/widget',
+      '--socket',
+      '/definitely/not/here.sock',
+    ])
     assert.equal(result.status, 1)
-    assert.match(result.stderr, /unsupported primary "glab"/u)
+    assert.doesNotMatch(result.stderr, /--as-user/u)
+    assert.match(result.stderr, /unreachable|cannot reach/u)
   })
 
   it('fails closed for an unsupported configured primary', async () => {

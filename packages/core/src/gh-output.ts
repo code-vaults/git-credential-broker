@@ -6,6 +6,7 @@
  */
 import { getGhAction, type ActionValues } from './actions.ts'
 import { shapePrInspectOutput } from './pr-inspect.ts'
+import { shapePrStatusOutput, shapePrThreadsOutput } from './pr-review.ts'
 
 /**
  * Shape one successful action's stdout.
@@ -29,5 +30,9 @@ export function shapeGhActionOutput(
       return stdout
     case 'pr-inspect':
       return shapePrInspectOutput(stdout, values['brief'] === true, allowRelatedRepository)
+    case 'pr-threads':
+      return shapePrThreadsOutput(stdout)
+    case 'pr-status':
+      return shapePrStatusOutput(stdout)
   }
 }

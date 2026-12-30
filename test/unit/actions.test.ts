@@ -34,6 +34,12 @@ describe('gh action catalog', () => {
       'pr:review',
       'pr:review-edit',
       'pr:review-by-id',
+      'pr:threads',
+      'pr:status-report',
+      'pr:review-comment',
+      'pr:reply',
+      'pr:review-comment-edit',
+      'pr:resolve',
       'discussion:create',
       'discussion:edit',
       'discussion:list',
@@ -1048,6 +1054,22 @@ describe('buildGhArgv', () => {
     assert.throws(
       () => buildGhArgv('issue:comment', { number: 7, body: false }, 'acme/widget', '/tmp/body'),
       /body must be a string/u,
+    )
+  })
+
+  it('validates a review comment side against GitHub values', () => {
+    const values = {
+      number: 7,
+      file: 'src/a.ts',
+      line: 4,
+      body: 'a note',
+    }
+    assert.throws(
+      () => buildGhArgv('pr:review-comment', { ...values, side: 'middle' }, 'acme/widget'),
+      /--side must be one of left, right/u,
+    )
+    assert.doesNotThrow(() =>
+      buildGhArgv('pr:review-comment', { ...values, side: 'LEFT' }, 'acme/widget'),
     )
   })
 

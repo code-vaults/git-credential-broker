@@ -17,8 +17,8 @@ had reached 549 lines mostly by accumulating rationale; it is not the place for 
 The action/CLI redesign (host-side `gh`, `gcb gh`, host-user delegation) is **underway**. YAML
 configuration and the three-package split are implemented. The typed action catalog and
 `gcb gh` broker/client path are present; the executor exists but several Phase 2 items remain
-incomplete. The root `Dockerfile` builds the client and host image stages, and the old `pr`/`logs`
-commands are not removed yet. The Phase 2 design note is in
+incomplete. The root `Dockerfile` builds the client and host image stages; `gcb logs` remains a
+client entry point backed by the provider job-log capability. The Phase 2 design note is in
 `.agents/notes/proposed/architecture/2026-10-25-host-side-gh.md`. [`ROADMAP.md`](ROADMAP.md) is authoritative for the target and the order; this file
 describes the current tree, which is the last green baseline. Do not
 implement a later phase to unblock an earlier one without updating the roadmap first. The target
@@ -99,14 +99,16 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   including `gcb issue`, `gcb run`, `gcb discussion`, `gcb repo` and `gcb search` — are shorthands
   through that same adapter, and only the domains the selected primary declares are accepted. A
   native domain forwards catalogued subcommands it does not handle itself (for example
-  `gcb pr view ...`) only when the selected primary declares its domain. `gcb gh` is the explicit
-  `gh` route and does not consult the selected primary; it accepts bare `--as-user` for `appUser`
+  `gcb pr view ...`) only when the selected primary declares its domain; top-level `gcb pr` is only
+  that shorthand. `gcb gh` is the explicit `gh` route and does not consult the selected primary;
+  its `pr` domain is written with catalogued subcommands (`gcb gh pr create`, `gcb gh pr threads 7`,
+  and so on), not the removed flat `--number`/`--reply-to` spelling. It accepts bare `--as-user` for `appUser`
   actions and `--as-user <login>`
   for a catalogued host action; the latter stays a typed, allowlisted request, never raw argv.
   Top-level `gcb --help` lists the selected primary's declared domains; only the gh catalog expands
   them with `GH_ACTIONS` subcommands.
   `actions.<name>.deny` and `pr:review`'s `denyApprove` list are enforced before dispatch on both
-  broker routes, including the host's flag-only review path; `denyApprove` matches repository
+  broker routes, including the host's review path; `denyApprove` matches repository
   patterns and refuses only the `approve` event, leaving `--request-changes` and `--comment`. An
   older broker that predates `denyApprove` ignores the field, so both processes must be upgraded
   before relying on it.
@@ -299,10 +301,10 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   commits authenticate the signer, not the checkout.
 
 - **Open a pull request; the agent opens it, and can close or update it.**
-  `gcb pr` covers most of the lifecycle: `--head`/`--base`/`--title` to open,
-  `--number` with none of the acting flags (which updates the title, body or base). Closing is the
-  catalogued `pr:close` action: `gcb pr close <number>` (or `gcb gh pr close`); the old
-  `--close` flag is not accepted.
+  `gcb gh pr` covers most of the lifecycle as catalogued subcommands: `gcb gh pr create` opens,
+  `gcb gh pr edit <number>` updates the title, body or base, `gcb gh pr review <number>` submits a
+  review, and so on. Closing is the catalogued `pr:close` action: `gcb gh pr close <number>` (or
+  its primary shorthand `gcb pr close <number>`); the removed `--close` flag is not accepted.
   The broker performs each action without the token leaving it, and prints the number, the URL and
   the state.
 
@@ -316,16 +318,16 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
 
 - **A pull request authored by the app is one automated reviewers may skip, so a person can be the
   author instead — through the broker's authorized user token, or through the host broker.**
-  Opening a pull request is a person action: use `gcb pr create --as-user` (broker's authorized
-  person) by default, or `pr create --as-user <login>` for a specific host account; the latter writes
+  Opening a pull request is a person action: use `gcb gh pr create --as-user` (broker's authorized
+  person) by default, or `gcb gh pr create --as-user <login>` for a specific host account; the latter writes
   a request under `<git dir>/gcb/host-broker` (shared with the host, untracked) for `gcb host`.
   Without a checkout, the same request goes under the shared, pre-created
   `~/.gcb-host/channel` (mode 0700); both sides must see the same path. A process that can write that channel can act as the selected account
   within the allowlist, so its permissions are part of the boundary.
-  A plain `gcb pr create` (app identity) is the exception, only when the operator explicitly asks for
-  an App-authored PR; automated reviewers may skip those. The flag-only `gcb pr --as-user` form also
-  opens with `--head/--title`, and covers review, reply, PR edit, review-comment edit/comment and
-  resolve. Creation follows one identity rule for pull requests, issues and discussions: app by
+  A plain `gcb gh pr create` (app identity) is the exception, only when the operator explicitly asks for
+  an App-authored PR; automated reviewers may skip those. The catalogued subcommands cover review,
+  reply, PR edit, review-comment edit/comment, threads and resolve as well; resolving a review thread
+  requires `--as-user`. Creation follows one identity rule for pull requests, issues and discussions: app by
   default, bare `--as-user` through the broker's person token, and `--as-user <login>` through the
   host broker. It runs no shell, its program is configuration, and it cannot push or merge. The generic `gcb gh --as-user <login>` route adds every catalogued action,
   including pull request close/reopen.
@@ -454,7 +456,7 @@ Full detail and the measurements behind them:
 | `packages/core/src/gh-version.ts`                        | gh release parsing and comparison for a fixed action's `minimumGhVersion`                  |
 | `packages/client/src/helper.ts`                          | the container-side credential helper                                                       |
 | `packages/client/src/primary.ts`                         | the catalogued-action primary adapter (default `gh`)                                       |
-| `packages/client/src/commands/`                          | setup, probe, logs, pr, push, gh, remotes and the shared host-submit helper                |
+| `packages/client/src/commands/`                          | setup, probe, logs, push, gh, remotes and the shared host-submit helper                    |
 | `packages/host/src/broker.ts`                            | unix socket server, refusal codes, audit records                                           |
 | `packages/host/src/config.ts`                            | YAML configuration                                                                         |
 | `packages/host/src/gh.ts`                                | the isolated gh action executor and app-route output shaping                               |

@@ -1416,6 +1416,37 @@ describe('broker actions', () => {
     assert.equal(harness.events.at(-1)?.['identity'], 'user')
   })
 
+  it('passes and audits the user identity for pull request creation', async () => {
+    const calls: unknown[] = []
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      runAction: async request => {
+        calls.push(request)
+        return {
+          stdout: 'created',
+          stderr: '',
+          code: 0,
+          signal: null,
+          truncated: false,
+          timedOut: false,
+        }
+      },
+    }
+    const harness = makeHarness(undefined, provider)
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/widget',
+      ghAction: 'pr:create',
+      values: { head: 'feat/x', base: 'main', title: 't', body: 'b' },
+      identity: 'user',
+    })
+    assert.equal(response.ok, true)
+    assert.equal((calls[0] as { identity?: string }).identity, 'user')
+    assert.equal(harness.events.at(-1)?.['identity'], 'user')
+  })
+
   it('passes a warning with a failed start', async () => {
     const provider: Provider = {
       name: 'static',

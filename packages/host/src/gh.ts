@@ -13,9 +13,11 @@ import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
 import {
-  apiBodyJson,
+  apiRequestBody,
   buildGhArgv,
+  buildGraphqlGuardArgv,
   getGhAction,
+  graphqlGuardTarget,
   shapeGhActionOutput,
   type ActionValues,
 } from 'gcb-core'
@@ -176,21 +178,23 @@ function proxyUrlHasCredentials(env: NodeJS.ProcessEnv): boolean {
   return false
 }
 
-/** Run the issue-target probe with a process-group deadline. */
-function probeIssueTarget(
+/** Run a small read-only gh probe with a process-group deadline. */
+function probeGh(
   command: string,
+  args: readonly string[],
   env: NodeJS.ProcessEnv,
   cwd: string,
-  repo: string,
-  issueNumber: number,
   timeoutMs: number,
+  label: string,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      command,
-      ['api', `repos/${repo}/issues/${String(issueNumber)}`, '--jq', '.pull_request != null'],
-      { cwd, env, shell: false, detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
-    )
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      shell: false,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let stdout = ''
     let stderr = ''
     let settled = false
@@ -237,7 +241,7 @@ function probeIssueTarget(
       settled = true
       clearTimeout(timer)
       if (timedOut) {
-        reject(new Error('issue-target probe timed out'))
+        reject(new Error(`${label} probe timed out`))
       } else if (code === 0) {
         resolve(stdout)
       } else {
@@ -245,6 +249,53 @@ function probeIssueTarget(
       }
     })
   })
+}
+
+/** Run the issue-target probe with a process-group deadline. */
+function probeIssueTarget(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  repo: string,
+  issueNumber: number,
+  timeoutMs: number,
+): Promise<string> {
+  return probeGh(
+    command,
+    ['api', `repos/${repo}/issues/${String(issueNumber)}`, '--jq', '.pull_request != null'],
+    env,
+    cwd,
+    timeoutMs,
+    'issue-target',
+  )
+}
+
+/** Prove a GraphQL mutation's target node belongs to the repository the request was authorized for. */
+async function assertGraphqlGuard(
+  action: string,
+  values: ActionValues,
+  command: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  repo: string,
+  timeoutMs: number,
+): Promise<void> {
+  const guardArgv = buildGraphqlGuardArgv(action, values, repo)
+  if (guardArgv == null) {
+    return
+  }
+  let stdout: string
+  try {
+    stdout = await probeGh(command, guardArgv, env, cwd, timeoutMs, 'repository guard')
+  } catch (error) {
+    throw new Error(`could not verify that the target of ${action} belongs to ${repo}`, {
+      cause: error,
+    })
+  }
+  const target = graphqlGuardTarget(action, stdout)
+  if (target == null || target.toLowerCase() !== repo.toLowerCase()) {
+    throw new Error(`refusing ${action}: the target does not belong to ${repo}`)
+  }
 }
 
 /** Refuse an issue-only action when the number names a pull request. */
@@ -283,7 +334,8 @@ async function assertIssueTarget(
  * @returns The bounded process result.
  */
 export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
-  const maxBytes = options.maxOutputBytes ?? DEFAULT_GH_OUTPUT_BYTES
+  const action = getGhAction(options.action)
+  const maxBytes = options.maxOutputBytes ?? action.rawOutputBytes ?? DEFAULT_GH_OUTPUT_BYTES
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new Error('maxOutputBytes must be a non-negative safe integer')
   }
@@ -345,7 +397,6 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
     setHostToken(env, host, options.token)
   }
 
-  const action = getGhAction(options.action)
   const timeoutMs = options.timeoutMs ?? action.timeoutSeconds * 1000
   const deadline = Date.now() + timeoutMs
   try {
@@ -387,13 +438,27 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
         Math.max(1, deadline - Date.now()),
       )
     }
+    if (action.graphql?.guard != null && options.repo != null) {
+      await assertGraphqlGuard(
+        action.name,
+        options.values,
+        options.ghPath ?? 'gh',
+        env,
+        home,
+        options.repo,
+        Math.max(1, deadline - Date.now()),
+      )
+    }
     // A body stays out of the process table; only its path reaches argv. A title still travels in
     // argv, so this is about the free-form body rather than everything the person wrote.
     let bodyFile: string | undefined
-    if (typeof options.values['body'] === 'string') {
-      const apiBody = action.api?.jsonBody === true
-      bodyFile = path.join(home, apiBody ? 'body.json' : 'body.md')
-      const content = apiBody ? apiBodyJson(options.values['body']) : options.values['body']
+    const apiBody = apiRequestBody(action, options.values)
+    if (apiBody != null) {
+      bodyFile = path.join(home, 'body.json')
+      writeFileSync(bodyFile, apiBody, { mode: 0o600 })
+    } else if (typeof options.values['body'] === 'string') {
+      bodyFile = path.join(home, 'body.md')
+      const content = options.values['body']
       writeFileSync(bodyFile, content, { mode: 0o600 })
     }
     const argv = buildGhArgv(action.name, options.values, options.repo, bodyFile)

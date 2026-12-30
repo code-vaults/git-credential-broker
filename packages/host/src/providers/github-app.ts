@@ -1171,7 +1171,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       const collection = `${api}/repos/${request.owner}/${request.repo}/pulls`
 
       if (request.action === 'resolve') {
-        // Resolving has no REST endpoint either. The thread id is the one `--threads` prints.
+        // Resolving has no REST endpoint either. The thread id is the one `gcb gh pr threads` prints.
         // The thread id is a global node id, and the person token is not narrowed to a repository the way
         // an installation token is. Ask whose thread it is before changing it: the allowlist decided which
         // repositories this broker may touch, and a mutation is the wrong place to discover it did not.
@@ -1374,7 +1374,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
               ) {
                 continue
               }
-              kept.push(line.replace(/<\/?[a-z][^>]*>/gi, '').trim())
+              kept.push(line)
             }
             const visible = kept.filter(line => line !== '')
             const shown = visible.slice(0, 14)

@@ -144,24 +144,24 @@ catalog declares `<domain>` — for example `gcb pr view 12`, `gcb run list`,
 `gcb issue create --repo owner/name --title "A title" --body "A body"`,
 `gcb discussion create --category "Q&A" --title "A question" --body "Details"`,
 `gcb search code ...`, `gcb auth status ...` and `gcb repo file|compare|fork ...` all forward to
-the selected primary (default `gh`) without the explicit `gh` word. The built-in `gcb pr` flag-only
-lifecycle remains available independently of that shorthand.
+the selected primary (default `gh`) without the explicit `gh` word. Top-level `gcb pr` is only that
+shorthand; the pull-request lifecycle is catalogued on the explicit `gcb gh pr` route as
+subcommands.
 Catalogued shorthands dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails
 closed); `gcb gh` is the explicit `gh` route regardless of the selected primary.
 Top-level `gcb --help` follows the selected primary's declared domains; `gcb <domain> --help` asks
 that primary for its commands.
-The flag-only `gcb pr` form
-described below is still what runs the lifecycle `gh` cannot express (opening as a person, review
-threads); `gcb pr --close` is not accepted; use `gcb pr close <number>` (or `gcb gh pr close`).
+The explicit `gcb gh pr` subcommands (`create`, `edit`, `review`, `reply`, `resolve`, `threads`,
+`review-comment`, and so on) run the lifecycle through the action catalog; the removed flat
+`--number`/`--reply-to` flags and `--close` are not accepted.
 
-For that flag-only form, creation uses the app's installation token by default; `--as-user` without
-a value uses the broker's authorized user token for open, review, reply, resolve, edit, comment and
-catalogued actions including issue and discussion creation, and `--as-user <login>` uses the host
-broker for creation, review, reply and edit. Resolving a review
-thread defaults to the user identity because the pull-request token this broker mints is narrowed to
-`pull_requests: write` and `contents: read`, while `resolveReviewThread` needs
-`contents: write` — a grant the broker gives only to the credential git pushes with, never to a
-pull-request token.
+Creation uses the app's installation token by default; `--as-user` without a value uses the
+broker's authorized user token for open, review, reply, resolve, edit, comment and catalogued
+actions including issue and discussion creation, and `--as-user <login>` uses the host broker for
+creation, review, reply and edit. Resolving a review thread needs the user identity because the
+pull-request token this broker mints is narrowed to `pull_requests: write` and `contents: read`,
+while `resolveReviewThread` needs `contents: write` — a grant the broker gives only to the
+credential git pushes with, never to a pull-request token.
 
 `gcb push` pushes the current branch from the host, not from this container. Plain `git push` is not
 intercepted; use `gcb push` when the host must perform the push. The host broker runs
@@ -638,33 +638,38 @@ node --conditions=development /srv/git-cred-broker/packages/client/bin/gcb.js lo
 
 ### Opening a pull request
 
-`pr` opens one through the broker, the same way `logs` reads one: it mints a token narrowed to
+`gcb gh pr create` opens one through the broker, the same way `logs` reads one: it mints a token narrowed to
 `pull_requests: write` plus read access to the branches it names, posts the request itself, and
 prints the number and the URL. No credential reaches this side, so the agent can propose a change
 without being able to push to the branch it targets.
 
 ```sh
-gcb pr --host github.com --repo owner/repo \
+gcb gh pr create --host github.com --repo owner/repo \
   --head feature --base main --title "a title" --body-file pr.md
-  # say it about one line rather than about the pull request
-  # --number 7 --comment --file Dockerfile --line 4 --side right --body "why this marker exists"
-  # read its review threads, answer one, or change a comment you wrote
-  # --number 7 --threads
-  # --number 7 --reply-to 123456 --body "good point"
-  # --edit 123456 --body "corrected: it is the other branch"
-  # from your fork into an upstream: a remote name instead of a repository typed by hand
-  gcb pr --repo code-vaults/repo --head origin:feature --base upstream:main --title "a title" \
-    --body-file pr.md
+# say it about one line rather than about the pull request
+gcb gh pr review-comment 7 --repo owner/repo --file Dockerfile --line 4 --side right \
+  --body "why this marker exists"
+# read its review threads, answer one, or change a comment you wrote
+gcb gh pr threads 7 --repo owner/repo
+gcb gh pr reply 7 123456 --repo owner/repo --body "good point"
+gcb gh pr review-comment-edit 123456 --repo owner/repo --body "corrected: it is the other branch"
+# from your fork into an upstream, use GitHub's owner:branch head spelling
+gcb gh pr create --repo code-vaults/repo --head octocat:feature --base main --title "a title" \
+  --body-file pr.md
 ```
 
 Both the app and the installation need `pull_requests: write`; without it the error names the
-permission instead of failing at GitHub. `--draft` opens it as a draft. `--threads` prints the ids of
-a pull request's review threads and their comments; `--reply-to` adds a reply inside one (add bare
-`--as-user` to attribute it to the broker's authorized person), and `--edit` replaces the body of one
-of those review comments; bare `--as-user` works for `--reply-to`, `--edit` and `--comment` too. The
-comment id names the comment — and its pull request — so `--edit` takes no `--number`. GitHub lets
-only an author change a comment, so without `--as-user` the app can change only the comments it
-authored; with bare `--as-user` it changes the authorized person's.
+permission instead of failing at GitHub. `--draft` opens it as a draft. `gcb gh pr threads <number>`
+prints the ids of a pull request's review threads and their comments; `gcb gh pr reply <number>
+<comment>` adds a reply inside one (add bare `--as-user` to attribute it to the broker's authorized
+person), and `gcb gh pr review-comment-edit <comment>` replaces the body of one of those review
+comments; `--side left|right` anchors `review-comment`'s line to the old or new side of the diff.
+`gcb gh pr status-report <number>` prints the pull request's state, mergeability and the latest
+workflow runs for its head. Bare `--as-user` works for `reply`, `review-comment-edit` and
+`review-comment` too. The
+comment id names the comment — and its pull request — so `review-comment-edit` takes no pull request
+number. GitHub lets only an author change a comment, so without `--as-user` the app can change only
+the comments it authored; with bare `--as-user` it changes the authorized person's.
 
 ### Person actions: pull requests, issues and reviews
 
@@ -692,19 +697,20 @@ checkout would let anything that can write the checkout decide what your credent
 
 ```sh
 # in the container
-gcb pr --as-user octocat --repo owner/repo --head feature --base main \
+gcb gh pr create --as-user octocat --repo owner/repo --head feature --base main \
   --title "a title" --body-file pr.md
 
 # reply as that host account
-gcb pr --as-user octocat --number 94 --reply-to 123456 --body "good point"
+gcb gh pr reply 94 123456 --as-user octocat --body "good point"
 
 # submit a review or edit a pull request as the broker's authorized person, or a host account
-gcb pr --as-user --number 94 --approve
-gcb pr --as-user octocat --number 94 --approve
-gcb pr --as-user --number 94 --title "new title"
-gcb pr --as-user octocat --number 94 --body-file pr.md
-gcb pr --as-user octocat --number 94 --request-changes --body "please fix"
-gcb pr --as-user octocat --number 94 --review-comment --body "a note"
+gcb gh pr review 94 --as-user --approve
+gcb gh pr review 94 --as-user octocat --approve
+gcb gh pr edit 94 --as-user --title "new title"
+gcb gh pr edit 94 --as-user octocat --body-file pr.md
+gcb gh pr review 94 --as-user octocat --request-changes --body "please fix"
+gcb gh pr review-comment 94 --as-user octocat --file Dockerfile --line 4 --side right \
+  --body "a note"
 
 # edit or comment on an issue as a person
 gcb issue edit 94 --as-user --title "new title"
@@ -718,7 +724,7 @@ merge action. For `repo fork`, review replies, reviews, pull request edit, issue
 request that names `--repo` explicitly — every review always carries its repository, even when
 derived from origin — it checks the repository against the broker config's allowlist (pass
 `--config`), except a catalogued action that is not repository-optional and not `repo:fork` /
-`gcb pr create` on the parent of an allowlisted fork with `allowFork` (see the configuration
+`pr:create` on the parent of an allowlisted fork with `allowFork` (see the configuration
 table). An explicit `--repo` needs no
 checkout of that repository; without one, a checkout must exist. When there is no checkout at all,
 the client and host broker use the shared `~/.gcb-host/channel` instead of
@@ -1002,7 +1008,7 @@ Per host, keyed exactly as git reports it (`github.com`, or `host:port` for othe
 | `allowForkPush`   | Default `false`. Allow a **public** fork whose parent/source is an allowlisted repository. For `gcb push`, the host verifies the relation and uses the host account/SSH key; the App need not be installed on the fork. For the app credential path, the App must be installed with `contents: write`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `sshAccounts`     | Optional map from gh login to an SSH host alias for `gcb push`, e.g. `{ "example-user": "github-example-user" }`. SSH aliases keep their own key/port/proxy settings; a login without an entry is refused rather than falling back to the default key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `actions`         | Optional per-host action policy, e.g. `{ "pr:close": { "deny": true } }`. A global top-level `actions` deny still wins; `pr:review.denyApprove` lists repository patterns where only `--approve` is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `allowFork`       | Default `false`. Allow a catalogued **action** that is not repository-optional (`gcb gh …`, `gcb issue …`), except repository creation (`repo:fork`), and lifecycle `gcb pr create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Repository-optional searches (`search:code`) and `repo:fork` are not admitted by `allowFork`; add the parent or the repository to fork directly to `allow`, or use `allowPublicRead` for reads. Wildcard entries are not used for inference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `allowFork`       | Default `false`. Allow a catalogued **action** that is not repository-optional (`gcb gh …`, `gcb issue …`), except repository creation (`repo:fork`), and lifecycle `pr:create` on the public parent/source of an allowlisted **public** fork, after GitHub confirms the relationship. Repository-optional searches (`search:code`) and `repo:fork` are not admitted by `allowFork`; add the parent or the repository to fork directly to `allow`, or use `allowPublicRead` for reads. Wildcard entries are not used for inference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 `github-app`: `clientId` (preferred `iss`), `appId` (fallback), `publicClientId` (optional public-read
 OAuth App client id, `github.com` only), `privateKeyPath` or `privateKeyPem`, `permissions`, `apiBaseUrl` (GitHub
@@ -1083,7 +1089,7 @@ this working, and the traps it already paid for, are in [AGENTS.md](AGENTS.md).
 
 ```
 packages/core/src/        shared parser, protocol, types, platform helpers and the gh action catalog
-packages/client/src/     credential helper, primary adapter, setup, probe, logs, pr, push, gh
+packages/client/src/     credential helper, primary adapter, setup, probe, logs, push, gh
 packages/host/src/       YAML config, providers, broker, daemon and host commands
 packages/*/bin/          the two installed gcb bins (client and host)
 test/                    unit tests, plus an end-to-end push over authenticated smart HTTP
@@ -1209,6 +1215,12 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `pr review`                          | `pull_requests: write`                                                    |
 | `pr review-edit`                     | `pull_requests: write`                                                    |
 | `pr review --id` (`pr:review-by-id`) | `pull_requests: read`                                                     |
+| `pr threads`                         | `pull_requests: read`                                                     |
+| `pr status-report`                   | `pull_requests: read`, `checks: read`, `actions: read`                    |
+| `pr review-comment`                  | `pull_requests: write`                                                    |
+| `pr reply`                           | `pull_requests: write`                                                    |
+| `pr review-comment-edit`             | `pull_requests: write`                                                    |
+| `pr resolve`                         | `pull_requests: write`                                                    |
 | `discussion create`                  | `discussions: write`                                                      |
 | `discussion edit`                    | `discussions: write`                                                      |
 | `discussion list`                    | `discussions: read`                                                       |
