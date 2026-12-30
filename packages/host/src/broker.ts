@@ -40,15 +40,10 @@ import {
 } from 'gcb-core'
 import type { ActionValues, AuditSink, BrokerConfig, Provider, WireResponse } from 'gcb-core'
 
+import { inferForkAction } from './fork-inference.ts'
 import { forkUrlFromOutput } from './gh.ts'
 import { parseProxy, withProxy, type ProxyChoice } from './http.ts'
-import {
-  hostConfig,
-  normalizeRepoPath,
-  parseAllowEntry,
-  repoAllowed,
-  reviewApproveDenied,
-} from './policy.ts'
+import { hostConfig, normalizeRepoPath, repoAllowed, reviewApproveDenied } from './policy.ts'
 
 /** Reported by the `ping` operation so the container side can prove what it reached. */
 export const BROKER_VERSION = PACKAGE_VERSION
@@ -352,27 +347,9 @@ export function createRequestHandler(
       block.allowFork === true &&
       provider.isForkOf != null
     ) {
-      for (const raw of block.allow) {
-        const entry = parseAllowEntry(raw)
-        if (!entry || entry.owner === '*' || entry.repo === '*') {
-          continue
-        }
-        const fork = `${entry.owner}/${entry.repo}`
-        if (fork === repo.full) {
-          continue
-        }
-        try {
-          if (await provider.isForkOf(entry.owner, entry.repo, [repo.full])) {
-            forkAction = true
-            break
-          }
-        } catch (error) {
-          if (error instanceof ProviderConfigError) {
-            forkCheckError = error
-          }
-          continue
-        }
-      }
+      const inference = await inferForkAction(provider, block.allow, repo.full)
+      forkAction = inference.fork
+      forkCheckError = inference.error
     }
     if (forkCheckError != null && !forkAction && !publicAction) {
       return deny(

@@ -967,8 +967,14 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
       return { ...credential, cached: false }
     },
     /** Check a public fork through the app installation on that fork, not an anonymous request. */
-    async isForkOf(owner: string, repo: string, bases: readonly string[]): Promise<boolean> {
-      const signal = AbortSignal.timeout(10_000)
+    async isForkOf(
+      owner: string,
+      repo: string,
+      bases: readonly string[],
+      options?: { readonly signal?: AbortSignal },
+    ): Promise<boolean> {
+      const timeout = AbortSignal.timeout(10_000)
+      const signal = options?.signal == null ? timeout : AbortSignal.any([timeout, options.signal])
       try {
         const installationId = await repositoryInstallation(owner, repo, signal)
         if (installationId == null) {
@@ -1034,8 +1040,11 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
           },
         )
       } catch (error) {
-        if (signal.aborted) {
+        if (timeout.aborted) {
           throw new ProviderConfigError('GitHub timed out during the fork check; retry later')
+        }
+        if (signal.aborted) {
+          return false
         }
         if (error instanceof ProviderConfigError) {
           throw error

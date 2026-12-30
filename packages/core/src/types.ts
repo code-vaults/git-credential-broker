@@ -80,8 +80,18 @@ export interface Provider {
   runAction?(request: ActionRequest): Promise<ActionRunResult>
   /** Whether an unauthenticated request sees this repository as public. */
   isPublicRepository?(owner: string, repo: string): Promise<boolean>
-  /** Whether this repository is a fork of one of the allowed repositories. */
-  isForkOf?(owner: string, repo: string, bases: readonly string[]): Promise<boolean>
+  /**
+   * Whether this repository is a fork of one of the allowed repositories.
+   *
+   * A caller may pass a signal to abandon the check; the broker's fork inference aborts the rest
+   * once one entry matches or its overall budget expires.
+   */
+  isForkOf?(
+    owner: string,
+    repo: string,
+    bases: readonly string[],
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<boolean>
   readonly name: string
   getCredential(request: CredentialRequest): Promise<Credential>
   /**

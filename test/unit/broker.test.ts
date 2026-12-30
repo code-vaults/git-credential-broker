@@ -1212,6 +1212,42 @@ describe('broker actions', () => {
     assert.equal(harness.events.at(-1)?.['fork_action'], true)
   })
 
+  it('answers as soon as one fork entry matches without waiting for the rest', async () => {
+    let called = false
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async owner => {
+        if (owner === 'alice') {
+          return new Promise<boolean>(() => {})
+        }
+        return true
+      },
+      runAction: async () => {
+        called = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget', 'bob/widget'], provider, null, {
+      allowFork: true,
+    })
+    const response = await Promise.race([
+      harness.handle({
+        op: 'action',
+        host: HOST,
+        path: 'acme/widget',
+        ghAction: 'pr:view',
+        values: { number: 7 },
+      }),
+      new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 1000)),
+    ])
+    assert.notEqual(response, 'timeout')
+    if (response !== 'timeout') {
+      assert.equal(response.ok, true)
+    }
+    assert.equal(called, true)
+  })
+
   it('falls back to public read when the fork check fails', async () => {
     let called = false
     const provider: Provider = {
