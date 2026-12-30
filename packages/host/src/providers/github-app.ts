@@ -1374,7 +1374,7 @@ export function createGithubAppProvider(options: GithubAppProviderOptions): Prov
               ) {
                 continue
               }
-              kept.push(line.replace(/[<>]/g, '').trim())
+              kept.push(line)
             }
             const visible = kept.filter(line => line !== '')
             const shown = visible.slice(0, 14)
