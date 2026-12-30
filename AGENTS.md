@@ -17,8 +17,8 @@ had reached 549 lines mostly by accumulating rationale; it is not the place for 
 The action/CLI redesign (host-side `gh`, `gcb gh`, host-user delegation) is **underway**. YAML
 configuration and the three-package split are implemented. The typed action catalog and
 `gcb gh` broker/client path are present; the executor exists but several Phase 2 items remain
-incomplete. The root `Dockerfile` builds the client and host image stages, and the old `pr`/`logs`
-commands are not removed yet. The Phase 2 design note is in
+incomplete. The root `Dockerfile` builds the client and host image stages; `gcb logs` remains a
+client entry point backed by the provider job-log capability. The Phase 2 design note is in
 `.agents/notes/proposed/architecture/2026-10-25-host-side-gh.md`. [`ROADMAP.md`](ROADMAP.md) is authoritative for the target and the order; this file
 describes the current tree, which is the last green baseline. Do not
 implement a later phase to unblock an earlier one without updating the roadmap first. The target

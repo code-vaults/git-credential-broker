@@ -1086,7 +1086,7 @@ this working, and the traps it already paid for, are in [AGENTS.md](AGENTS.md).
 
 ```
 packages/core/src/        shared parser, protocol, types, platform helpers and the gh action catalog
-packages/client/src/     credential helper, primary adapter, setup, probe, logs, pr, push, gh
+packages/client/src/     credential helper, primary adapter, setup, probe, logs, push, gh
 packages/host/src/       YAML config, providers, broker, daemon and host commands
 packages/*/bin/          the two installed gcb bins (client and host)
 test/                    unit tests, plus an end-to-end push over authenticated smart HTTP
