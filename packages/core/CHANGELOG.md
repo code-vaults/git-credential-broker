@@ -1,5 +1,21 @@
 # gcb-core
 
+## 0.13.0
+
+### Minor Changes
+
+- [#205](https://github.com/code-vaults/git-credential-broker/pull/205) [`8cded8c`](https://github.com/code-vaults/git-credential-broker/commit/8cded8c0f41d5706250e207bfb648be146aa93ab) Thanks [@JounQin](https://github.com/JounQin)! - Move the pull-request lifecycle onto catalogued `gcb gh pr` subcommands, including review threads,
+  status reports, inline review comments, replies, comment edits and thread resolution. The flat
+  `gcb gh pr --…` flags are removed without a compatibility layer; top-level `gcb pr` is only the
+  selected primary's catalog shorthand. Requests go through the action catalog, fixed JSON bodies
+  and GraphQL ownership guards.
+
+- [#203](https://github.com/code-vaults/git-credential-broker/pull/203) [`5468812`](https://github.com/code-vaults/git-credential-broker/commit/5468812ea5b900cb852cf3dde3b0c0598e4dbd68) Thanks [@JounQin](https://github.com/JounQin)! - Add the catalogued `gcb gh advisory view <ghsa>` read action, which calls GitHub's repository
+  security advisory REST endpoint through the fixed action catalog with the
+  `repository_advisories: read` permission; it works with the app identity when that permission is
+  granted, and with a person identity (`--as-user` or the host `gh` account) for unpublished
+  advisories.
+
 ## 0.12.5
 
 ### Patch Changes
