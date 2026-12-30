@@ -54,6 +54,8 @@ export interface FlagSpec {
   readonly nonEmpty?: boolean
   /** A fixed shape the value must have before it reaches gh. */
   readonly format?: 'commit' | 'host' | 'path'
+  /** The value must be one of these, matched case-insensitively. */
+  readonly choices?: readonly string[]
   /** The flag only shapes the fixed request (an endpoint placeholder, a query selector, ...). */
   readonly inputOnly?: true
 }
@@ -708,7 +710,13 @@ const PR_REVIEW_COMMENT: GhAction = {
   flags: [
     { name: 'file', type: 'string', required: true, format: 'path', inputOnly: true },
     { name: 'line', type: 'number', required: true, inputOnly: true },
-    { name: 'side', type: 'string', required: true, inputOnly: true },
+    {
+      name: 'side',
+      type: 'string',
+      required: true,
+      choices: ['left', 'right'],
+      inputOnly: true,
+    },
     { name: 'body', type: 'string', required: true, nonEmpty: true, inputOnly: true },
   ],
   permissions: { pull_requests: 'write' },
@@ -1958,6 +1966,12 @@ function flagString(actionName: string, flag: FlagSpec, value: unknown): string 
   const text = asString(value, flag.name)
   if (flag.nonEmpty === true && text.trim() === '') {
     throw new ActionError(`${actionName} needs a non-empty --${flag.name}`)
+  }
+  if (
+    flag.choices != null &&
+    !flag.choices.some(choice => choice.toLowerCase() === text.toLowerCase())
+  ) {
+    throw new ActionError(`--${flag.name} must be one of ${flag.choices.join(', ')}`)
   }
   checkFlagFormat(flag, text)
   return flag.format === 'host' ? text.toLowerCase() : text

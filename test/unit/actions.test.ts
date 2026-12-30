@@ -1057,6 +1057,22 @@ describe('buildGhArgv', () => {
     )
   })
 
+  it('validates a review comment side against GitHub values', () => {
+    const values = {
+      number: 7,
+      file: 'src/a.ts',
+      line: 4,
+      body: 'a note',
+    }
+    assert.throws(
+      () => buildGhArgv('pr:review-comment', { ...values, side: 'middle' }, 'acme/widget'),
+      /--side must be one of left, right/u,
+    )
+    assert.doesNotThrow(() =>
+      buildGhArgv('pr:review-comment', { ...values, side: 'LEFT' }, 'acme/widget'),
+    )
+  })
+
   it('accepts numeric flag values without stringifying them first', () => {
     assert.deepEqual(buildGhArgv('pr:list', { limit: 10 }, 'acme/widget'), [
       'pr',

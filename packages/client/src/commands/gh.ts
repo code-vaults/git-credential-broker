@@ -236,12 +236,6 @@ function scanActionArgs(action: GhAction, rawRest: readonly string[]): ActionSca
   }
 }
 
-/** Whether a catalogued action's argv carries either --as-user form, in option position. */
-export function actionHasAsUser(actionName: string, rawRest: readonly string[]): boolean {
-  const scan = scanActionArgs(getGhAction(actionName), rawRest)
-  return scan.asUser || scan.account != null
-}
-
 /** Whether a catalogued action's argv asks for help, using the same scan. */
 export function actionHelpRequested(actionName: string, rawRest: readonly string[]): boolean {
   try {
@@ -561,17 +555,6 @@ export async function runGh(
       process.stderr.write(`warning: ${response.warning}\n`)
     }
     fail(`refused [${response.code ?? 'unknown'}]: ${response.reason ?? 'no reason'}`)
-  }
-  if (actionName === 'pr:threads' && response.stdout == null) {
-    const report = response.prStatus
-    if (typeof report !== 'string' || report.trim() === '') {
-      process.stderr.write(
-        `refused [${response.code ?? 'provider-error'}]: the broker returned no review-thread report\n`,
-      )
-      return 1
-    }
-    process.stdout.write(report.endsWith('\n') ? report : `${report}\n`)
-    return 0
   }
   if (response.stdout) {
     process.stdout.write(response.stdout)

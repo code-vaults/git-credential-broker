@@ -663,7 +663,10 @@ permission instead of failing at GitHub. `--draft` opens it as a draft. `gcb gh 
 prints the ids of a pull request's review threads and their comments; `gcb gh pr reply <number>
 <comment>` adds a reply inside one (add bare `--as-user` to attribute it to the broker's authorized
 person), and `gcb gh pr review-comment-edit <comment>` replaces the body of one of those review
-comments; bare `--as-user` works for `reply`, `review-comment-edit` and `review-comment` too. The
+comments; `--side left|right` anchors `review-comment`'s line to the old or new side of the diff.
+`gcb gh pr status-report <number>` prints the pull request's state, mergeability and the latest
+workflow runs for its head. Bare `--as-user` works for `reply`, `review-comment-edit` and
+`review-comment` too. The
 comment id names the comment — and its pull request — so `review-comment-edit` takes no pull request
 number. GitHub lets only an author change a comment, so without `--as-user` the app can change only
 the comments it authored; with bare `--as-user` it changes the authorized person's.
