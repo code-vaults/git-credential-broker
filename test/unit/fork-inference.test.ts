@@ -5,6 +5,7 @@ import { ProviderConfigError } from '../../packages/core/src/errors.ts'
 import type { Provider } from '../../packages/core/src/types.ts'
 import {
   FORK_INFERENCE_CONCURRENCY,
+  ForkInferenceCache,
   inferForkAction,
 } from '../../packages/host/src/fork-inference.ts'
 
@@ -22,6 +23,23 @@ function providerWith(isForkOf: NonNullable<Provider['isForkOf']>): Provider {
 }
 
 describe('fork admission inference', () => {
+  it('caches only error-free outcomes and expires them after the TTL', () => {
+    let now = 1_000
+    const cache = new ForkInferenceCache(5_000, () => now)
+    cache.set('github.com\u0000acme/widget', { fork: false })
+    assert.deepEqual(cache.get('github.com\u0000acme/widget'), { fork: false })
+    now += 5_000
+    assert.equal(cache.get('github.com\u0000acme/widget'), undefined)
+    cache.set('github.com\u0000acme/other', {
+      fork: false,
+      error: new ProviderConfigError('GitHub timed out during the fork check'),
+    })
+    assert.equal(cache.get('github.com\u0000acme/other'), undefined)
+    cache.set('github.com\u0000acme/third', { fork: true })
+    cache.clear()
+    assert.equal(cache.get('github.com\u0000acme/third'), undefined)
+  })
+
   it('checks allowlist entries concurrently', async () => {
     const allow = Array.from({ length: 24 }, (_, index) => `owner${index}/widget`)
     let active = 0

@@ -77,7 +77,13 @@ export async function withRepositoryResponse<T>(
   }
 }
 
-/** Check a repository with no credential; only a confirmed public result is true. */
+/**
+ * Check a repository with no credential; only a confirmed public result is true.
+ *
+ * A 404 or a non-public body is a confirmed refusal. Any other failed status (for example a 5xx) is
+ * an unavailable check and throws, so callers can fall back to another admission route instead of
+ * treating GitHub's outage as proof that the repository is private.
+ */
 export async function isPublicRepository(
   fetchImpl: FetchLike,
   apiBaseUrl: string,
@@ -91,8 +97,13 @@ export async function isPublicRepository(
     repository,
     { apiVersion, timeoutMs, label: 'public-repository' },
     async response => {
-      if (!response.ok) {
+      if (response.status === 404) {
         return false
+      }
+      if (!response.ok) {
+        throw new ProviderConfigError(
+          `GitHub answered ${response.status} during the unauthenticated public-repository check; retry later or allowlist the repository`,
+        )
       }
       const text = await response.text()
       try {

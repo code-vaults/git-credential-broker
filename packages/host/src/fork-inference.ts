@@ -6,6 +6,65 @@ import { parseAllowEntry, type AllowEntry } from './policy.ts'
 /** How many allowlist entries may be checked at once while inferring fork admission. */
 export const FORK_INFERENCE_CONCURRENCY = 8
 
+/** How long an error-free fork-admission outcome is reused before GitHub is asked again. */
+export const FORK_CACHE_TTL_MS = 5 * 60_000
+
+/** A TTL cache of error-free fork-admission outcomes, keyed by host and requested repository. */
+export class ForkInferenceCache {
+  private readonly entries = new Map<
+    string,
+    { readonly result: ForkInferenceResult; readonly expiresAt: number }
+  >()
+  private readonly ttlMs: number
+  private readonly now: () => number
+
+  /**
+   * @param ttlMs - How long one outcome stays fresh; defaults to 5 minutes.
+   * @param now - Clock override for tests.
+   */
+  constructor(ttlMs = FORK_CACHE_TTL_MS, now: () => number = () => Date.now()) {
+    this.ttlMs = Math.max(0, ttlMs)
+    this.now = now
+  }
+
+  /**
+   * Read a fresh outcome, discarding an expired one.
+   *
+   * @param key - Host and requested repository.
+   * @returns The cached outcome, or undefined when absent or stale.
+   */
+  get(key: string): ForkInferenceResult | undefined {
+    const entry = this.entries.get(key)
+    if (entry == null) {
+      return undefined
+    }
+    if (entry.expiresAt <= this.now()) {
+      this.entries.delete(key)
+      return undefined
+    }
+    return entry.result
+  }
+
+  /**
+   * Remember an outcome. Outcomes with an error are not cached: a timeout or rate limit is
+   * transient, and the next request must be allowed to ask GitHub again.
+   *
+   * @param key - Host and requested repository.
+   * @param result - The outcome to remember.
+   */
+  set(key: string, result: ForkInferenceResult): void {
+    if (result.error != null || this.ttlMs === 0) {
+      return
+    }
+    this.entries.set(key, { result, expiresAt: this.now() + this.ttlMs })
+  }
+
+  /** Drop every cached outcome, for example after a configuration reload. */
+  clear(): void {
+    this.entries.clear()
+  }
+}
+
 /**
  * How long fork inference may delay an answer before it counts as a failed check.
  *

@@ -1360,7 +1360,7 @@ describe('broker actions', () => {
     assert.equal(harness.events.at(-1)?.['fork_action'], true)
   })
 
-  it('falls back to fork admission when the public check is unavailable', async () => {
+  it('preserves fork admission when the public check receives HTTP 503', async () => {
     let publicChecks = 0
     let called = false
     const provider: Provider = {
@@ -1370,7 +1370,9 @@ describe('broker actions', () => {
         owner === 'alice' && repo === 'widget' && bases.includes('acme/widget'),
       isPublicRepository: async () => {
         publicChecks += 1
-        throw new ProviderConfigError('GitHub rate limit')
+        throw new ProviderConfigError(
+          'GitHub answered 503 during the unauthenticated public-repository check; retry later or allowlist the repository',
+        )
       },
       runAction: async () => {
         called = true
@@ -1392,6 +1394,36 @@ describe('broker actions', () => {
     assert.equal(called, true)
     assert.equal(publicChecks, 1)
     assert.equal(harness.events.at(-1)?.['fork_action'], true)
+  })
+
+  it('reuses a fork-admission outcome from the cache', async () => {
+    let forkChecks = 0
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => {
+        forkChecks += 1
+        return false
+      },
+      isPublicRepository: async () => false,
+      runAction: async () => {
+        throw new Error('the action must not run')
+      },
+    }
+    const harness = makeHarness(['alice/widget'], provider, null, { allowFork: true })
+    for (let index = 0; index < 2; index += 1) {
+      const response = await harness.handle({
+        op: 'action',
+        host: HOST,
+        path: 'acme/public',
+        ghAction: 'pr:view',
+        values: { number: 7 },
+        identity: 'user',
+      })
+      assert.equal(response.ok, false)
+      assert.equal(response.code, CODES.REPO_NOT_ALLOWED)
+    }
+    assert.equal(forkChecks, 1)
   })
 
   it('does not let a fork credential opt-in authorize catalog actions', async () => {

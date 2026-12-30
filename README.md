@@ -877,7 +877,11 @@ that public exception rather than using a token that may reach private repositor
 action under `allowPublicRead` that runs with the app identity is decided by the public check before
 any fork inference: a verified public repository takes the public-read path, and a repository the
 public check refuses is denied as not public without consulting `allowFork`. A person identity still
-uses fork admission because public reads refuse `--as-user`. An allowlisted repository or
+uses fork admission because public reads refuse `--as-user`. A 5xx visibility answer is an
+unavailable check and still falls back to fork admission, while a 404 or a non-public body is a
+confirmed refusal. Fork-inference outcomes without an error are cached per host and requested
+repository for 5 minutes and cleared on configuration reload; errors are never cached. An
+allowlisted repository or
 fork-admitted action that is not repository-optional keeps the ordinary app/person/host account
 path; repository-optional searches are not admitted by
 `allowFork`. Without the token, the socket route's app identity can still fall back to a

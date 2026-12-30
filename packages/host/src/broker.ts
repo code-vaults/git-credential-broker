@@ -40,7 +40,7 @@ import {
 } from 'gcb-core'
 import type { ActionValues, AuditSink, BrokerConfig, Provider, WireResponse } from 'gcb-core'
 
-import { inferForkAction } from './fork-inference.ts'
+import { ForkInferenceCache, inferForkAction } from './fork-inference.ts'
 import { forkUrlFromOutput } from './gh.ts'
 import { parseProxy, withProxy, type ProxyChoice } from './http.ts'
 import { hostConfig, normalizeRepoPath, repoAllowed, reviewApproveDenied } from './policy.ts'
@@ -152,6 +152,9 @@ export function createRequestHandler(
   const { audit, log = () => {} } = options
   const state = options.state
   const actionTimes = new Map<string, number[]>()
+  const forkCache = new ForkInferenceCache()
+  let forkCacheConfig: unknown
+  let forkCacheProviders: unknown
 
   /** Consume one action slot for a host, or report that its rolling minute is full. */
   function actionRateLimited(host: string): boolean {
@@ -204,6 +207,11 @@ export function createRequestHandler(
   ): Promise<WireResponse> {
     // One request keeps the snapshot it started with, even if a reload lands mid-flight.
     const current = { config: state.config, providers: state.providers }
+    if (forkCacheConfig !== current.config || forkCacheProviders !== current.providers) {
+      forkCache.clear()
+      forkCacheConfig = current.config
+      forkCacheProviders = current.providers
+    }
     const auditEvent = auditEventFor(message['op'])
     const context: DecisionContext = {
       host: typeof message['host'] === 'string' ? message['host'] : null,
@@ -366,7 +374,12 @@ export function createRequestHandler(
       provider.isForkOf != null &&
       publicCheckRepo === undefined
     ) {
-      const inference = await inferForkAction(provider, block.allow, repo.full)
+      const cacheKey = `${block.host}\u0000${repo.full}`
+      let inference = forkCache.get(cacheKey)
+      if (inference == null) {
+        inference = await inferForkAction(provider, block.allow, repo.full)
+        forkCache.set(cacheKey, inference)
+      }
       forkAction = inference.fork
       forkCheckError = inference.error
     }

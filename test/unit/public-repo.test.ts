@@ -92,6 +92,13 @@ describe('the unauthenticated public repository check', () => {
     )
   })
 
+  it('treats a 5xx answer as an unavailable check, not a private repository', async () => {
+    await assert.rejects(
+      isPublicRepository(async () => response(503, {}), 'https://api.github.com', 'acme/widget'),
+      /answered 503.*public-repository check/u,
+    )
+  })
+
   it('refuses redirects and bounds the whole check', async () => {
     let redirect = ''
     await isPublicRepository(
