@@ -1492,6 +1492,77 @@ describe('broker actions', () => {
     assert.equal(newChecks, 1)
   })
 
+  it('does not let an old request read a fork admission cached by a newer policy', async () => {
+    let rejectPublic!: (error: unknown) => void
+    let notifyPublic!: () => void
+    const publicStarted = new Promise<void>(resolve => {
+      notifyPublic = resolve
+    })
+    let oldRun = false
+    const oldProvider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => false,
+      isPublicRepository: () => {
+        notifyPublic()
+        return new Promise<boolean>((_resolve, reject) => {
+          rejectPublic = reject
+        })
+      },
+      runAction: async () => {
+        oldRun = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    let newRun = false
+    const newProvider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isForkOf: async () => true,
+      isPublicRepository: async () => false,
+      runAction: async () => {
+        newRun = true
+        return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, timedOut: false }
+      },
+    }
+    const harness = makeHarness(['alice/widget'], oldProvider, null, {
+      allowFork: true,
+      allowPublicRead: true,
+    })
+    const request = {
+      op: 'action',
+      host: HOST,
+      path: 'acme/public',
+      ghAction: 'pr:view',
+      values: { number: 7 },
+    }
+    const oldResponse = harness.handle(request)
+    await publicStarted
+    harness.state.config = {
+      ...harness.state.config,
+      hosts: {
+        [HOST]: {
+          ...harness.state.config.hosts[HOST]!,
+          allow: ['bob/widget'],
+          allowPublicRead: false,
+        },
+      },
+    }
+    harness.state.providers = new Map([[HOST, newProvider]])
+    const fresh = await harness.handle(request)
+    assert.equal(fresh.ok, true)
+    assert.equal(newRun, true)
+    rejectPublic(
+      new ProviderConfigError(
+        'GitHub answered 503 during the unauthenticated public-repository check; retry later or allowlist the repository',
+      ),
+    )
+    const stale = await oldResponse
+    assert.equal(stale.ok, false)
+    assert.equal(stale.code, CODES.PROVIDER_ERROR)
+    assert.equal(oldRun, false)
+  })
+
   it('does not let a fork credential opt-in authorize catalog actions', async () => {
     let calls = 0
     const provider: Provider = {

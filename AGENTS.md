@@ -134,8 +134,8 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   and still falls back to fork admission, while a 404 or a non-public body is a confirmed refusal.
   Error-free fork-inference outcomes are cached per host and requested repository for 5 minutes and
   cleared on configuration reload; errors (including a 5xx or transport failure while verifying fork
-  metadata) are never cached, and an in-flight result from before a reload is not written to the new
-  policy's cache. Repository-optional searches are not admitted by
+  metadata) are never cached, and an in-flight result from before a reload neither populates nor
+  reads the new policy's cache. Repository-optional searches are not admitted by
   `allowFork`, and repository creation (`repo:fork`) needs a direct allowlist entry rather than
   lineage admission. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On

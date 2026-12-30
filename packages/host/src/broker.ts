@@ -375,10 +375,16 @@ export function createRequestHandler(
       publicCheckRepo === undefined
     ) {
       const cacheKey = `${block.host}\u0000${repo.full}`
-      let inference = forkCache.get(cacheKey)
+      const cacheMatches =
+        forkCacheConfig === current.config && forkCacheProviders === current.providers
+      let inference = cacheMatches ? forkCache.get(cacheKey) : undefined
       if (inference == null) {
         inference = await inferForkAction(provider, block.allow, repo.full)
-        if (forkCacheConfig === current.config && forkCacheProviders === current.providers) {
+        if (
+          cacheMatches &&
+          forkCacheConfig === current.config &&
+          forkCacheProviders === current.providers
+        ) {
           forkCache.set(cacheKey, inference)
         }
       }
