@@ -22,7 +22,8 @@ are later phases. The read-only forge panel actions (`gcb gh pr inspect`, `gcb g
   remote configuration.
 - **Only `gh` for now.** `gcb gh …` is explicit; `gcb <token> …` is a `gh` subcommand shorthand when
   the selected primary's catalog declares `<token>` and it is not a built-in command. `glab` is a
-  later provider, not a current option.
+  later provider, not a current option. The flag-only pull-request lifecycle lives on the explicit
+  `gcb gh pr …` route, never on the top-level `gcb pr` shorthand.
 - **Actions execute on the host.** The broker parses one allowed `gh` command, mints a token for that
   action, runs `gh` on the host, returns its output, and revokes the token. **No action token ever
   enters the container.**
@@ -239,11 +240,12 @@ host_broker:
   - `gcb pr view …`, `gcb run view …`, `gcb issue create …` etc. resolve to the `gh`
     subcommand. (Wired: any catalogued action without a native handler, including `search`,
     `auth`, `label`, `release`, `workflow`, `repo file/compare/fork`, and
-    `run`/`issue`/`discussion`; the flag-only `gcb pr` stays for the lifecycle `gh` cannot
-    express, and `--close` refuses with a pointer at `gcb gh pr close`.)
+    `run`/`issue`/`discussion`; top-level `gcb pr` is only that shorthand. The flag-only lifecycle
+    (`--reply-to`, `--resolve`, `--edit`, `--comment`, and opening as a person) lives on explicit
+    `gcb gh pr`; `--close` refuses with a pointer at `gcb gh pr close`.)
 - [x] Decided not to remove them: `gcb logs` is kept because a job id and a run id are different
-      inputs; `gcb pr` remains for the flag-only lifecycle (`--reply-to`, `--resolve`, `--edit`,
-      `--comment`) that the catalog does not express as subcommands.
+      inputs; the flat pull-request lifecycle is kept on `gcb gh pr` for the lifecycle `gh` cannot
+      express as subcommands.
 - [x] Build the command table. Every entry has:
   - canonical subcommand (no aliases, no abbreviations);
   - allowed flags and their types;

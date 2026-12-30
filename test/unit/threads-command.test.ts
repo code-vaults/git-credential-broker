@@ -1,4 +1,4 @@
-/** `pr --threads` must fail loudly rather than print nothing when the broker omits the report. */
+/** `gh pr --threads` must fail loudly rather than print nothing when the broker omits the report. */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -28,6 +28,7 @@ async function runThreads(response: Record<string, unknown>): Promise<RunResult>
       [
         '--conditions=development',
         CLIENT_BIN,
+        'gh',
         'pr',
         '--threads',
         '--repo',
@@ -49,7 +50,7 @@ async function runThreads(response: Record<string, unknown>): Promise<RunResult>
   }
 }
 
-describe('gcb pr --threads', () => {
+describe('gcb gh pr --threads', () => {
   for (const [label, article, response] of [
     ['missing', 'a', { ok: true }],
     ['empty', 'an', { ok: true, prStatus: '' }],

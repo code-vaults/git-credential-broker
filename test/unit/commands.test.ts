@@ -2142,7 +2142,7 @@ describe('the anchor flags, at the CLI boundary', () => {
     try {
       execFileSync(
         'node',
-        ['--conditions=development', 'packages/client/bin/gcb.js', 'pr', ...args],
+        ['--conditions=development', 'packages/client/bin/gcb.js', 'gh', 'pr', ...args],
         {
           cwd: path.resolve('.'),
           encoding: 'utf8',
@@ -2182,14 +2182,14 @@ describe('the anchor flags, at the CLI boundary', () => {
     assert.match(closed.stderr, /only go with --comment/)
   })
 
-  it('routes review --id to the review read', () => {
-    const result = cli(['review', ...base, '--id', '9', '--jq', '.body'])
+  it('routes --id to the review read', () => {
+    const result = cli([...base, '--id', '9', '--jq', '.body'])
     assert.equal(result.status, 1)
     assert.match(result.stderr, /no broker socket/)
   })
 
   it('refuses a noncanonical review id before dispatch', () => {
-    const result = cli(['review', ...base, '--id', '9.0', '--jq', '.body'])
+    const result = cli([...base, '--id', '9.0', '--jq', '.body'])
     assert.equal(result.status, 1)
     assert.match(result.stderr, /--id needs a positive review id/)
   })
@@ -2223,13 +2223,13 @@ describe('the anchor flags, at the CLI boundary', () => {
   })
 
   it('refuses a bare --jq', () => {
-    const result = cli(['review', ...base, '--id', '9', '--jq'])
+    const result = cli([...base, '--id', '9', '--jq'])
     assert.equal(result.status, 1)
     assert.match(result.stderr, /--jq needs a value/)
   })
 
   it('refuses an empty --jq', () => {
-    const result = cli(['review', ...base, '--id', '9', '--jq', ''])
+    const result = cli([...base, '--id', '9', '--jq', ''])
     assert.equal(result.status, 1)
     assert.match(result.stderr, /--jq needs an expression/)
   })
@@ -2242,7 +2242,7 @@ describe('the anchor flags, at the CLI boundary', () => {
     }
   })
 
-  it('shows help for bare gcb pr', () => {
+  it('shows help for bare gcb gh pr', () => {
     const result = cli([])
     assert.equal(result.status, 1)
     assert.match(result.stdout, /Usage: gcb gh/)
@@ -2269,7 +2269,7 @@ describe('the anchor flags, at the CLI boundary', () => {
       assert.equal(result.status, 1)
       assert.match(
         result.stderr,
-        new RegExp(`unknown option --${flag[0]?.replace(/^-+/, '')} for gcb pr`, 'u'),
+        new RegExp(`unknown option --${flag[0]?.replace(/^-+/, '')} for gcb gh pr`, 'u'),
       )
     }
 
@@ -2435,6 +2435,8 @@ describe('the anchor flags, at the CLI boundary', () => {
         socket.end(
           encodeMessage({
             ok: true,
+            stdout: '',
+            exitCode: 0,
             prStatus: 'open',
             prNumber: 7,
             prUrl: 'https://example.test/7',
@@ -2449,6 +2451,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         [
           '--conditions=development',
           path.resolve('packages/client/bin/gcb.js'),
+          'gh',
           'pr',
           '--number',
           '7',
@@ -2493,6 +2496,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         [
           '--conditions=development',
           'packages/client/bin/gcb.js',
+          'gh',
           'pr',
           '--number',
           '7',
@@ -2543,6 +2547,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         [
           '--conditions=development',
           'packages/client/bin/gcb.js',
+          'gh',
           'pr',
           '--number',
           '7',
@@ -2585,6 +2590,8 @@ describe('the anchor flags, at the CLI boundary', () => {
         socket.end(
           encodeMessage({
             ok: true,
+            stdout: '',
+            exitCode: 0,
             prStatus: 'open',
             prNumber: 7,
             prUrl: 'https://example.test/7',
@@ -2599,6 +2606,7 @@ describe('the anchor flags, at the CLI boundary', () => {
         [
           '--conditions=development',
           'packages/client/bin/gcb.js',
+          'gh',
           'pr',
           '--repo',
           'acme/widget',
@@ -2624,7 +2632,7 @@ describe('the anchor flags, at the CLI boundary', () => {
 })
 
 describe('the help path', () => {
-  it('routes gcb help pr to gcb pr --help', () => {
+  it('routes gcb help pr to the primary catalog help', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-help-path-'))
     try {
       const result = execFileSync(
@@ -2636,7 +2644,7 @@ describe('the help path', () => {
           env: clientEnv({ HOME: home }),
         },
       )
-      assert.match(result, /Usage: gcb pr/)
+      assert.match(result, /Usage: gcb gh/)
     } finally {
       fs.rmSync(home, { recursive: true, force: true })
     }

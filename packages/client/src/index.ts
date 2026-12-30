@@ -70,7 +70,6 @@ Commands
   setup      Configure this environment's git to use the broker
   probe      Ask the broker what it would do for a repository, without pushing
   logs       Read a workflow job's log through the broker
-  pr         Use the broker's pull-request lifecycle
   push       Push the current branch from the host, without a token here
   gh         Run a catalogued GitHub action through the broker
 
@@ -116,47 +115,10 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
       return (await import('./commands/probe.ts')).runProbe(rest)
     case 'logs':
       return (await import('./commands/logs.ts')).runLogs(rest)
-    case 'pr': {
-      // The catalog is the one source for an action, so the shorthand asks it rather than keeping a
-      // second list: a subcommand the catalog does not have stays with the flag-only lifecycle.
-      // Bare `pr` asks the catalog too, where `run` needs no branch: the flag-only path would only
-      // tell it that --repo is required. Without a declared `pr` domain, native help is the fallback.
-      const prDeclared = catalog?.domains.has('pr') === true
-      if (rest.length === 0) {
-        if (prDeclared) {
-          return (await choose()).run(['pr'])
-        }
-        return (await import('./commands/pr.ts')).runPr(['--help'])
-      }
-      const sub = rest[0]
-      if (
-        sub === 'review' &&
-        rest.some(argument => argument === '--id' || argument.startsWith('--id='))
-      ) {
-        return (await import('./commands/pr.ts')).runPr(rest.slice(1))
-      }
-      if (
-        sub === 'create' &&
-        (await import('./commands/gh.ts')).actionHasAsUser('pr:create', rest)
-      ) {
-        // `pr create` is the catalogued action, but `--as-user` is the flag-only lifecycle's flag.
-        // Accept the obvious spelling instead of making the caller discover that `create` must go.
-        return (await import('./commands/pr.ts')).runPr(rest.slice(1))
-      }
-      if (prDeclared && sub != null && Object.hasOwn(GH_ACTIONS, `pr:${sub}`)) {
-        if (await actionAsksHelp('pr', sub, rest)) {
-          return (await import('./commands/gh.ts')).runGh(['pr', ...rest], {
-            unreachableExitCode: 3,
-          })
-        }
-        return (await choose()).run(['pr', ...rest], { unreachableExitCode: 3 })
-      }
-      return (await import('./commands/pr.ts')).runPr(rest)
-    }
     case 'push':
       return (await import('./commands/push.ts')).runPush(rest)
     case 'gh':
-      return (await import('./commands/gh.ts')).runGh(rest)
+      return (await import('./commands/gh.ts')).runGh(rest, { allowFlatPr: true })
     default: {
       if (command != null && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
         const sub = rest[0]

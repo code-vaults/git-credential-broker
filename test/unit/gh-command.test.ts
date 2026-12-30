@@ -236,6 +236,7 @@ describe('gcb gh', () => {
 
   it('rejects built-in pr review conflicts before reading stdin', async () => {
     const result = await runClientWithOpenStdin([
+      'gh',
       'pr',
       '--approve',
       '--request-changes',
@@ -286,6 +287,7 @@ describe('gcb gh', () => {
 
   it('rejects an empty resolve id before reading stdin', async () => {
     const result = await runClientWithOpenStdin([
+      'gh',
       'pr',
       '--resolve=',
       '--body-file',
@@ -1133,8 +1135,8 @@ describe('gcb gh', () => {
     }
   })
 
-  it('keeps the pr unreachable exit code', async () => {
-    const result = await runClient([
+  it('exits 1 when a gh pr action cannot reach the broker', async () => {
+    const result = await runGhCli([
       'pr',
       'view',
       '7',
@@ -1143,7 +1145,7 @@ describe('gcb gh', () => {
       '--socket',
       '/nonexistent',
     ])
-    assert.equal(result.status, 3)
+    assert.equal(result.status, 1)
     assert.match(result.stderr, /unreachable/)
   })
 

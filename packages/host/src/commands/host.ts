@@ -47,7 +47,7 @@ import {
   writeResult,
   PACKAGE_VERSION,
   canonicalPath,
-  apiBodyJson,
+  apiRequestBody,
   shapeGhActionOutput,
   MAX_STREAM_JSON_BYTES,
   resultStreamJsonBytes,
@@ -61,7 +61,9 @@ import {
   type AuditSink,
   actionHostProblem,
   buildGhArgv,
+  buildGraphqlGuardArgv,
   getGhAction,
+  graphqlGuardTarget,
   parseGhVersion,
   ghVersionAtLeast,
   type BrokerConfig,
@@ -1523,6 +1525,32 @@ async function openOne(
           return { error: `#${String(number)} is a pull request, not an issue` }
         }
       }
+      if (action.graphql?.guard != null && repoArg != null) {
+        let guardArgv: string[] | undefined
+        try {
+          guardArgv = buildGraphqlGuardArgv(request.action, request.values, repoArg)
+        } catch (error) {
+          return { error: (error as Error).message }
+        }
+        if (guardArgv != null) {
+          const probe = await runBounded(command, [...extra, ...guardArgv], {
+            cwd: repo,
+            env,
+            timeoutMs: Math.max(1, deadline - Date.now()),
+          })
+          if (probe.code !== 0) {
+            return {
+              error: `could not verify that the target of ${request.action} belongs to ${repoArg}`,
+            }
+          }
+          const target = graphqlGuardTarget(request.action, probe.stdout)
+          if (target == null || target.toLowerCase() !== repoArg.toLowerCase()) {
+            return {
+              error: `refusing ${request.action}: the target does not belong to ${repoArg}`,
+            }
+          }
+        }
+      }
       const body = typeof request.values['body'] === 'string' ? request.values['body'] : undefined
       const invoke = async (bodyFile?: string): Promise<HostResult> => {
         const argv = buildGhArgv(request.action, request.values, repoArg, bodyFile)
@@ -1637,8 +1665,11 @@ async function openOne(
       if (body == null) {
         return invoke()
       }
-      if (action.api?.jsonBody === true) {
-        return withBodyFile(apiBodyJson(body), invoke, 'body.json')
+      if (action.api?.jsonBody != null) {
+        const payload = apiRequestBody(action, request.values)
+        if (payload != null) {
+          return withBodyFile(payload, invoke, 'body.json')
+        }
       }
       return withBodyFile(body, invoke)
     }

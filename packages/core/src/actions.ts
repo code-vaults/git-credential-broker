@@ -12,6 +12,12 @@
 
 import { HOST, MAX_BODY_CHARS, MAX_TITLE_CHARS } from './host-request.ts'
 import { PR_INSPECT_BRIEF_QUERY, PR_INSPECT_QUERY } from './pr-inspect.ts'
+import {
+  PR_RESOLVE_GUARD_QUERY,
+  PR_RESOLVE_MUTATION,
+  PR_STATUS_QUERY,
+  PR_THREADS_QUERY,
+} from './pr-review.ts'
 
 /** The installation permissions these actions may need. */
 export type GhPermission =
@@ -52,12 +58,32 @@ export interface FlagSpec {
   readonly inputOnly?: true
 }
 
+/** One value in a fixed JSON request body: a literal, a caller value, or a nested shape. */
+export type JsonBodySpec =
+  | { readonly value: string | number | boolean }
+  | { readonly from: string; readonly type?: 'string' | 'number'; readonly upper?: true }
+  | readonly JsonBodySpec[]
+  | { readonly fields: Readonly<Record<string, JsonBodySpec>> }
+
+/** A repository ownership check run before a GraphQL mutation whose target is a global node id. */
+export interface GraphqlGuardSpec {
+  readonly query: string
+  readonly variables: Readonly<
+    Record<string, { readonly value: string; readonly type: 'String' | 'Int' }>
+  >
+  /** Path in the JSON response to the `owner/name` repository the node belongs to. */
+  readonly path: readonly string[]
+}
+
 /** A fixed `gh api` request, with only typed values substituted. */
 export interface ApiSpec {
-  readonly method: 'GET' | 'PATCH' | 'PUT' | 'DELETE'
+  readonly method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE'
   readonly endpoint: string
-  /** When true, the action sends `{ body }` as JSON through gh api --input. */
-  readonly jsonBody?: true
+  /**
+   * When set, the action sends a fixed JSON body through gh api --input. `true` sends `{ body }`; a
+   * template builds nested fields from caller values, keeping the shape out of the caller's hands.
+   */
+  readonly jsonBody?: true | JsonBodySpec
   /** Fixed request headers for this endpoint. */
   readonly headers?: Readonly<Record<string, string>>
   /** Placeholders whose value is encoded segment by segment, keeping `/` separators. */
@@ -76,10 +102,12 @@ export interface GraphqlSpec {
   readonly variables: Readonly<
     Record<string, { readonly value: string; readonly type: 'String' | 'Int' }>
   >
+  /** A fixed read that proves the target node belongs to the allowlisted repository first. */
+  readonly guard?: GraphqlGuardSpec
 }
 
 /** How a successful action's stdout is turned into its documented output. */
-export type GhOutputTransform = 'pr-inspect'
+export type GhOutputTransform = 'pr-inspect' | 'pr-threads' | 'pr-status'
 
 /** One allowed `gh` action. */
 export interface GhAction {
@@ -168,6 +196,53 @@ export type ActionValues = Readonly<
  */
 export function apiBodyJson(body: string): string {
   return JSON.stringify({ body })
+}
+
+/** Resolve one fixed JSON-body template against the validated action values. */
+function resolveJsonBody(spec: JsonBodySpec, values: ActionValues, actionName: string): unknown {
+  if (Array.isArray(spec)) {
+    return spec.map(item => resolveJsonBody(item as JsonBodySpec, values, actionName))
+  }
+  if ('fields' in spec) {
+    const result: Record<string, unknown> = {}
+    for (const [key, field] of Object.entries(spec.fields)) {
+      result[key] = resolveJsonBody(field, values, actionName)
+    }
+    return result
+  }
+  if ('from' in spec) {
+    const raw = values[spec.from]
+    if (raw === undefined) {
+      throw new ActionError(`${actionName} needs --${spec.from}`)
+    }
+    if (spec.type === 'number') {
+      return asNumber(raw, spec.from)
+    }
+    const text = asString(raw, spec.from)
+    return spec.upper === true ? text.toUpperCase() : text
+  }
+  if ('value' in spec) {
+    return spec.value
+  }
+  throw new ActionError(`${actionName} has an unsupported JSON body shape`)
+}
+
+/**
+ * Build the fixed JSON body for an action that sends one through `gh api --input`.
+ *
+ * @param action - The catalogued action.
+ * @param values - The validated action values.
+ * @returns The JSON text, or undefined when the action sends no body.
+ */
+export function apiRequestBody(action: GhAction, values: ActionValues): string | undefined {
+  const spec = action.api?.jsonBody
+  if (spec == null) {
+    return undefined
+  }
+  if (spec === true) {
+    return apiBodyJson(asString(values['body'], 'body'))
+  }
+  return JSON.stringify(resolveJsonBody(spec, values, action.name))
 }
 
 /** A failure the caller can act on, and that contains no provider output. */
@@ -567,13 +642,148 @@ const PR_REVIEW: GhAction = {
     { name: 'approve', type: 'boolean' },
     { name: 'request-changes', type: 'boolean' },
     { name: 'comment', type: 'boolean' },
-    { name: 'body', type: 'string' },
+    { name: 'body', type: 'string', nonEmpty: true },
   ],
   exactlyOneOf: ['approve', 'request-changes', 'comment'],
   bodyRequiredWith: ['comment', 'request-changes'],
   permissions: { pull_requests: 'write' },
   timeoutSeconds: 120,
   appUser: true,
+}
+
+// GitHub: GET /repos/{owner}/{repo}/pulls/{pull_number} with its review threads and comments.
+const PR_THREADS: GhAction = {
+  name: 'pr:threads',
+  command: ['pr', 'threads'],
+  positionals: [{ name: 'number', type: 'number', required: true }],
+  flags: [],
+  permissions: { pull_requests: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  graphql: {
+    query: PR_THREADS_QUERY,
+    variables: {
+      owner: { value: 'owner', type: 'String' },
+      name: { value: 'repo', type: 'String' },
+      number: { value: 'number', type: 'Int' },
+    },
+  },
+  transform: 'pr-threads',
+}
+
+// GitHub: GET /repos/{owner}/{repo}/pulls/{pull_number}, merge state and workflow runs for its head.
+const PR_STATUS_REPORT: GhAction = {
+  name: 'pr:status-report',
+  command: ['pr', 'status-report'],
+  positionals: [{ name: 'number', type: 'number', required: true }],
+  flags: [],
+  permissions: { pull_requests: 'read', checks: 'read', actions: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  graphql: {
+    query: PR_STATUS_QUERY,
+    variables: {
+      owner: { value: 'owner', type: 'String' },
+      name: { value: 'repo', type: 'String' },
+      number: { value: 'number', type: 'Int' },
+    },
+  },
+  transform: 'pr-status',
+}
+
+// GitHub: POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews with one inline comment.
+const PR_REVIEW_COMMENT: GhAction = {
+  name: 'pr:review-comment',
+  command: ['pr', 'review-comment'],
+  positionals: [{ name: 'number', type: 'number', required: true }],
+  flags: [
+    { name: 'file', type: 'string', required: true, format: 'path', inputOnly: true },
+    { name: 'line', type: 'number', required: true, inputOnly: true },
+    { name: 'side', type: 'string', required: true, inputOnly: true },
+    { name: 'body', type: 'string', required: true, nonEmpty: true, inputOnly: true },
+  ],
+  permissions: { pull_requests: 'write' },
+  timeoutSeconds: 120,
+  appUser: true,
+  api: {
+    method: 'POST',
+    endpoint: 'repos/{owner}/{repo}/pulls/{number}/reviews',
+    jsonBody: {
+      fields: {
+        body: { from: 'body' },
+        event: { value: 'COMMENT' },
+        comments: [
+          {
+            fields: {
+              path: { from: 'file' },
+              line: { from: 'line', type: 'number' },
+              side: { from: 'side', upper: true },
+              body: { from: 'body' },
+            },
+          },
+        ],
+      },
+    },
+  },
+}
+
+// GitHub: POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies
+const PR_REPLY: GhAction = {
+  name: 'pr:reply',
+  command: ['pr', 'reply'],
+  positionals: [
+    { name: 'number', type: 'number', required: true },
+    { name: 'comment', type: 'number', required: true },
+  ],
+  flags: [{ name: 'body', type: 'string', required: true, nonEmpty: true }],
+  permissions: { pull_requests: 'write' },
+  timeoutSeconds: 120,
+  appUser: true,
+  api: {
+    method: 'POST',
+    endpoint: 'repos/{owner}/{repo}/pulls/{number}/comments/{comment}/replies',
+    jsonBody: true,
+  },
+}
+
+// GitHub: PATCH /repos/{owner}/{repo}/pulls/comments/{comment_id}
+const PR_REVIEW_COMMENT_EDIT: GhAction = {
+  name: 'pr:review-comment-edit',
+  command: ['pr', 'review-comment-edit'],
+  positionals: [{ name: 'comment', type: 'number', required: true }],
+  flags: [{ name: 'body', type: 'string', required: true, nonEmpty: true }],
+  permissions: { pull_requests: 'write' },
+  timeoutSeconds: 120,
+  appUser: true,
+  api: {
+    method: 'PATCH',
+    endpoint: 'repos/{owner}/{repo}/pulls/comments/{comment}',
+    jsonBody: true,
+  },
+}
+
+// GitHub GraphQL: https://docs.github.com/en/graphql/reference/mutations#resolvereviewthread
+// GraphQL refuses this mutation for an installation token, so it always requires a person.
+const PR_RESOLVE: GhAction = {
+  name: 'pr:resolve',
+  command: ['pr', 'resolve'],
+  positionals: [{ name: 'thread', type: 'string', required: true }],
+  flags: [],
+  permissions: { pull_requests: 'write' },
+  timeoutSeconds: 120,
+  appUser: true,
+  personOnly: true,
+  graphql: {
+    query: PR_RESOLVE_MUTATION,
+    variables: { threadId: { value: 'thread', type: 'String' } },
+    guard: {
+      query: PR_RESOLVE_GUARD_QUERY,
+      variables: { threadId: { value: 'thread', type: 'String' } },
+      path: ['data', 'node', 'pullRequest', 'repository', 'nameWithOwner'],
+    },
+  },
 }
 
 // GitHub GraphQL: createDiscussion
@@ -1185,6 +1395,12 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'pr:review': PR_REVIEW,
   'pr:review-edit': PR_REVIEW_EDIT,
   'pr:review-by-id': PR_REVIEW_BY_ID,
+  'pr:threads': PR_THREADS,
+  'pr:status-report': PR_STATUS_REPORT,
+  'pr:review-comment': PR_REVIEW_COMMENT,
+  'pr:reply': PR_REPLY,
+  'pr:review-comment-edit': PR_REVIEW_COMMENT_EDIT,
+  'pr:resolve': PR_RESOLVE,
   'discussion:create': DISCUSSION_CREATE,
   'discussion:edit': DISCUSSION_EDIT,
   'discussion:list': DISCUSSION_LIST,
@@ -1286,6 +1502,48 @@ function repositoryKey(value: string): string {
   return value.toLowerCase().replace(/\.git$/u, '')
 }
 
+/** Build `gh api graphql` argv for one fixed query and its declared variables. */
+function graphqlArgv(
+  name: string,
+  query: string,
+  variables: Readonly<Record<string, { readonly value: string; readonly type: 'String' | 'Int' }>>,
+  substitutions: Readonly<Record<string, string>>,
+): string[] {
+  const argv = ['api', 'graphql', '-f', `query=${query}`]
+  for (const [variable, spec] of Object.entries(variables)) {
+    const value = substitutions[spec.value]
+    if (value == null) {
+      throw new ActionError(`${name} has no value for ${spec.value}`)
+    }
+    if (spec.type === 'Int') {
+      argv.push('-F', `${variable}=${String(asNumber(value, spec.value))}`)
+    } else {
+      argv.push('-f', `${variable}=${value}`)
+    }
+  }
+  return argv
+}
+
+/** The owner/repository substitution map for an action and its validated repository. */
+function repositorySubstitutions(repo: string | undefined): Record<string, string> {
+  if (repo == null) {
+    return {}
+  }
+  const [owner, repository] = repo.split('/')
+  if (
+    !REPO.test(repo) ||
+    owner == null ||
+    repository == null ||
+    owner === '.' ||
+    owner === '..' ||
+    repository === '.' ||
+    repository === '..'
+  ) {
+    throw new ActionError(`invalid repository ${JSON.stringify(repo)}`)
+  }
+  return { owner, repo: repository }
+}
+
 /**
  * Build the canonical argv for one action.
  *
@@ -1312,22 +1570,6 @@ export function buildGhArgv(
   if (action.noRepo === true && repo != null) {
     throw new ActionError(`${name} does not take --repo`)
   }
-  let owner: string | undefined
-  let repository: string | undefined
-  if (repo != null) {
-    ;[owner, repository] = repo.split('/')
-    if (
-      !REPO.test(repo) ||
-      owner == null ||
-      repository == null ||
-      owner === '.' ||
-      owner === '..' ||
-      repository === '.' ||
-      repository === '..'
-    ) {
-      throw new ActionError(`invalid repository ${JSON.stringify(repo)}`)
-    }
-  }
   if (action.noRepo !== true && action.repoOptional !== true && repo == null) {
     throw new ActionError(`${name} needs a repository`)
   }
@@ -1351,10 +1593,7 @@ export function buildGhArgv(
 
   let argv: string[]
   const trailingPositionals: string[] = []
-  const substitutions: Record<string, string> = {
-    ...(owner == null ? {} : { owner }),
-    ...(repository == null ? {} : { repo: repository }),
-  }
+  const substitutions: Record<string, string> = repositorySubstitutions(repo)
   if (action.api == null && action.graphql == null) {
     argv = [...action.command, ...(action.fixedArgs ?? [])]
     for (const positional of action.positionals) {
@@ -1444,18 +1683,7 @@ export function buildGhArgv(
       const graphql = action.graphql
       const brief = graphql.briefFlag != null && values[graphql.briefFlag] === true
       const query = brief && graphql.briefQuery != null ? graphql.briefQuery : graphql.query
-      argv = ['api', 'graphql', '-f', `query=${query}`]
-      for (const [variable, spec] of Object.entries(graphql.variables)) {
-        const value = substitutions[spec.value]
-        if (value == null) {
-          throw new ActionError(`${name} has no value for ${spec.value}`)
-        }
-        if (spec.type === 'Int') {
-          argv.push('-F', `${variable}=${String(asNumber(value, spec.value))}`)
-        } else {
-          argv.push('-f', `${variable}=${value}`)
-        }
-      }
+      argv = graphqlArgv(name, query, graphql.variables, substitutions)
     }
   }
 
@@ -1504,7 +1732,7 @@ export function buildGhArgv(
       continue
     }
 
-    if (flag.name === 'body' && action.api?.jsonBody === true) {
+    if (flag.name === 'body' && action.api?.jsonBody != null) {
       const text = asString(value, flag.name)
       if (flag.nonEmpty === true && text.trim() === '') {
         throw new ActionError(`${name} needs a non-empty --${flag.name}`)
@@ -1644,7 +1872,73 @@ export function buildGhArgv(
       argv.push('--', ...trailingPositionals)
     }
   }
+  if (action.api?.jsonBody != null) {
+    apiRequestBody(action, values)
+  }
   return argv
+}
+
+/**
+ * Build the ownership-check argv for a GraphQL action that declares a guard.
+ *
+ * @param name - The action name.
+ * @param values - The validated action values.
+ * @param repo - The repository the request was authorized for.
+ * @returns The `gh api graphql` argv, or undefined when the action has no guard.
+ */
+export function buildGraphqlGuardArgv(
+  name: string,
+  values: ActionValues,
+  repo: string,
+): string[] | undefined {
+  const action = getGhAction(name)
+  const guard = action.graphql?.guard
+  if (guard == null) {
+    return undefined
+  }
+  const substitutions: Record<string, string> = {
+    ...repositorySubstitutions(repo),
+  }
+  for (const spec of Object.values(guard.variables)) {
+    const raw = values[spec.value]
+    if (raw === undefined) {
+      throw new ActionError(`${name} needs --${spec.value}`)
+    }
+    const positional = action.positionals.find(positional => positional.name === spec.value)
+    substitutions[spec.value] =
+      spec.type === 'Int' || positional?.type === 'number'
+        ? String(asNumber(raw, spec.value))
+        : asString(raw, spec.value)
+  }
+  return graphqlArgv(name, guard.query, guard.variables, substitutions)
+}
+
+/**
+ * Read the repository a GraphQL guard response names.
+ *
+ * @param name - The action name.
+ * @param stdout - What the guard query printed.
+ * @returns The `owner/name`, or undefined when the shape is not what the guard declares.
+ */
+export function graphqlGuardTarget(name: string, stdout: string): string | undefined {
+  const guard = getGhAction(name).graphql?.guard
+  if (guard == null) {
+    return undefined
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(stdout)
+  } catch {
+    return undefined
+  }
+  let current: unknown = parsed
+  for (const key of guard.path) {
+    if (current === null || typeof current !== 'object' || Array.isArray(current)) {
+      return undefined
+    }
+    current = (current as Record<string, unknown>)[key]
+  }
+  return typeof current === 'string' && current !== '' ? current : undefined
 }
 
 /** Whether a search term or qualifier value tries to set a repository scope. */

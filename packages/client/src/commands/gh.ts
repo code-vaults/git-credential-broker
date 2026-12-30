@@ -20,6 +20,7 @@ import {
 
 import { requestOverSocket, resolveSocketPath } from '../helper.ts'
 import { submitActionToHostBroker } from './host-submit.ts'
+import { PR_FLAGS_USAGE, translatePrFlags } from './pr-flags.ts'
 import { remoteRepo } from './remotes.ts'
 
 const ACTION_LINES = Object.values(GH_ACTIONS)
@@ -287,13 +288,42 @@ finishes.`
  */
 export async function runGh(
   argv: readonly string[],
-  options: { readonly unreachableExitCode?: number; readonly identity?: 'app' | 'user' } = {},
+  options: {
+    readonly unreachableExitCode?: number
+    readonly identity?: 'app' | 'user'
+    readonly explicitIdentity?: boolean
+    readonly allowAppUser?: boolean
+    readonly fromFlatPr?: boolean
+    readonly allowFlatPr?: boolean
+  } = {},
 ): Promise<number> {
   if (argv.length === 0) {
     say(GH_USAGE)
     return 1
   }
   const [domain, command, ...rawRest] = argv
+  if (
+    domain === 'pr' &&
+    options.allowFlatPr === true &&
+    options.fromFlatPr !== true &&
+    (command == null || command.startsWith('-'))
+  ) {
+    if (command == null) {
+      say(PR_FLAGS_USAGE)
+      return 1
+    }
+    const translated = translatePrFlags([command, ...rawRest])
+    if ('help' in translated) {
+      say(PR_FLAGS_USAGE)
+      return 0
+    }
+    return runGh(translated.argv, {
+      ...options,
+      explicitIdentity: true,
+      allowAppUser: true,
+      fromFlatPr: true,
+    })
+  }
   if (domain === '--help' || domain === '-h' || command === '--help' || command === '-h') {
     say(GH_USAGE)
     return 0
@@ -329,7 +359,12 @@ export async function runGh(
     fail(identityError)
   }
   const identity = options.identity ?? (asUser ? 'user' : 'app')
-  if (account == null && identity === 'user' && action.appUser !== true) {
+  if (
+    account == null &&
+    identity === 'user' &&
+    action.appUser !== true &&
+    options.allowAppUser !== true
+  ) {
     fail(`${actionName} does not support --as-user`)
   }
   if (account != null && !LOGIN.test(account)) {
@@ -517,7 +552,7 @@ export async function runGh(
     return submitActionToHostBroker({
       kind: 'action',
       action: actionName,
-      ...(repo == null ? {} : { repo }),
+      ...(repo == null || (options.fromFlatPr === true && explicitRepo == null) ? {} : { repo }),
       host,
       values,
       ...(account == null ? {} : { account }),
@@ -542,7 +577,7 @@ export async function runGh(
         ...(repo == null ? {} : { path: repo }),
         ghAction: actionName,
         values: values as ActionValues,
-        ...(identity === 'user' ? { identity } : {}),
+        ...(identity === 'user' || options.explicitIdentity === true ? { identity } : {}),
         proxy,
         session: 'gh',
         pid: process.pid,
@@ -558,6 +593,17 @@ export async function runGh(
       process.stderr.write(`warning: ${response.warning}\n`)
     }
     fail(`refused [${response.code ?? 'unknown'}]: ${response.reason ?? 'no reason'}`)
+  }
+  if (actionName === 'pr:threads' && response.stdout == null) {
+    const report = response.prStatus
+    if (typeof report !== 'string' || report.trim() === '') {
+      process.stderr.write(
+        `refused [${response.code ?? 'provider-error'}]: the broker returned no review-thread report\n`,
+      )
+      return 1
+    }
+    process.stdout.write(report.endsWith('\n') ? report : `${report}\n`)
+    return 0
   }
   if (response.stdout) {
     process.stdout.write(response.stdout)
