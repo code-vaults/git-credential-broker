@@ -241,6 +241,7 @@ gcb gh pr inspect 7 --brief --repo owner/name
 gcb gh repo file --repo owner/name --ref <full commit> --path src/file.ts
 gcb gh repo compare --repo owner/name --base <full commit> --head <full commit>
 gcb gh auth status --hostname github.com --as-user
+gcb gh advisory view GHSA-hqq5-m67g-cpv8 --repo owner/name
 # head-branch lookup and the diff reuse the existing read actions:
 gcb gh pr list --head feat/x --state open --limit 100 \
   --json number,headRefName,headRefOid,isCrossRepository --repo owner/name
@@ -326,6 +327,14 @@ the named `<login>` form for this repository-less action; an omitted account is 
 dispatch. `--hostname` is required, must match the broker host policy case-insensitively — a
 mismatch is rejected before any policy check or `gh` call — and is lowercased before it reaches
 `gh`, so `GitHub.com` and `github.com` pass the same canonical spelling through both broker routes.
+
+`advisory view` runs the fixed request `GET repos/{owner}/{repo}/security-advisories/{ghsa_id}`
+and prints GitHub's JSON for a repository security advisory. `gh` has no advisory command; the
+catalog uses the official REST endpoint through `gh api`, with the `ghsa` value URL-encoded as one
+path segment. It needs a repository and requests `repository_advisories: read`. The App must grant
+that permission for the app identity (and each installation must approve it) and for the broker's
+authorized-person token used by bare `--as-user`; `--as-user <login>` instead runs the host `gh`
+account and can also see unpublished advisories the selected user can access.
 
 The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
 the broker's output cap or would exceed the result envelope's escaped budget, the command fails with
@@ -1238,6 +1247,7 @@ actions. Grant them on the App, then approve any changed permissions on each ins
 | `repo compare`                       | `contents: read`                                                          |
 | `repo fork`                          |                                                                           |
 | `auth status`                        |                                                                           |
+| `advisory view`                      | `repository_advisories: read`                                             |
 
 <!-- action-permissions:end -->
 

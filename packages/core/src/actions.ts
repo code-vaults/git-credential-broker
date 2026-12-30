@@ -21,6 +21,7 @@ export type GhPermission =
   | 'discussions'
   | 'issues'
   | 'pull_requests'
+  | 'repository_advisories'
   | 'statuses'
 
 /** The level requested for one permission. */
@@ -516,6 +517,26 @@ const AUTH_STATUS: GhAction = {
   noRepo: true,
   personOnly: true,
   hostFlag: 'hostname',
+}
+
+// GitHub: GET /repos/{owner}/{repo}/security-advisories/{ghsa_id}
+// https://docs.github.com/en/rest/security-advisories/repository-advisories#get-a-repository-security-advisory
+// `gh` has no advisory command, so this is the official REST endpoint through `gh api`. The App
+// must grant `repository_advisories: read` for the installation token and the broker's
+// authorized-person token; `--as-user <login>` uses the host `gh` account's own access instead.
+const ADVISORY_VIEW: GhAction = {
+  name: 'advisory:view',
+  command: ['advisory', 'view'],
+  positionals: [{ name: 'ghsa', type: 'string', required: true }],
+  flags: [],
+  permissions: { repository_advisories: 'read' },
+  timeoutSeconds: 120,
+  readOnly: true,
+  appUser: true,
+  api: {
+    method: 'GET',
+    endpoint: 'repos/{owner}/{repo}/security-advisories/{ghsa}',
+  },
 }
 
 // GitHub: PUT /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}
@@ -1202,6 +1223,7 @@ export const GH_ACTIONS: Readonly<Record<string, GhAction>> = Object.freeze({
   'repo:compare': REPO_COMPARE,
   'repo:fork': REPO_FORK,
   'auth:status': AUTH_STATUS,
+  'advisory:view': ADVISORY_VIEW,
 })
 
 /** The built-in action names, in a stable order. */

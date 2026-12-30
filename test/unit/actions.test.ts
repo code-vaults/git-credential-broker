@@ -72,6 +72,7 @@ describe('gh action catalog', () => {
       'repo:compare',
       'repo:fork',
       'auth:status',
+      'advisory:view',
     ])
     assert.equal('pr:merge' in GH_ACTIONS, false)
     assert.equal(getGhAction('pr:create').command.join(' '), 'pr create')
@@ -183,6 +184,7 @@ describe('gh action catalog', () => {
       'repo:file',
       'repo:compare',
       'auth:status',
+      'advisory:view',
     ]) {
       assert.equal(getGhAction(name).readOnly, true, name)
       assert.equal(getGhAction(name).appUser, true, name)
