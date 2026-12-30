@@ -779,9 +779,11 @@ describe('createGithubAppProvider', () => {
   it('returns false when the caller aborts the fork lookup', async () => {
     const controller = new AbortController()
     controller.abort()
+    const signals: (AbortSignal | undefined)[] = []
     const provider = providerFor({
       calls: [],
       fetchImpl: async (_url, init) => {
+        signals.push(init.signal)
         if (init.signal?.aborted === true) {
           throw new DOMException('The operation was aborted', 'AbortError')
         }
@@ -791,6 +793,12 @@ describe('createGithubAppProvider', () => {
     assert.equal(
       await provider.isForkOf!('alice', 'widget', ['acme/widget'], { signal: controller.signal }),
       false,
+    )
+    assert.equal(signals.length, 1, 'the aborted lookup must reach the transport exactly once')
+    assert.equal(
+      signals[0]?.aborted,
+      true,
+      'the transport request must be aborted when the caller aborts the lookup',
     )
   })
 
