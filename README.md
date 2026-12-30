@@ -331,10 +331,10 @@ mismatch is rejected before any policy check or `gh` call — and is lowercased 
 `advisory view` runs the fixed request `GET repos/{owner}/{repo}/security-advisories/{ghsa_id}`
 and prints GitHub's JSON for a repository security advisory. `gh` has no advisory command; the
 catalog uses the official REST endpoint through `gh api`, with the `ghsa` value URL-encoded as one
-path segment. It needs a repository and requests `repository_advisories: read`, so the default app
-identity works when the App has that permission; bare `--as-user` uses the broker's authorized
-person token, and `--as-user <login>` runs the host `gh` account, which can also see unpublished
-advisories the selected user can access.
+path segment. It needs a repository and requests `repository_advisories: read`. The App must grant
+that permission for the app identity (and each installation must approve it) and for the broker's
+authorized-person token used by bare `--as-user`; `--as-user <login>` instead runs the host `gh`
+account and can also see unpublished advisories the selected user can access.
 
 The JSON commands print only the JSON result on stdout. If a transformed JSON result is truncated at
 the broker's output cap or would exceed the result envelope's escaped budget, the command fails with

@@ -521,9 +521,9 @@ const AUTH_STATUS: GhAction = {
 
 // GitHub: GET /repos/{owner}/{repo}/security-advisories/{ghsa_id}
 // https://docs.github.com/en/rest/security-advisories/repository-advisories#get-a-repository-security-advisory
-// `gh` has no advisory command, so this is the official REST endpoint through `gh api`. An app
-// installation token needs the `repository_advisories: read` permission; a person (`--as-user` or
-// a host `gh` account) needs repository access to see unpublished advisories.
+// `gh` has no advisory command, so this is the official REST endpoint through `gh api`. The App
+// must grant `repository_advisories: read` for the installation token and the broker's
+// authorized-person token; `--as-user <login>` uses the host `gh` account's own access instead.
 const ADVISORY_VIEW: GhAction = {
   name: 'advisory:view',
   command: ['advisory', 'view'],
