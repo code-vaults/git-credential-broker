@@ -552,8 +552,15 @@ export function createRequestHandler(
             publicError = error
           }
         }
-        if (publicError instanceof ProviderConfigError) {
-          return denyAction(CODES.PROVIDER_ERROR, publicError.message, publicError.message)
+        if (publicError != null) {
+          if (publicError instanceof ProviderConfigError) {
+            return denyAction(CODES.PROVIDER_ERROR, publicError.message, publicError.message)
+          }
+          return denyAction(
+            CODES.PROVIDER_ERROR,
+            'the public-repository check failed',
+            'GitHub could not verify whether the repository is public; retry later',
+          )
         }
         if (!publicRepo) {
           if (forkCheckError != null) {

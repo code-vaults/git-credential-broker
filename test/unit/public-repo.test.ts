@@ -99,6 +99,22 @@ describe('the unauthenticated public repository check', () => {
     )
   })
 
+  it('treats a rejected fetch as an unavailable check without raw error text', async () => {
+    await assert.rejects(
+      isPublicRepository(
+        async () => {
+          throw new Error('connect ECONNRESET 10.0.0.1:443')
+        },
+        'https://api.github.com',
+        'acme/widget',
+      ),
+      (error: unknown) =>
+        error instanceof ProviderConfigError &&
+        /could not complete the public-repository check/u.test(error.message) &&
+        !/ECONNRESET/u.test(error.message),
+    )
+  })
+
   it('refuses redirects and bounds the whole check', async () => {
     let redirect = ''
     await isPublicRepository(

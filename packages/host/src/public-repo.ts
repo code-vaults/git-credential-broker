@@ -71,7 +71,12 @@ export async function withRepositoryResponse<T>(
         `GitHub timed out during the ${options.label ?? 'repository'} check; retry later`,
       )
     }
-    throw error
+    if (error instanceof ProviderConfigError) {
+      throw error
+    }
+    throw new ProviderConfigError(
+      `GitHub could not complete the ${options.label ?? 'repository'} check; retry later`,
+    )
   } finally {
     clearTimeout(timer)
   }

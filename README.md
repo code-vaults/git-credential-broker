@@ -877,10 +877,11 @@ that public exception rather than using a token that may reach private repositor
 action under `allowPublicRead` that runs with the app identity is decided by the public check before
 any fork inference: a verified public repository takes the public-read path, and a repository the
 public check refuses is denied as not public without consulting `allowFork`. A person identity still
-uses fork admission because public reads refuse `--as-user`. A 5xx, unreadable body, or timeout from
-the public or fork check is an unavailable check, not a confirmed refusal: the public check falls
-back to fork admission, and fork metadata errors surface as a provider error. An allowlisted
-repository or fork-admitted action that is not repository-optional keeps the ordinary
+uses fork admission because public reads refuse `--as-user`. A 5xx, unreadable body, transport
+failure, or timeout from the public or fork check is an unavailable check, not a confirmed refusal:
+the public check falls back to fork admission, and fork metadata errors surface as a provider
+error. An allowlisted repository or fork-admitted action that is not repository-optional keeps the
+ordinary
 app/person/host account path; repository-optional searches are not admitted by `allowFork`.
 Without the token, the socket route's app identity can still fall back to a
 metadata-only installation token for repository-scoped reads; the host route does not admit

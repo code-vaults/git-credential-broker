@@ -130,9 +130,10 @@ sources must stay erasable (`erasableSyntaxOnly` is on: no enums, no parameter p
   action under `allowPublicRead` with the app identity is decided by the public check before any
   fork inference: a verified public repository takes the public-read path, and one the public check
   refuses is denied as not public without consulting `allowFork`; a person identity still needs fork
-  admission because public reads refuse `--as-user`. A 5xx, unreadable body, or timeout from the
-  public or fork check is an unavailable check, not a confirmed refusal: the public check falls back
-  to fork admission, and fork metadata errors surface as a provider error. Repository-optional
+  admission because public reads refuse `--as-user`. A 5xx, unreadable body, transport failure, or
+  timeout from the public or fork check is an unavailable check, not a confirmed refusal: the public
+  check falls back to fork admission, and fork metadata errors surface as a provider error.
+  Repository-optional
   searches are not admitted by `allowFork`, and repository creation (`repo:fork`) needs a direct
   allowlist entry rather than lineage admission. The host route does not admit
   `allowPublicRead`; it is selected only with `--as-user <login>` for host-account operations. On

@@ -941,6 +941,36 @@ describe('broker actions', () => {
     assert.doesNotMatch(String(response.reason), /not public/u)
   })
 
+  it('treats an unavailable public check as a provider error, not a private repository', async () => {
+    const provider: Provider = {
+      name: 'static',
+      getCredential: async () => ({ username: 'u', password: 'p', expiresAt: Date.now() + 1000 }),
+      isPublicRepository: async () => {
+        throw new Error('connect ECONNRESET 10.0.0.1:443')
+      },
+      runAction: async () => ({
+        stdout: '',
+        stderr: '',
+        code: 0,
+        signal: null,
+        truncated: false,
+        timedOut: false,
+      }),
+    }
+    const harness = makeHarness(['acme/widget'], provider, null, { allowPublicRead: true })
+    const response = await harness.handle({
+      op: 'action',
+      host: HOST,
+      path: 'acme/public',
+      ghAction: 'pr:view',
+      values: { number: 7 },
+    })
+    assert.equal(response.ok, false)
+    assert.equal(response.code, CODES.PROVIDER_ERROR)
+    assert.match(String(response.reason), /could not verify whether the repository is public/u)
+    assert.doesNotMatch(String(response.reason), /ECONNRESET|not public/u)
+  })
+
   it('keeps writes on the allowlist even when the repository is public', async () => {
     let calls = 0
     const provider: Provider = {
