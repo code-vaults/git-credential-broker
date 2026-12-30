@@ -234,23 +234,6 @@ describe('gcb gh', () => {
     assert.match(result.stderr, /--socket is the app broker route/u)
   })
 
-  it('rejects built-in pr review conflicts before reading stdin', async () => {
-    const result = await runClientWithOpenStdin([
-      'gh',
-      'pr',
-      '--approve',
-      '--request-changes',
-      '--body-file',
-      '-',
-      '--number',
-      '7',
-      '--repo',
-      'acme/widget',
-    ])
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /exactly one of/u)
-  })
-
   it('rejects an invalid login before reading stdin', async () => {
     const result = await runClientWithOpenStdin([
       'gh',
@@ -285,18 +268,19 @@ describe('gcb gh', () => {
     assert.match(result.stderr, /exactly one of/u)
   })
 
-  it('rejects an empty resolve id before reading stdin', async () => {
+  it('rejects a missing required positional before reading stdin', async () => {
     const result = await runClientWithOpenStdin([
       'gh',
       'pr',
-      '--resolve=',
+      'reply',
+      '7',
       '--body-file',
       '-',
       '--repo',
       'acme/widget',
     ])
     assert.equal(result.status, 1)
-    assert.match(result.stderr, /--resolve needs/u)
+    assert.match(result.stderr, /needs comment/u)
   })
 
   it('refuses --body together with --body-file', async () => {

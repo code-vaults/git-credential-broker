@@ -145,22 +145,23 @@ catalog declares `<domain>` — for example `gcb pr view 12`, `gcb run list`,
 `gcb discussion create --category "Q&A" --title "A question" --body "Details"`,
 `gcb search code ...`, `gcb auth status ...` and `gcb repo file|compare|fork ...` all forward to
 the selected primary (default `gh`) without the explicit `gh` word. Top-level `gcb pr` is only that
-shorthand; it does not carry the flag-only pull-request lifecycle.
+shorthand; the pull-request lifecycle is catalogued on the explicit `gcb gh pr` route as
+subcommands.
 Catalogued shorthands dispatch through `GCB_PRIMARY` (default `gh`; an unsupported name fails
 closed); `gcb gh` is the explicit `gh` route regardless of the selected primary.
 Top-level `gcb --help` follows the selected primary's declared domains; `gcb <domain> --help` asks
 that primary for its commands.
-The flag-only `gcb gh pr` form described below runs the lifecycle `gh` cannot express (opening as a
-person, review threads); `gcb gh pr --close` is not accepted; use `gcb gh pr close <number>`.
+The explicit `gcb gh pr` subcommands (`create`, `edit`, `review`, `reply`, `resolve`, `threads`,
+`review-comment`, and so on) run the lifecycle through the action catalog; the removed flat
+`--number`/`--reply-to` flags and `--close` are not accepted.
 
-For that flag-only form, creation uses the app's installation token by default; `--as-user` without
-a value uses the broker's authorized user token for open, review, reply, resolve, edit, comment and
-catalogued actions including issue and discussion creation, and `--as-user <login>` uses the host
-broker for creation, review, reply and edit. Resolving a review
-thread defaults to the user identity because the pull-request token this broker mints is narrowed to
-`pull_requests: write` and `contents: read`, while `resolveReviewThread` needs
-`contents: write` — a grant the broker gives only to the credential git pushes with, never to a
-pull-request token.
+Creation uses the app's installation token by default; `--as-user` without a value uses the
+broker's authorized user token for open, review, reply, resolve, edit, comment and catalogued
+actions including issue and discussion creation, and `--as-user <login>` uses the host broker for
+creation, review, reply and edit. Resolving a review thread needs the user identity because the
+pull-request token this broker mints is narrowed to `pull_requests: write` and `contents: read`,
+while `resolveReviewThread` needs `contents: write` — a grant the broker gives only to the
+credential git pushes with, never to a pull-request token.
 
 `gcb push` pushes the current branch from the host, not from this container. Plain `git push` is not
 intercepted; use `gcb push` when the host must perform the push. The host broker runs
@@ -637,33 +638,35 @@ node --conditions=development /srv/git-cred-broker/packages/client/bin/gcb.js lo
 
 ### Opening a pull request
 
-`gcb gh pr` opens one through the broker, the same way `logs` reads one: it mints a token narrowed to
+`gcb gh pr create` opens one through the broker, the same way `logs` reads one: it mints a token narrowed to
 `pull_requests: write` plus read access to the branches it names, posts the request itself, and
 prints the number and the URL. No credential reaches this side, so the agent can propose a change
 without being able to push to the branch it targets.
 
 ```sh
-gcb gh pr --host github.com --repo owner/repo \
+gcb gh pr create --host github.com --repo owner/repo \
   --head feature --base main --title "a title" --body-file pr.md
-  # say it about one line rather than about the pull request
-  # --number 7 --comment --file Dockerfile --line 4 --side right --body "why this marker exists"
-  # read its review threads, answer one, or change a comment you wrote
-  # --number 7 --threads
-  # --number 7 --reply-to 123456 --body "good point"
-  # --edit 123456 --body "corrected: it is the other branch"
-  # from your fork into an upstream: a remote name instead of a repository typed by hand
-  gcb gh pr --repo code-vaults/repo --head origin:feature --base upstream:main --title "a title" \
-    --body-file pr.md
+# say it about one line rather than about the pull request
+gcb gh pr review-comment 7 --repo owner/repo --file Dockerfile --line 4 --side right \
+  --body "why this marker exists"
+# read its review threads, answer one, or change a comment you wrote
+gcb gh pr threads 7 --repo owner/repo
+gcb gh pr reply 7 123456 --repo owner/repo --body "good point"
+gcb gh pr review-comment-edit 123456 --repo owner/repo --body "corrected: it is the other branch"
+# from your fork into an upstream, use GitHub's owner:branch head spelling
+gcb gh pr create --repo code-vaults/repo --head octocat:feature --base main --title "a title" \
+  --body-file pr.md
 ```
 
 Both the app and the installation need `pull_requests: write`; without it the error names the
-permission instead of failing at GitHub. `--draft` opens it as a draft. `--threads` prints the ids of
-a pull request's review threads and their comments; `--reply-to` adds a reply inside one (add bare
-`--as-user` to attribute it to the broker's authorized person), and `--edit` replaces the body of one
-of those review comments; bare `--as-user` works for `--reply-to`, `--edit` and `--comment` too. The
-comment id names the comment — and its pull request — so `--edit` takes no `--number`. GitHub lets
-only an author change a comment, so without `--as-user` the app can change only the comments it
-authored; with bare `--as-user` it changes the authorized person's.
+permission instead of failing at GitHub. `--draft` opens it as a draft. `gcb gh pr threads <number>`
+prints the ids of a pull request's review threads and their comments; `gcb gh pr reply <number>
+<comment>` adds a reply inside one (add bare `--as-user` to attribute it to the broker's authorized
+person), and `gcb gh pr review-comment-edit <comment>` replaces the body of one of those review
+comments; bare `--as-user` works for `reply`, `review-comment-edit` and `review-comment` too. The
+comment id names the comment — and its pull request — so `review-comment-edit` takes no pull request
+number. GitHub lets only an author change a comment, so without `--as-user` the app can change only
+the comments it authored; with bare `--as-user` it changes the authorized person's.
 
 ### Person actions: pull requests, issues and reviews
 
@@ -691,19 +694,20 @@ checkout would let anything that can write the checkout decide what your credent
 
 ```sh
 # in the container
-gcb gh pr --as-user octocat --repo owner/repo --head feature --base main \
+gcb gh pr create --as-user octocat --repo owner/repo --head feature --base main \
   --title "a title" --body-file pr.md
 
 # reply as that host account
-gcb gh pr --as-user octocat --number 94 --reply-to 123456 --body "good point"
+gcb gh pr reply 94 123456 --as-user octocat --body "good point"
 
 # submit a review or edit a pull request as the broker's authorized person, or a host account
-gcb gh pr --as-user --number 94 --approve
-gcb gh pr --as-user octocat --number 94 --approve
-gcb gh pr --as-user --number 94 --title "new title"
-gcb gh pr --as-user octocat --number 94 --body-file pr.md
-gcb gh pr --as-user octocat --number 94 --request-changes --body "please fix"
-gcb gh pr --as-user octocat --number 94 --review-comment --body "a note"
+gcb gh pr review 94 --as-user --approve
+gcb gh pr review 94 --as-user octocat --approve
+gcb gh pr edit 94 --as-user --title "new title"
+gcb gh pr edit 94 --as-user octocat --body-file pr.md
+gcb gh pr review 94 --as-user octocat --request-changes --body "please fix"
+gcb gh pr review-comment 94 --as-user octocat --file Dockerfile --line 4 --side right \
+  --body "a note"
 
 # edit or comment on an issue as a person
 gcb issue edit 94 --as-user --title "new title"

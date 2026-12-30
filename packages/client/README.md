@@ -20,7 +20,8 @@ gcb setup
 - `gcb <domain> ...` — catalogued action shorthands from the selected primary (for example
   `issue`, `discussion`, `run`, `repo`, `search`)
 - `gcb gh ...` — run a catalogued action explicitly
-- `gcb gh pr ...` — run the explicit `gh` pull-request route, including the flag-only lifecycle
+- `gcb gh pr ...` — run the explicit `gh` pull-request route with its catalogued subcommands
+  (`create`, `edit`, `review`, `threads`, `reply`, ...)
 - `gcb gh pr inspect`, `gcb gh repo file`, `gcb gh repo compare`, `gcb gh auth status` — fixed
   read-only forge panel actions (JSON for `pr inspect`, raw file text, a pinned diff, and host
   login status)

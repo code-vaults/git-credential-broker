@@ -20,7 +20,6 @@ import {
 
 import { requestOverSocket, resolveSocketPath } from '../helper.ts'
 import { submitActionToHostBroker } from './host-submit.ts'
-import { PR_FLAGS_USAGE, translatePrFlags } from './pr-flags.ts'
 import { remoteRepo } from './remotes.ts'
 
 const ACTION_LINES = Object.values(GH_ACTIONS)
@@ -284,16 +283,13 @@ finishes.`
  *
  * @param argv - Arguments after `gh`.
  * @returns The process exit code: 0 success, 1 refusal, and the requested unreachable code (1 by
- *   default; `pr` passes 3 for runPr's contract).
+ *   default).
  */
 export async function runGh(
   argv: readonly string[],
   options: {
     readonly unreachableExitCode?: number
     readonly identity?: 'app' | 'user'
-    readonly explicitIdentity?: boolean
-    readonly fromFlatPr?: boolean
-    readonly allowFlatPr?: boolean
   } = {},
 ): Promise<number> {
   if (argv.length === 0) {
@@ -301,27 +297,6 @@ export async function runGh(
     return 1
   }
   const [domain, command, ...rawRest] = argv
-  if (
-    domain === 'pr' &&
-    options.allowFlatPr === true &&
-    options.fromFlatPr !== true &&
-    (command == null || command.startsWith('-'))
-  ) {
-    if (command == null) {
-      say(PR_FLAGS_USAGE)
-      return 1
-    }
-    const translated = translatePrFlags([command, ...rawRest])
-    if ('help' in translated) {
-      say(PR_FLAGS_USAGE)
-      return 0
-    }
-    return runGh(translated.argv, {
-      ...options,
-      explicitIdentity: true,
-      fromFlatPr: true,
-    })
-  }
   if (domain === '--help' || domain === '-h' || command === '--help' || command === '-h') {
     say(GH_USAGE)
     return 0
@@ -570,7 +545,7 @@ export async function runGh(
         ...(repo == null ? {} : { path: repo }),
         ghAction: actionName,
         values: values as ActionValues,
-        ...(identity === 'user' || options.explicitIdentity === true ? { identity } : {}),
+        ...(identity === 'user' ? { identity } : {}),
         proxy,
         session: 'gh',
         pid: process.pid,

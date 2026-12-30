@@ -118,7 +118,7 @@ export async function runClient(argv: readonly string[], primary?: Primary): Pro
     case 'push':
       return (await import('./commands/push.ts')).runPush(rest)
     case 'gh':
-      return (await import('./commands/gh.ts')).runGh(rest, { allowFlatPr: true })
+      return (await import('./commands/gh.ts')).runGh(rest)
     default: {
       if (command != null && catalog === GH_CATALOG && GH_CATALOG.domains.has(command)) {
         const sub = rest[0]

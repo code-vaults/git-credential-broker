@@ -318,10 +318,11 @@ describe('the primary dispatch seam', () => {
 
   it('does not let a bad primary block person or host routes', async () => {
     for (const args of [
-      ['gh', 'pr', '--number', '1', '--approve', '--repo', 'acme/widget'],
+      ['gh', 'pr', 'review', '1', '--approve', '--repo', 'acme/widget'],
       [
         'gh',
         'pr',
+        'create',
         '--as-user',
         'alice',
         '--head',
@@ -389,6 +390,7 @@ describe('the primary dispatch seam', () => {
       CLIENT_BIN,
       'gh',
       'pr',
+      'create',
       '--title',
       '-as-user',
       '--body',

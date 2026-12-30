@@ -2,7 +2,7 @@
  * Fixed GraphQL documents and result shaping for the review-thread and status actions.
  *
  * The queries are owned here, never supplied by a caller. The report format keeps the one the
- * flag-only `pr` lifecycle printed, so moving those actions into the catalog does not change what a
+ * earlier `pr` lifecycle printed, so moving those actions into the catalog does not change what a
  * reader sees.
  */
 
