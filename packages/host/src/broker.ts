@@ -336,6 +336,24 @@ export function createRequestHandler(
         // The action branch reports the bad action name; this is only the allowlist test.
       }
     }
+    let publicChecked = false
+    let publicCheckRepo: boolean | undefined
+    let publicCheckError: unknown
+    if (
+      repo != null &&
+      !allowedRepo &&
+      !repoLessAction &&
+      publicAction &&
+      message['identity'] !== 'user' &&
+      provider.isPublicRepository != null
+    ) {
+      publicChecked = true
+      try {
+        publicCheckRepo = await provider.isPublicRepository(repo.owner, repo.repo)
+      } catch (error) {
+        publicCheckError = error
+      }
+    }
     let forkAction = false
     let forkCheckError: ProviderConfigError | undefined
     if (
@@ -345,7 +363,8 @@ export function createRequestHandler(
       requestedSpec?.repoOptional !== true &&
       requestedSpec?.allowFork !== false &&
       block.allowFork === true &&
-      provider.isForkOf != null
+      provider.isForkOf != null &&
+      publicCheckRepo === undefined
     ) {
       const inference = await inferForkAction(provider, block.allow, repo.full)
       forkAction = inference.fork
@@ -531,10 +550,15 @@ export function createRequestHandler(
         }
         let publicRepo = false
         let publicError: unknown
-        try {
-          publicRepo = await provider.isPublicRepository(repo.owner, repo.repo)
-        } catch (error) {
-          publicError = error
+        if (publicChecked) {
+          publicRepo = publicCheckRepo === true
+          publicError = publicCheckRepo === undefined ? publicCheckError : undefined
+        } else {
+          try {
+            publicRepo = await provider.isPublicRepository(repo.owner, repo.repo)
+          } catch (error) {
+            publicError = error
+          }
         }
         if (publicError instanceof ProviderConfigError) {
           return denyAction(CODES.PROVIDER_ERROR, publicError.message, publicError.message)
