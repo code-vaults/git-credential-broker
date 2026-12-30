@@ -1,5 +1,11 @@
 # gcb-core
 
+## 0.13.1
+
+### Patch Changes
+
+- [#207](https://github.com/code-vaults/git-credential-broker/pull/207) [`04412a0`](https://github.com/code-vaults/git-credential-broker/commit/04412a00a0622a49b3b537a81f9a4cd37498ef74) Thanks [@JounQin](https://github.com/JounQin)! - fix: bound fork admission checks for unlisted repositories
+
 ## 0.13.0
 
 ### Minor Changes
