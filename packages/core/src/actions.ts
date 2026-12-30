@@ -179,6 +179,11 @@ export interface GhAction {
   readonly transform?: GhOutputTransform
   /** Refuse a host-route result cut by the stream cap instead of returning it as success. */
   readonly failOnTruncation?: true
+  /**
+   * A larger raw-output allowance for an action whose full JSON response is shaped into a much
+   * smaller report. The shaped result still has to fit the route's result envelope.
+   */
+  readonly rawOutputBytes?: number
   /** Refuse output that is not valid UTF-8 instead of forwarding replacement characters. */
   readonly requireUtf8?: true
 }
@@ -349,6 +354,7 @@ const PR_CREATE: GhAction = {
   ],
   permissions: { pull_requests: 'write', contents: 'read' },
   timeoutSeconds: 180,
+  appUser: true,
 }
 
 // GitHub: PATCH /repos/{owner}/{repo}/pulls/{pull_number}
@@ -661,6 +667,7 @@ const PR_THREADS: GhAction = {
   timeoutSeconds: 120,
   readOnly: true,
   appUser: true,
+  rawOutputBytes: 1_048_576,
   graphql: {
     query: PR_THREADS_QUERY,
     variables: {

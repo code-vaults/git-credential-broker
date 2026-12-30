@@ -334,7 +334,8 @@ async function assertIssueTarget(
  * @returns The bounded process result.
  */
 export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
-  const maxBytes = options.maxOutputBytes ?? DEFAULT_GH_OUTPUT_BYTES
+  const action = getGhAction(options.action)
+  const maxBytes = options.maxOutputBytes ?? action.rawOutputBytes ?? DEFAULT_GH_OUTPUT_BYTES
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new Error('maxOutputBytes must be a non-negative safe integer')
   }
@@ -396,7 +397,6 @@ export async function runGhAction(options: GhRunOptions): Promise<GhRunResult> {
     setHostToken(env, host, options.token)
   }
 
-  const action = getGhAction(options.action)
   const timeoutMs = options.timeoutMs ?? action.timeoutSeconds * 1000
   const deadline = Date.now() + timeoutMs
   try {

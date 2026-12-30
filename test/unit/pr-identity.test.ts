@@ -397,7 +397,7 @@ describe('gcb gh pr identity flags', () => {
     }
   })
 
-  it('does not turn a checkout-derived repo into an explicit one', async () => {
+  it('sends the checkout-derived repo with a flat host action', async () => {
     const repo = checkout()
     execFileSync('git', ['init', '-q'], { cwd: repo.root })
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/widget.git'], {
@@ -433,7 +433,7 @@ describe('gcb gh pr identity flags', () => {
       }
       assert.ok(request, 'the request reached the host broker')
       assert.equal(request?.kind, 'action')
-      assert.equal(request?.repo, undefined)
+      assert.equal(request?.repo, 'acme/widget')
       writeResult(dir, id as string, { stdout: '', stderr: '', code: 0 })
       const result = await pending
       assert.equal(result.status, 0)

@@ -415,6 +415,60 @@ describe('runGhAction decoded output cap', { skip: onWindows }, () => {
   })
 })
 
+describe('runGhAction raw output allowance', { skip: onWindows }, () => {
+  it('lets a large review-thread response reach the report shaper', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb-gh-threads-'))
+    const payload = path.join(root, 'payload.json')
+    const body = 'x'.repeat(50_024)
+    const comments = Array.from({ length: 4 }, (_, index) => ({
+      databaseId: index + 1,
+      author: { login: `a${String(index + 1)}` },
+      body,
+    }))
+    fs.writeFileSync(
+      payload,
+      JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                totalCount: 1,
+                nodes: [
+                  {
+                    id: 'PRRT_test',
+                    isResolved: false,
+                    path: 'src/a.ts',
+                    line: 1,
+                    comments: { nodes: comments },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    )
+    const gh = shim(`cat '${payload}'`)
+    try {
+      const result = await runGhAction({
+        action: 'pr:threads',
+        values: { number: 7 },
+        repo: 'acme/widget',
+        token: 't',
+        ghPath: gh,
+        env: { PATH: process.env.PATH },
+      })
+      assert.equal(result.code, 0)
+      assert.equal(result.truncated, false)
+      assert.ok(fs.statSync(payload).size > 200_000)
+      assert.equal(result.stdout.match(/@a\d+:/gu)?.length, 4)
+      assert.ok(Buffer.byteLength(result.stdout) < 5_000)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('runGhAction options', { skip: onWindows }, () => {
   it('rejects an invalid output ceiling before creating anything', async () => {
     for (const maxOutputBytes of [Number.POSITIVE_INFINITY, Number.NaN, -1, 1.5]) {

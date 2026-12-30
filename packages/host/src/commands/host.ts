@@ -140,8 +140,13 @@ export function runBounded(
     timeoutMs: number
     writeCaveat?: boolean
     requireUtf8?: boolean
+    maxOutputBytes?: number
   },
 ): Promise<BoundedResult> {
+  const maxOutputBytes = options.maxOutputBytes ?? HOST_ACTION_OUTPUT_BYTES
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 0) {
+    return Promise.reject(new Error('maxOutputBytes must be a non-negative safe integer'))
+  }
   return new Promise(resolve => {
     let child
     try {
@@ -162,8 +167,9 @@ export function runBounded(
       options.writeCaveat === false
         ? 'the action timed out\n'
         : 'the action timed out; a write may have completed before it was killed\n'
-    const outKeep = HOST_ACTION_OUTPUT_BYTES - Buffer.byteLength(suffix)
-    const errKeep = outKeep - Buffer.byteLength(timeoutNote)
+    const outKeep = maxOutputBytes - Buffer.byteLength(suffix)
+    const errKeep =
+      HOST_ACTION_OUTPUT_BYTES - Buffer.byteLength(suffix) - Buffer.byteLength(timeoutNote)
     const stdout = new StringDecoder('utf8')
     const stderr = new StringDecoder('utf8')
     let out = ''
@@ -1564,6 +1570,7 @@ async function openOne(
           timeoutMs: Math.max(1, deadline - Date.now()),
           writeCaveat: action.readOnly !== true,
           requireUtf8: action.requireUtf8 === true,
+          maxOutputBytes: action.rawOutputBytes,
         })
         const finish = (result: HostResult): HostResult => {
           dispatchedExitCodes.set(result, bounded.code)

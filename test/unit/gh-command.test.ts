@@ -569,19 +569,7 @@ describe('gcb gh', () => {
     assert.equal(login.status, 1)
     assert.match(login.stderr, /no host broker is watching/u)
 
-    const unsupported = await runGhCli([
-      'pr',
-      'create',
-      '--head',
-      'h',
-      '--title',
-      't',
-      '--body',
-      'b',
-      '--as-user',
-      '--repo',
-      'acme/widget',
-    ])
+    const unsupported = await runGhCli(['pr', 'close', '7', '--as-user', '--repo', 'acme/widget'])
     assert.equal(unsupported.status, 1)
     assert.match(unsupported.stderr, /does not support --as-user/u)
   })

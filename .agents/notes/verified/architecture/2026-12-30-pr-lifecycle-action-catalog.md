@@ -42,8 +42,10 @@ their inputs, mint the right identity and use the same fixed request shapes.
 
 ## Verification
 
-- `test/unit/actions.test.ts` covers the new action specs, fixed argv/body/GraphQL shapes and the
-  list of catalogued action names.
+- `test/unit/actions.test.ts` covers the catalogued action names and the read-only permission
+  rule. `test/unit/gh.test.ts`, `test/unit/gh-read-actions.test.ts`, `test/unit/pr-review.test.ts`
+  and `test/unit/github-app.test.ts` cover fixed argv/body shapes, output shaping and GraphQL
+  guards.
 - `test/unit/commands.test.ts`, `test/unit/pr-identity.test.ts`,
   `test/unit/threads-command.test.ts` and `test/unit/gh-command.test.ts` cover the explicit
   `gcb gh pr` flag translation, identity routing, help/validation and unreachable-broker exit

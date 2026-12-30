@@ -292,7 +292,6 @@ export async function runGh(
     readonly unreachableExitCode?: number
     readonly identity?: 'app' | 'user'
     readonly explicitIdentity?: boolean
-    readonly allowAppUser?: boolean
     readonly fromFlatPr?: boolean
     readonly allowFlatPr?: boolean
   } = {},
@@ -320,7 +319,6 @@ export async function runGh(
     return runGh(translated.argv, {
       ...options,
       explicitIdentity: true,
-      allowAppUser: true,
       fromFlatPr: true,
     })
   }
@@ -359,12 +357,7 @@ export async function runGh(
     fail(identityError)
   }
   const identity = options.identity ?? (asUser ? 'user' : 'app')
-  if (
-    account == null &&
-    identity === 'user' &&
-    action.appUser !== true &&
-    options.allowAppUser !== true
-  ) {
+  if (account == null && identity === 'user' && action.appUser !== true) {
     fail(`${actionName} does not support --as-user`)
   }
   if (account != null && !LOGIN.test(account)) {
@@ -552,7 +545,7 @@ export async function runGh(
     return submitActionToHostBroker({
       kind: 'action',
       action: actionName,
-      ...(repo == null || (options.fromFlatPr === true && explicitRepo == null) ? {} : { repo }),
+      ...(repo == null ? {} : { repo }),
       host,
       values,
       ...(account == null ? {} : { account }),

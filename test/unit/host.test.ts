@@ -562,6 +562,26 @@ describe('the host broker, once', () => {
 })
 
 describe('bounded action output', () => {
+  it('lets a larger stdout ceiling leave the stderr ceiling unchanged', async () => {
+    const result = await runBounded(
+      process.execPath,
+      ['-e', 'process.stdout.write("x".repeat(210000))'],
+      { cwd: tmpdir(), env: process.env, timeoutMs: 3_000, maxOutputBytes: 220_000 },
+    )
+    assert.equal(result.code, 0)
+    assert.equal(result.truncated, false)
+    assert.ok(Buffer.byteLength(result.stdout) > 200_000)
+
+    const stderrResult = await runBounded(
+      process.execPath,
+      ['-e', 'process.stderr.write("e".repeat(60000))'],
+      { cwd: tmpdir(), env: process.env, timeoutMs: 3_000, maxOutputBytes: 220_000 },
+    )
+    assert.equal(stderrResult.code, 0)
+    assert.equal(stderrResult.truncated, true)
+    assert.ok(Buffer.byteLength(stderrResult.stderr) <= 48_000)
+  })
+
   it('appends the timeout note when the child had already written stderr', async () => {
     const result = await runBounded(
       process.execPath,
@@ -585,6 +605,73 @@ describe('bounded action output', () => {
     assert.equal(result.code, 1)
     assert.match(result.stderr, /timed out/u)
     assert.doesNotMatch(result.stderr, /write may have completed/u)
+  })
+})
+
+describe('host action raw output allowance', () => {
+  it('lets a large review-thread response reach the report shaper', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'host-threads-'))
+    const repo = join(root, 'checkout')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8')
+    const config = forkConfig(root, 'acme/widget')
+    const dir = channelDir(join(repo, '.git'))
+    const payload = join(root, 'payload.json')
+    const comments = Array.from({ length: 4 }, (_, index) => ({
+      databaseId: index + 1,
+      author: { login: `a${String(index + 1)}` },
+      body: 'x'.repeat(50_024),
+    }))
+    writeFileSync(
+      payload,
+      JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                totalCount: 1,
+                nodes: [
+                  {
+                    id: 'PRRT_test',
+                    isResolved: false,
+                    path: 'src/a.ts',
+                    line: 1,
+                    comments: { nodes: comments },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    )
+    const command = join(root, 'not-gh')
+    writeFileSync(command, `#!/bin/sh\ncat '${payload}'\n`, 'utf8')
+    chmodSync(command, 0o755)
+    try {
+      const id = writeRequest(dir, {
+        kind: 'action',
+        action: 'pr:threads',
+        repo: 'acme/widget',
+        values: { number: 7 },
+      })
+      const code = await runHostBroker([
+        '--repo',
+        repo,
+        '--command',
+        command,
+        '--config',
+        config,
+        '--once',
+      ])
+      assert.equal(code, 0)
+      const answer = readResult(dir, id)
+      assert.equal(answer?.error, undefined)
+      assert.equal(answer?.stdout?.match(/@a\d+:/gu)?.length, 4)
+      assert.ok(Buffer.byteLength(answer?.stdout ?? '') < 5_000)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
